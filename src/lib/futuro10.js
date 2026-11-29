@@ -610,6 +610,9 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   const capitalNuevoHoy = capitalNuevo;
   const sobraDestinos = (Array.isArray(cfg.sobraDestinos) ? cfg.sobraDestinos : []).filter((d) => d && d.id).map((d) => ({ id: d.id, pct: Math.min(100, Math.max(0, n(d.pct))) })).filter((d) => d.pct > 0);
   const sobraPctAnios = leerSobraPctAnios(cfg, N);
+  // 29-nov-2026 (Santiago: "cada año me sobran 1000 MM, que pueda decidir qué hacer entre lo que ya tengo o algo nuevo"). La regla de lo
+  // que sobra aplica desde un año (cfg.sobraDesde); antes de ese año, lo que sobra queda disponible. sobraUsada: lo que de verdad se mandó cada año.
+  const sobraDesde = Math.min(N, Math.max(1, Math.round(n(cfg.sobraDesde)) || 1)), sobraUsada = {};
   { let acum = 0; sobraDestinos.forEach((d) => { d.pct = Math.min(d.pct, 100 - acum); acum += d.pct; }); }
   const mezcla = normalizarMezcla(cfg.mezcla || sup.nortes[cfg.norte || "equilibrio"] || sup.nortes.equilibrio);
   // 25-oct-2026 (Santiago: "quiero dejar esos 28 M disponibles"). Con
@@ -1046,7 +1049,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       let restoPct = 100;
       // 24-nov-2026: solo ese año se reinvierte otro porcentaje (cfg.sobraPctAnios), en los mismos destinos.
       const totPct = sobraDestinos.reduce((sm, d) => sm + d.pct, 0), pctT = sobraPctAnios[t];
-      const destT = pctT != null && totPct > 0 ? sobraDestinos.map((d) => ({ ...d, pct: d.pct * pctT / totPct })) : sobraDestinos;
+      const destT = t < sobraDesde ? [] : pctT != null && totPct > 0 ? sobraDestinos.map((d) => ({ ...d, pct: d.pct * pctT / totPct })) : sobraDestinos;
       destT.forEach((d) => {
         const v = cf * d.pct / 100; restoPct -= d.pct;
         const dest = todos.find((x) => x.id === d.id && !x.ciclo);
@@ -1060,6 +1063,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       // 24-nov-2026 (Santiago: "de lo que sobra cada mes, ¿qué quiere hacer? abonar a deudas mensualmente, abonar a una inversión
       // existente, gastar en ocio, o ahorrar en el fondo de reserva; lo que sobra pasa al año siguiente"). El reparto de ese año
       // sale de lo que no se reinvierte solo, en el orden de las filas; lo que queda sigue como antes.
+      sobraUsada[t] = cf * Math.max(0, 100 - restoPct) / 100;
       let resto = restoPct > 0 ? cf * restoPct / 100 : 0;
       repartoUsado[t] = (mesReparto[t] || []).map((x) => {
         if (!(resto > 0.5) || !(x.mensual > 0)) return 0;
@@ -1282,7 +1286,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // 7-nov-2026 (La historia de tu plata): lo que rendía cada activo vendido, para explicar por qué se vende.
     vendidos: (b.inv || []).filter((x) => vendidos.has(x.id)).map((x) => { const rentaAnual = n(b.rentaNetaPorActivo[x.id]) * 12; return { id: x.id, nombre: x.n || x.nombre || tx("Activo", "Asset"), valor: n(x.va) * fxA(x), clase: claseActivo(x), rentaAnual, crec: crecimientoDefault(x, esc, sup, rentaAnual) }; }),
     reinversionesDetalle,
-    ciclosDetalle, sinAutomaticos: sinAuto, indexacion: gIdx,
+    ciclosDetalle, sinAutomaticos: sinAuto, indexacion: gIdx, sobraUsada,
     // 25-oct-2026 (Santiago: "en el resumen final veo «sobra» y uno no entiende
     // si se reinvierte"): a dónde va lo que sobra, en palabras.
     // 24-nov-2026 (Santiago: "qué desea hacer con lo que sobra: ahorrar en un fondo de reserva para
@@ -2336,7 +2340,8 @@ export function cuentaPorAnio(r, cfg = {}, fotos = null) {
   // 24-nov-2026 (Santiago: "además te sobra al mes X plata, ¿qué quieres hacer con ese ingreso mensual?").
   // La regla de lo que sobra se puede cambiar solo para un año (cfg.sobraPctAnios: { año: % que se reinvierte }).
   const pctAnios = leerSobraPctAnios(cfg, N);
-  const libreAnio = (t) => (pctAnios[t] != null && asignado > 0 ? 1 - pctAnios[t] / 100 : libre);
+  // 29-nov-2026: si el motor dice cuánto de lo que sobró se mandó de verdad ese año (regla con año de inicio, destinos que todavía no existen), manda eso.
+  const libreAnio = (t) => { const cfT = n((filas[t] || {}).cf), us = r.sobraUsada && r.sobraUsada[t]; if (us != null && cfT > 0.5) return Math.max(0, 1 - us / cfT); return cfT > 0.5 && r.sobraUsada ? 1 : (pctAnios[t] != null && asignado > 0 ? 1 - pctAnios[t] / 100 : libre); };
   const rva = cfg && cfg.reservaAnual ? leerReservaAnual(cfg.reservaAnual, N) : (r.reservaAnual || {});
   const mesARes = (cfg && cfg.mesAReserva) || {};
   const repCfg = leerMesReparto(cfg && cfg.mesReparto, N);
