@@ -143,3 +143,13 @@ describe("el impuesto de una venta no es gasto del mes, y la calibración no inf
     expect(b.detalle[3].impuesto - a.detalle[3].impuesto).toBeCloseTo(50e6 * Math.pow(1 + rA.indexacion, 3), -1); // misma diferencia, no un múltiplo
   });
 });
+
+// 29-nov-2026 (Santiago: "en la sección de lo que se paga en impuestos, que uno pueda editar si quiere").
+describe("la persona puede escribir lo que paga de impuestos en un año", () => {
+  it("su valor manda en ese año, el calculado queda para comparar y los demás años no cambian", () => {
+    const c = { sinAutomaticos: true }, r0 = proyectarFuturo10(user, c);
+    const a = impuestosPorAnio(user, r0, r0, { estimar, estHoy: estimar(user), cfg: c }), b = impuestosPorAnio(user, r0, r0, { estimar, estHoy: estimar(user), cfg: { ...c, impuestoManual: { 3: 77e6 } } });
+    expect(b.porAnio[3]).toBe(77e6); expect(b.detalle[2].manual).toBe(true); expect(b.detalle[2].pagaCalculado).toBeCloseTo(a.porAnio[3], 0);
+    expect(b.porAnio[2]).toBeCloseTo(a.porAnio[2], 0); expect(b.porAnio[4]).toBeCloseTo(a.porAnio[4], 0);
+  });
+});

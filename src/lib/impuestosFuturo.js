@@ -164,8 +164,12 @@ export function impuestosPorAnio(user, r, r0, { estimar, estHoy = null, cfg = {}
     const credito = Math.min(exteriorAnual, saldo, tot > 0.5 ? impuesto * (deAfuera / tot) : 0), saldoNeto = saldo - credito;
     const pagaSaldo = saldoAnterior, pagaVentas = ventasAnterior, paga = retencion + pagaSaldo + exteriorAnual + exteriorVentas;
     porAnioVentas[t] = pagaVentas;
-    detalle.push({ pagaVentas, t, anio: anioDe(t), impuesto, retencion, saldo: saldoNeto, saldoAntes: saldo, pagaRetencion: retencion, pagaSaldo, paga, titulares, ventas, impuestoVentas, exterior, exteriorAnual, exteriorVentas, credito, paraElSiguiente: saldoNeto + impuestoVentas });
-    porAnio[t] = paga;
+    // 29-nov-2026 (Santiago: "en la sección de lo que se paga en impuestos, que uno pueda editar si quiere"). Si la persona escribe lo
+    // que paga ese año (cfg.impuestoManual: { año: pesos de ese año }), ese valor manda; el calculado queda a la vista para comparar.
+    const mT = (cfg.impuestoManual || {})[t], esManual = mT != null && mT !== "" && Number.isFinite(Number(mT));
+    detalle.push({ pagaVentas, manual: esManual, pagaCalculado: paga, t, anio: anioDe(t), impuesto, retencion, saldo: saldoNeto, saldoAntes: saldo, pagaRetencion: retencion, pagaSaldo, paga, titulares, ventas, impuestoVentas, exterior, exteriorAnual, exteriorVentas, credito, paraElSiguiente: saldoNeto + impuestoVentas });
+    if (esManual) detalle[detalle.length - 1].paga = Math.max(0, Number(mT));
+    porAnio[t] = detalle[detalle.length - 1].paga;
     saldoAnterior = saldoNeto; ventasAnterior = impuestoVentas;
   }
   return { porAnio, porAnioVentas, detalle, calibrado };

@@ -534,7 +534,11 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
               </div>)}
               {(d.exteriorVentas || 0) > 0.5 ? <div style={{ paddingLeft: 14, fontSize: 13, color: C.tx2 }}><Linea a={tx(`Por lo que vendes en ${y0} en otro país`, `On what you sell abroad in ${y0}`)} b={plata(d.exteriorVentas)} /></div> : null}
               {(d.credito || 0) > 0.5 ? <div style={{ paddingLeft: 14, fontSize: 13, color: C.tx2 }}>{tx(`En Colombia se descuentan ${plata(d.credito)} del saldo de ${y0}, para no pagar dos veces por los mismos ingresos.`, `Colombia credits ${plata(d.credito)} against the ${y0} balance.`)}</div> : null}</> : null}
-            <Linea fuerte a={tx(`= Pagas de impuestos en ${y0}, repartido en tus meses`, `= Taxes paid in ${y0}, spread over your months`)} b={plata(d.paga || 0)} />
+            <Linea fuerte a={d.manual ? tx(`= Pagas de impuestos en ${y0}, repartido en tus meses · valor que tú escribiste`, `= Taxes paid in ${y0} · your own figure`) : tx(`= Pagas de impuestos en ${y0}, repartido en tus meses`, `= Taxes paid in ${y0}, spread over your months`)} b={plata(d.paga || 0)} />
+            {d.manual ? <div style={{ fontSize: 13, color: C.tx2 }}>{tx(`El cálculo daba ${plata(d.pagaCalculado || 0)}.`, `The calculation gave ${plata(d.pagaCalculado || 0)}.`)}</div> : null}
+            {demo ? null : <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              {edImp("an:" + (sel + 1), d.manual ? d.paga : 0, (val) => pon((p) => ({ impuestoManual: { ...(p.impuestoManual || {}), [sel + 1]: val } })), d.manual ? tx("Cambiar mi valor", "Change my figure") : tx(`Escribir yo lo que pago de impuestos en ${y0}`, `Enter what I pay in taxes in ${y0}`), `${tx("Escribir los impuestos de", "Enter taxes for")} ${y0}`)}
+              {d.manual && vtaEd !== "an:" + (sel + 1) ? <button type="button" style={lnk} onClick={() => pon((p) => { const o = { ...(p.impuestoManual || {}) }; delete o[sel + 1]; return { impuestoManual: o }; })}>{tx("Volver al valor calculado", "Back to the calculated figure")}</button> : null}</span>}
             {(d.pagaVentas || 0) > 0.5 ? <Linea a={tx(`Aparte, en ${y0} pagas de una vez el impuesto de lo que vendiste en ${y0 - 1} (sale de tu capital disponible)`, `Separately, in ${y0} you pay the tax on what you sold in ${y0 - 1} (from available capital)`)} b={plata(d.pagaVentas)} /> : null}
             {(d.ventas || []).length ? <>
               <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
