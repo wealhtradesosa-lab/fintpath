@@ -113,11 +113,11 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   // año, y la segunda proyección lo resta del flujo. Solo Colombia por ahora (estimarImp no llega en una sesión de EE. UU.).
   const hoySinCambios = useMemo(() => (tabla && estimarImp ? proyectarFuturo10(user, sinAuto({ escenario: cfg.escenario })) : null), [user, cfg.escenario, tabla, estimarImp]);
   const conImp = (c) => { if (!tabla || !estimarImp || !hoySinCambios) return { cfg: c, imp: null };
-    try { const imp = impuestosPorAnio(user, proyectarFuturo10(user, c), hoySinCambios, { estimar: (uT) => estimarImp(uT.ingresos), estHoy: impHoy, cfg: c }); return { cfg: { ...c, impuestosAnio: imp.porAnio }, imp }; } catch { return { cfg: c, imp: null }; } };
+    try { const imp = impuestosPorAnio(user, proyectarFuturo10(user, c), hoySinCambios, { estimar: (uT) => estimarImp(uT.ingresos), estHoy: impHoy, cfg: c }); return { cfg: { ...c, impuestosAnio: imp.porAnio, impuestosVentaAnio: imp.porAnioVentas }, imp }; } catch { return { cfg: c, imp: null }; } };
   const { cfg: cfgI, imp } = useMemo(() => conImp(cfgM), [user, cfgM, hoySinCambios, estimarImp, impHoy]);
   const r = useMemo(() => proyectarFuturo10(user, cfgI), [user, cfgI]);
   // 24-nov-2026: la foto de cada año antes de tus movidas de ese año, y la cuenta en cascada.
-  const fotos = useMemo(() => fotosPorAnio(user, cfgI.impuestosAnio ? { ...cfg, impuestosAnio: cfgI.impuestosAnio } : cfg, r), [user, cfg, cfgI, r]);
+  const fotos = useMemo(() => fotosPorAnio(user, cfgI.impuestosAnio ? { ...cfg, impuestosAnio: cfgI.impuestosAnio, impuestosVentaAnio: cfgI.impuestosVentaAnio } : cfg, r), [user, cfg, cfgI, r]);
   const cuenta = useMemo(() => cuentaPorAnio(r, cfgI, fotos), [r, cfgI, fotos]);
   // Lo que te queda por invertir ese año (estable: sale de lo que puedes usar menos tus movidas).
   // El monto que viene lleno y «Usar saldo pendiente» usan esto: dejan el año exactamente en cero.

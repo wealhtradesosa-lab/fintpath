@@ -130,22 +130,26 @@ export function ventasDelAnio(user, r, t, cfg = {}) {
  * @returns {{ porAnio: {t: pesos de ese año}, detalle: [{ t, anio, impuesto, retencion, saldo, pagaRetencion, pagaSaldo, paga, titulares }], calibrado: boolean }}
  */
 export function impuestosPorAnio(user, r, r0, { estimar, estHoy = null, cfg = {} } = {}) {
-  const N = Math.max(1, ((r && r.filas) || []).length - 1), vacio = { porAnio: {}, detalle: [], calibrado: false };
+  const N = Math.max(1, ((r && r.filas) || []).length - 1), vacio = { porAnio: {}, porAnioVentas: {}, detalle: [], calibrado: false };
   if (typeof estimar !== "function" || !user) return vacio;
   let motorHoy; try { motorHoy = estimar(user); } catch { return vacio; }
-  // Calibración por titular: lo que la plataforma dice que paga hoy (con su declaración real) ÷ lo que da el motor solo.
-  const fImp = {}, fRet = {}; let calibrado = false;
+  // Calibración por titular con su declaración real: la DIFERENCIA en pesos entre lo que la plataforma dice que paga hoy y lo que da el
+  // motor solo. Se suma igual todos los años (en plata de hoy). 29-nov-2026: antes era un factor que multiplicaba; con ingresos nuevos
+  // grandes (por ejemplo, invertir lo de una venta en fondos que rentan) inflaba el impuesto de esos ingresos sin ningún sustento. Así, lo
+  // nuevo paga lo que dice el motor con las tablas de hoy, y la diferencia que ya existe hoy se conserva.
+  const dImp = {}, dRet = {}; let calibrado = false;
   ((estHoy && estHoy.detalle) || []).forEach((d) => { const m = ((motorHoy && motorHoy.detalle) || []).find((q) => q.name === d.name); if (!m) return;
-    if (bruto(m) > 0.5) { fImp[d.name] = bruto(d) / bruto(m); if (Math.abs(fImp[d.name] - 1) > 1e-6) calibrado = true; }
-    if (n(m.reteN) > 0.5) fRet[d.name] = n(d.reteN) / n(m.reteN); });
+    dImp[d.name] = bruto(d) - bruto(m); dRet[d.name] = n(d.reteN) - n(m.reteN); if (Math.abs(dImp[d.name]) > 1 || Math.abs(dRet[d.name]) > 1) calibrado = true; });
   const anioDe = (t) => new Date().getFullYear() + t - 1;
   const ref = estHoy || motorHoy;
   let saldoAnterior = ((ref && ref.detalle) || []).reduce((s, d) => s + Math.max(0, bruto(d) - n(d.reteN)), 0); // el saldo que se paga este año (plata de hoy)
-  const detalle = [], porAnio = {};
+  // 29-nov-2026 (Santiago, viendo «Te sale al mes» saltar a 298 millones: "¿qué quiere decir te sale al mes? eso no se entiende").
+  // El impuesto por una venta es un pago de una sola vez: no es gasto del mes. Va aparte (porAnioVentas) y sale del capital disponible del año en que se paga.
+  const detalle = [], porAnio = {}, porAnioVentas = {}; let ventasAnterior = 0;
   for (let t = 1; t <= N; t++) {
     const ix = Math.pow(1 + n(r.indexacion), Math.max(0, t - 1));
     let est; try { est = estimar({ ...user, ingresos: ingresosDelAnio(user, r, r0, t, cfg) }); } catch { est = null; }
-    const titulares = ((est && est.detalle) || []).map((d) => { const imp = bruto(d) * (fImp[d.name] != null ? fImp[d.name] : 1), ret = n(d.reteN) * (fRet[d.name] != null ? fRet[d.name] : 1);
+    const titulares = ((est && est.detalle) || []).map((d) => { const imp = Math.max(0, bruto(d) + (dImp[d.name] || 0)), ret = Math.max(0, n(d.reteN) + (dRet[d.name] || 0));
       return { nombre: d.name, tipo: d.type, ingreso: n(d.ingreso) * ix, impuesto: imp * ix, retencion: ret * ix, saldo: Math.max(0, imp - ret) * ix }; });
     const impuesto = titulares.reduce((s, q) => s + q.impuesto, 0), retencion = titulares.reduce((s, q) => s + q.retencion, 0), saldo = titulares.reduce((s, q) => s + q.saldo, 0);
     // El saldo del año anterior se paga este año, con el valor que tuvo (pesos de ese año anterior).
@@ -158,10 +162,11 @@ export function impuestosPorAnio(user, r, r0, { estimar, estHoy = null, cfg = {}
     // Descuento en Colombia: hasta la parte del impuesto de Colombia que corresponde a los ingresos en otra moneda.
     const its = ingresosDelAnio(user, r, r0, t, cfg), tot = its.reduce((s, x) => s + montoPromedioMensual(x) * (x.moneda && x.moneda !== "COP" ? n(user.trm) || 1 : 1), 0), deAfuera = its.filter((x) => x.moneda && x.moneda !== "COP").reduce((s, x) => s + montoPromedioMensual(x) * (n(user.trm) || 1), 0);
     const credito = Math.min(exteriorAnual, saldo, tot > 0.5 ? impuesto * (deAfuera / tot) : 0), saldoNeto = saldo - credito;
-    const pagaSaldo = saldoAnterior, paga = retencion + pagaSaldo + exteriorAnual + exteriorVentas;
-    detalle.push({ t, anio: anioDe(t), impuesto, retencion, saldo: saldoNeto, saldoAntes: saldo, pagaRetencion: retencion, pagaSaldo, paga, titulares, ventas, impuestoVentas, exterior, exteriorAnual, exteriorVentas, credito, paraElSiguiente: saldoNeto + impuestoVentas });
+    const pagaSaldo = saldoAnterior, pagaVentas = ventasAnterior, paga = retencion + pagaSaldo + exteriorAnual + exteriorVentas;
+    porAnioVentas[t] = pagaVentas;
+    detalle.push({ pagaVentas, t, anio: anioDe(t), impuesto, retencion, saldo: saldoNeto, saldoAntes: saldo, pagaRetencion: retencion, pagaSaldo, paga, titulares, ventas, impuestoVentas, exterior, exteriorAnual, exteriorVentas, credito, paraElSiguiente: saldoNeto + impuestoVentas });
     porAnio[t] = paga;
-    saldoAnterior = saldoNeto + impuestoVentas;
+    saldoAnterior = saldoNeto; ventasAnterior = impuestoVentas;
   }
-  return { porAnio, detalle, calibrado };
+  return { porAnio, porAnioVentas, detalle, calibrado };
 }
