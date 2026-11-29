@@ -56,7 +56,7 @@ describe("PlanTabla: lo que se ve", () => {
     expect(h.indexOf("2 · Reparte tu capital disponible")).toBeLessThan(h.indexOf("3 · Mira cómo queda cada año"));
     expect(h).toContain(`En ${Y} no tienes capital disponible para repartir`);
     expect(h).not.toContain("¿Qué haces con esa plata?");
-    expect(h).toContain("= Te queda al mes");
+    expect(h).toContain("= Flujo de caja al mes");
     expect(h).toContain("Equivale a");
     expect(h).not.toMatch(/NaN|undefined|\bMM\b|meterle/i);
   });
@@ -80,7 +80,7 @@ describe("PlanTabla: lo que se ve", () => {
   it("separa las inversiones que pagan al mes de las que se reinvierten, y estas muestran lo que valen", () => {
     const h = pinta({});
     expect(h.indexOf("Inversiones que te pagan al mes")).toBeLessThan(h.indexOf("Inversiones que se reinvierten"));
-    const reinv = h.slice(h.indexOf("Inversiones que se reinvierten"), h.indexOf("= Te entra al mes"));
+    const reinv = h.slice(h.indexOf("Inversiones que se reinvierten"), h.indexOf("= Ingresos al mes"));
     expect(reinv).toContain("Acciones");
     expect(reinv).toContain("no te paga al mes: lo que rinde se reinvierte");
     expect(reinv).toContain("Vale");
