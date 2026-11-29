@@ -49,7 +49,7 @@ export function filasDelPlan(r) {
   const hoy = (r.activos || []).map((a) => a.id);
   const orden = (x) => { const i = hoy.indexOf(x.id); return i >= 0 ? i : String(x.id).startsWith("nueva_") ? 100 + Number(String(x.id).slice(6)) : String(x.id).startsWith("c_") ? 900 : 500; };
   act.sort((a, b) => orden(a) - orden(b));
-  return { N, ing, act, gas, deu, entra: F.map((f) => f.ingresos / 12), sale: F.map((f) => f.gastos / 12), imp: F.map((f) => (f.impuesto || 0) / 12), queda: F.map((f) => f.cf / 12), pat: F.map((f) => f.patrimonio), deuda: F.map((f) => f.deuda || 0), activos: F.map((f) => f.activos || 0), deflFin: F.map((f) => f.deflactor || 1) };
+  return { N, ing, act, gas, deu, entra: F.map((f) => f.ingresos / 12), sale: F.map((f) => f.gastos / 12), imp: F.map((f) => (f.impuesto || 0) / 12), queda: F.map((f) => f.cf / 12), retiros: F.map((f) => f.retiros || []), falta: F.map((f) => f.faltaSinCubrir || 0), pat: F.map((f) => f.patrimonio), deuda: F.map((f) => f.deuda || 0), activos: F.map((f) => f.activos || 0), deflFin: F.map((f) => f.deflactor || 1) };
 }
 
 /** La propiedad raíz del formulario, en lo que entiende el motor (plata en pesos de hoy). */
@@ -389,6 +389,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
               : q.tipo === "apartadoRinde" ? tx("Lo que rinde esa plata apartada", "Return on that set-aside money")
               : q.tipo === "apartadoSale" ? tx("Lo que rindió lo apartado vuelve a tu reserva", "Return on the set-aside money goes back to your reserve")
               : q.tipo === "pago" ? tx(`Pago de la compra en ${yy}`, `Purchase payment in ${yy}`)
+              : q.tipo === "retiro" ? tx(`Se retira para cubrir lo que falta para vivir en ${yy}`, `Withdrawn to cover what's short for living costs in ${yy}`)
               : tx(`Lo que le inviertes en ${yy}`, `What you invest in ${yy}`);
             return <>{ents.map((q, k0) => <div key={k0}>{lin(`${q.monto >= 0 ? "+" : "−"} ${nomE(q)}`, plata(Math.abs(q.monto)))}</div>)}
               {Math.abs(resto) > 1 ? lin(resto > 0 ? tx(`+ Otros movimientos de ${yy} (retiros o lo que te paga, ya descontados)`, `+ Other ${yy} movements`) : tx(`− Lo que sale de ella en ${yy} (retiros o lo que te paga)`, `− What leaves it in ${yy} (withdrawals or payouts)`), plata(Math.abs(resto))) : null}</>; })()}
@@ -437,7 +438,12 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     ? <div><div style={{ fontSize: 12, color: C.tx2, marginBottom: 6 }}>{tx(`Estás viendo ${AN[sel]}. Toca otro año para verlo.`, `You are viewing ${AN[sel]}. Tap another year to see it.`)}</div><div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 4 }}>{AN.map((a, j) => <button key={a} type="button" aria-pressed={j === sel} onClick={() => elegirAnio(j)} id={j === 0 ? id : undefined} style={{ minHeight: 44, flex: "0 0 64px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer", border: `1px solid ${j === sel ? C.gn : C.bd}`, background: j === sel ? "rgba(0,200,5,0.16)" : "transparent", color: j === sel ? C.gn : C.tx }}>{a}</button>)}</div></div>
     : <div style={GRID}><div style={{ fontSize: 12, color: C.tx2 }}>{tx("Plata de cada año, con sus precios", "Each year's money, at that year's prices")}</div>{AN.map((a, j) => <button key={a} type="button" aria-pressed={j === sel} onClick={() => elegirAnio(j)} id={j === 0 ? id : undefined} style={{ minHeight: 44, width: "100%", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer", border: `1px solid ${j === sel ? C.gn : C.bd}`, background: j === sel ? "rgba(0,200,5,0.16)" : "transparent", color: j === sel ? C.gn : C.tx }}>{a}</button>)}</div>);
   const vendH = M.act.filter((x) => x.vendidaHoy), pagan = [...M.act.filter((x) => x.v.some((v) => v > 0.5)), ...vendH.filter((x) => x.pagaba)], sinPago = [...M.act.filter((x) => !(r.sinAutomaticos && x.id === "c_liquidez") && !x.vendidaHoy && !x.v.some((v) => v > 0.5) && x.val.some((v) => v > 0.5)), ...vendH.filter((x) => !x.pagaba)], reinvierten = sinPago.filter((x) => !BIENES.has(x.clase)), bienes = sinPago.filter((x) => BIENES.has(x.clase));
-  const malos = AN.filter((_, j) => M.queda[j] < 0), ok = malos.length === 0; let jm = 0; M.queda.forEach((q, j) => { if (q < M.queda[jm]) jm = j; });
+  // 29-nov-2026 (Santiago: "cómo que no alcanza si tengo varias inversiones rentando"). Dos cosas distintas:
+  // «justos»: lo que entra no cubre el mes, pero se cubre con tu liquidez o retirando de tus fondos;
+  // «malos»: ni con eso alcanza (faltaSinCubrir del motor). Solo los segundos son «No alcanza».
+  const justos = AN.filter((_, j) => M.queda[j] < 0 && !(M.falta[j] > 0.5));
+  const malos = AN.filter((_, j) => M.falta[j] > 0.5), ok = malos.length === 0; let jm = 0; M.queda.forEach((q, j) => { if (q < M.queda[jm]) jm = j; });
+  const retirosDe = (y) => { const j = AN.indexOf(y); const m = new Map(); (M.retiros[j] || []).forEach((x) => m.set(x.nombre, (m.get(x.nombre) || 0) + x.monto)); return [...m.entries()]; };
   const pasados = cuenta.filter((x) => x.porInvertir < -1).map((x) => AN[x.anio - 1]);
   const T2 = ({ children, sub }) => <div><h2 style={{ margin: 0, fontSize: 17, fontWeight: 600, color: C.tx }}>{children}</h2>{sub ? <div style={{ fontSize: 13, color: C.tx2, marginTop: 2 }}>{sub}</div> : null}</div>;
   // Casilla para escribir un valor de impuesto (el del contador, o el de otro país). Una sola abierta a la vez.
@@ -456,9 +462,12 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     </div>
 
     <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
-      <div style={{ ...tarjeta, flex: "1 1 280px", minWidth: 0, borderColor: ok ? "rgba(0,200,5,0.45)" : "rgba(255,80,0,0.55)" }}><div style={{ fontSize: 13, color: C.tx2 }}>{tx(`¿Te alcanza cada mes, de ${AN[0]} a ${AN[N - 1]}?`, `Is each month covered, ${AN[0]} to ${AN[N - 1]}?`)}</div>
-        <div style={{ fontSize: 24, fontWeight: 600, marginTop: 6, color: ok ? C.gn : C.rd }}>{ok ? tx("Sí, los 10 años", "Yes, all 10 years") : `${tx("No alcanza en", "Short in")} ${malos.join(", ")}`}</div>
-        <div style={{ fontSize: 13, color: C.tx2, marginTop: 4, lineHeight: 1.45 }}>{ok ? tx(`Tu año más justo es ${AN[jm]}: te quedan ${plata(M.queda[jm])} al mes.`, `Your tightest year is ${AN[jm]}: ${plata(M.queda[jm])} left a month.`) : tx(`En ${malos[0]} te faltan ${plata(-M.queda[AN.indexOf(malos[0])])} al mes.`, `In ${malos[0]} you're short ${plata(-M.queda[AN.indexOf(malos[0])])} a month.`)}</div></div>
+      <div style={{ ...tarjeta, flex: "1 1 280px", minWidth: 0, borderColor: !ok ? "rgba(255,80,0,0.55)" : justos.length ? "rgba(245,158,11,0.55)" : "rgba(0,200,5,0.45)" }}><div style={{ fontSize: 13, color: C.tx2 }}>{tx(`¿Te alcanza para vivir, de ${AN[0]} a ${AN[N - 1]}?`, `Do you have enough to live on, ${AN[0]} to ${AN[N - 1]}?`)}</div>
+        <div style={{ fontSize: 24, fontWeight: 600, marginTop: 6, color: !ok ? C.rd : justos.length ? C.am : C.gn }}>{!ok ? `${tx("No alcanza en", "Short in")} ${malos.join(", ")}` : justos.length ? tx("Sí, usando tus ahorros", "Yes, using your savings") : tx("Sí, los 10 años", "Yes, all 10 years")}</div>
+        <div style={{ fontSize: 13, color: C.tx2, marginTop: 4, lineHeight: 1.45 }}>
+          {!ok ? tx(`En ${malos[0]} faltan ${plata(M.falta[AN.indexOf(malos[0])])} en el año, y ya no queda liquidez ni fondos de donde sacar.`, `In ${malos[0]} you're short ${plata(M.falta[AN.indexOf(malos[0])])} for the year, with no cash or funds left to draw on.`)
+            : justos.length ? <>{tx(`En ${justos.join(", ")} lo que entra no cubre el mes (en ${justos[0]} faltan ${plata(-M.queda[AN.indexOf(justos[0])])} al mes). Se cubre con tu liquidez`, `In ${justos.join(", ")} income doesn't cover the month (in ${justos[0]} ${plata(-M.queda[AN.indexOf(justos[0])])} short a month). Your cash covers it`)}{retirosDe(justos[0]).length ? tx(` y retirando de ${retirosDe(justos[0]).map(([nm, v]) => `${nm} (${plata(v)})`).join(", ")}`, ` plus withdrawals from ${retirosDe(justos[0]).map(([nm, v]) => `${nm} (${plata(v)})`).join(", ")}`) : ""}.</>
+            : tx(`Tu año más justo es ${AN[jm]}: te quedan ${plata(M.queda[jm])} al mes.`, `Your tightest year is ${AN[jm]}: ${plata(M.queda[jm])} left a month.`)}</div></div>
       <div style={{ ...tarjeta, flex: "1 1 280px", minWidth: 0, borderColor: pasados.length ? "rgba(255,80,0,0.55)" : C.bd }}><div style={{ fontSize: 13, color: C.tx2 }}>{tx(`Capital disponible sin usar al terminar ${AN[N - 1]}`, `Unused available capital at the end of ${AN[N - 1]}`)}</div>
         <div style={{ fontSize: 24, fontWeight: 600, marginTop: 6, color: C.tx }}>{plata((cuenta[N - 1] || {}).pasa || 0)}</div>
         <div style={{ fontSize: 13, marginTop: 4, lineHeight: 1.45, color: pasados.length ? C.rd : C.tx2 }}>{pasados.length ? tx(`Te pasaste de tu capital en ${pasados.join(", ")}.`, `You overspent your capital in ${pasados.join(", ")}.`) : tx("Es plata que todavía puedes invertir, año por año.", "Money you can still invest, year by year.")}</div></div>
