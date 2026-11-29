@@ -281,8 +281,13 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // de pago vive en cfg.pagarDeudas[id]: true (escenarios viejos) o el año de hoy =
     // se paga hoy con lo vendido; un año siguiente = se paga ese año.
     const tPlan = anioPagoDeuda(d, pagarCfg, N);
-    const pagaAnio = !porVenta && !ventaAnio && tPlan > 1 ? tPlan : null;
-    return { id: d.id, nombre: d.n || d.nombre || tx("Deuda", "Debt"), saldo: n(d.mt) * fxA(d), activoId, porVenta, ventaAnio, pagaAnio, ligadaEnPlan: !!(cfg.deudaDe || {})[d.id], pagar: porVenta || (!ventaAnio && tPlan === 1), pagado: 0, _d: d };
+    // 29-nov-2026 (Santiago: "el carro de Mani lo quiero pagar antes y no deja… si yo quiero pagar este año, pues debería poderse… ¿por
+    // qué sigue mostrando por varios años?"). En la tabla, pagar una deuda ESTE año solo funcionaba si ese año se vendía algo: salía de
+    // esa venta y, sin venta, no se pagaba nada y la cuota seguía. Ahora se paga este año como en cualquier otro: sale de la plata
+    // disponible (lo vendido, o tus cuentas e inversiones líquidas) y su cuota deja de salir desde este año.
+    const esteAnio = !!cfg.sinAutomaticos && tPlan === 1;
+    const pagaAnio = !porVenta && !ventaAnio && (tPlan > 1 || esteAnio) ? tPlan : null;
+    return { id: d.id, nombre: d.n || d.nombre || tx("Deuda", "Debt"), saldo: n(d.mt) * fxA(d), activoId, porVenta, ventaAnio, pagaAnio, ligadaEnPlan: !!(cfg.deudaDe || {})[d.id], pagar: porVenta || (!ventaAnio && tPlan === 1 && !esteAnio), pagado: 0, _d: d };
   }).filter((d) => d.saldo > 0);
   [...deudas.filter((d) => d.porVenta), ...deudas.filter((d) => !d.porVenta && d.pagar)].forEach((d) => {
     const m = Math.min(bolsa, d.saldo);
