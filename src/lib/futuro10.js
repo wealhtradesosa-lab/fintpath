@@ -1244,7 +1244,11 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     const ff = 1 + inf;
     todos.forEach((a) => {
       const p0 = (filas[0].porActivo || []).find((x) => x.id === a.id);
-      if (a.rentaPct) { const v = (p0 ? p0.valor : a.valor) * a.rentaPct / 12; if (v > 0.5) entra.push({ nombre: a.nombre, mensual: v, nota: tx(`${(a.rentaPct * 100).toFixed(1).replace(".", ",")} % al año que te llega`, `${(a.rentaPct * 100).toFixed(1)}% a year paid to you`) }); }
+      // 29-nov-2026 (Santiago, viendo BTG y CIBEST en el gráfico de 2026: "pero si en 2026 no hay BTG, ¿por qué lo pone en el gráfico?").
+      // Una inversión creada para un año siguiente no existía hoy (no está en filas[0]) y aquí se tomaba su valor del final del plan:
+      // salía pagando renta en el año 1. Lo creado en el plan paga en el año 1 solo lo que el motor dice que paga ese año.
+      const p1 = (f1.porActivo || []).find((x) => x.id === a.id);
+      if (a.rentaPct) { const v = p0 ? p0.valor * a.rentaPct / 12 : (p1 ? n(p1.renta) / 12 : 0); if (v > 0.5) entra.push({ nombre: a.nombre, mensual: v, nota: tx(`${(a.rentaPct * 100).toFixed(1).replace(".", ",")} % al año que te llega`, `${(a.rentaPct * 100).toFixed(1)}% a year paid to you`) }); }
       const frac = (m) => Math.min(1, Math.max(0, (12 - n(m)) / 12));
       if (a.rentaNuevaAnual > 0 && frac(a.rentaDesdeMes) > 0) entra.push({ nombre: `${a.nombre} ${tx("(renta nueva)", "(new income)")}`, mensual: a.rentaNuevaAnual * frac(a.rentaDesdeMes) * ff / 12, nota: n(a.rentaDesdeMes) > 0 ? tx(`desde el mes ${n(a.rentaDesdeMes)}`, `from month ${n(a.rentaDesdeMes)}`) : "" });
       (a.rentasExtra || []).forEach((x) => { if (frac(x.desdeMes) > 0) entra.push({ nombre: `${a.nombre} ${tx("(renta nueva)", "(new income)")}`, mensual: x.anual * frac(x.desdeMes) * ff / 12, nota: n(x.desdeMes) > 0 ? tx(`desde el mes ${n(x.desdeMes)}; promedio del año 1`, `from month ${n(x.desdeMes)}; year-1 average`) : "" }); });
