@@ -113,6 +113,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const [fic, setFic] = useState(null); // { tipo: "ing" | "inv", id }
   const [hecho, setHecho] = useState("");
   const [verSobra, setVerSobra] = useState(false);
+  const [rg, setRg] = useState(null); // regla de «lo que te sobra cada año» que se está escribiendo: { filas: [{ id, pct }], desde }
   const [verImp, setVerImp] = useState(false);
   const [vtaEd, setVtaEd] = useState(null), [vtaTxt, setVtaTxt] = useState("");
   const [edita, setEdita] = useState(null);
@@ -584,13 +585,15 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
             <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
             {porUsar >= -1 ? <Linea fuerte color={C.gn} a={tx("= Te queda por usar", "= Left to use")} b={plata(porUsar < 2 ? 0 : porUsar)} /> : <Linea fuerte color={C.rd} a={tx("= Te pasaste por", "= Overspent by")} b={plata(-porUsar)} />}
             {(() => { const fl = g.flujo || 0, base0 = Math.max(0, porUsar), rep = (g.reparto || []).filter((q) => q.usado > 0.5), sumRep = rep.reduce((t0, q) => t0 + q.usado, 0), resto2 = base0 + fl - sumRep - (g.pasa || 0);
+              // 29-nov-2026: lo que tu regla de «lo que te sobra cada año» manda a cada inversión, con su cifra de ese año.
+              const porRegla = M.act.map((x) => ({ n: x.nombre, e: ((x.ent && x.ent[sel]) || []).filter((q) => q.tipo === "sobra") })).filter((q) => q.e.length).map((q) => ({ n: q.n, v: q.e.reduce((t0, z) => t0 + z.monto, 0), pct: q.e.reduce((t0, z) => t0 + (Number(z.pct) || 0), 0) })), sumRegla = porRegla.reduce((t0, q) => t0 + q.v, 0), flT = fl + sumRegla;
               return <div id="f10-capital-pasa" style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
-                <Linea a={fl >= 0 ? tx(`+ Lo que te sobra durante ${y}, mes a mes`, `+ Your surplus during ${y}, month by month`) : tx(`− Lo que te falta durante ${y}, mes a mes`, `− Your shortfall during ${y}, month by month`)} b={plata(Math.abs(fl))} />
+                <Linea a={fl >= 0 ? tx(`+ Lo que te sobra durante ${y}, mes a mes`, `+ Your surplus during ${y}, month by month`) : tx(`− Lo que te falta durante ${y}, mes a mes`, `− Your shortfall during ${y}, month by month`)} b={plata(Math.abs(flT))} />
                 {/* 28-nov-2026 (Santiago: "sigo sin entender por qué me sobra tanto dinero, ¿de dónde?… debería detallar de qué, para uno saber").
                     La cifra se abre en sus partes, con los mismos renglones del paso 1: lo que entra en el año menos lo que sale. */}
                 {(() => { const an = (rows) => rows.map((x) => ({ n: x.nombre, v: (x.v[sel] || 0) * 12 })).filter((q) => q.v > 0.5), sm = (l) => l.reduce((t0, q) => t0 + q.v, 0);
                   const ings = an(M.ing), invs = an(M.act), gs = an(M.gas), ds = an(M.deu), entra = (M.entra[sel] || 0) * 12, sale = (M.sale[sel] || 0) * 12, cfA = (M.queda[sel] || 0) * 12;
-                  const otroE = entra - sm(ings) - sm(invs), otroS = sale - sm(gs) - sm(ds) - (M.imp[sel] || 0) * 12, ajuste = fl - cfA, sub = { paddingLeft: 14, fontSize: 13, color: C.tx2 };
+                  const otroE = entra - sm(ings) - sm(invs), otroS = sale - sm(gs) - sm(ds) - (M.imp[sel] || 0) * 12, ajuste = flT - cfA, sub = { paddingLeft: 14, fontSize: 13, color: C.tx2 };
                   return <div id="f10-sobra-detalle" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     <div><button type="button" style={lnk} aria-expanded={verSobra} onClick={() => setVerSobra((q) => !q)}>{verSobra ? tx("Ocultar de dónde sale", "Hide where it comes from") : tx("Ver de dónde sale", "See where it comes from")}</button></div>
                     {verSobra ? <div style={{ display: "flex", flexDirection: "column", gap: 4, border: `1px solid ${C.bd}`, borderRadius: 8, padding: "10px 12px" }}>
@@ -605,8 +608,9 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
                       {Math.abs(otroS) > 1 ? <div style={sub}><Linea a={tx("Otros pagos del año", "Other payments")} b={plata(otroS)} /></div> : null}
                       {Math.abs(ajuste) > 1 ? <Linea a={ajuste < 0 ? tx("− Lo que este escenario ya manda a inversiones o usa para cubrir pagos", "− What this scenario already sends to investments or uses for payments") : tx("+ Otros ajustes del año", "+ Other adjustments")} b={plata(Math.abs(ajuste))} /> : null}
                       <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
-                      <Linea fuerte a={fl >= 0 ? tx(`= Te sobra durante ${y}`, `= Your ${y} surplus`) : tx(`= Te falta durante ${y}`, `= Your ${y} shortfall`)} b={plata(Math.abs(fl))} />
+                      <Linea fuerte a={flT >= 0 ? tx(`= Te sobra durante ${y}`, `= Your ${y} surplus`) : tx(`= Te falta durante ${y}`, `= Your ${y} shortfall`)} b={plata(Math.abs(flT))} />
                     </div> : null}</div>; })()}
+                {porRegla.map((q, k) => <Linea key={"rg" + k} a={tx(`− Por tu regla, a ${q.n} (${(Math.round(q.pct * 10) / 10).toLocaleString("es-CO")} %)`, `− By your rule, to ${q.n} (${Math.round(q.pct * 10) / 10}%)`)} b={plata(q.v)} />)}
                 {rep.map((q, k) => <Linea key={k} a={tx(`− ${q.nombre || "Reparto del mes"} (ya estaba en este escenario)`, `− ${q.nombre || "Monthly allocation"} (already in this scenario)`)} b={plata(q.usado)} />)}
                 {resto2 > 1 ? <Linea a={tx(`− De lo que te sobra, lo que este escenario ya manda a tu reserva o a inversiones`, `− From your surplus, what this scenario already sends to your reserve or investments`)} b={plata(resto2)} /> : null}
                 <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
@@ -645,6 +649,39 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
             {aviso ? <div role="status" style={{ fontSize: 13, lineHeight: 1.5, color: aviso.ok ? C.gn : C.am }}>{aviso.txt}</div> : null}
           </div>
         </div>}
+      {/* 29-nov-2026 (Santiago: "y lo que sobra cada año, ¿qué se puede hacer con eso?… cada año me sobran 1000 MM, que pueda decidir
+          qué hacer entre lo que ya tengo o algo nuevo"). Una regla que crea la persona: de lo que sobre cada año, un porcentaje a cada
+          inversión que escoja, desde el año que diga. Sin regla, lo que sobra pasa completo al año siguiente. Se edita y se elimina. */}
+      {(() => { const dest = (Array.isArray(cfg.sobraDestinos) ? cfg.sobraDestinos : []).filter((q) => q && q.id && Number(q.pct) > 0), hay = dest.length > 0, desde = Math.min(N, Math.max(1, Math.round(Number(cfg.sobraDesde)) || 1));
+        const ops = M.act.filter((x) => !String(x.id).startsWith("c_") && !String(x.id).startsWith("ciclo_") && !x.vendidaHoy && x.val.some((v) => v > 0.5) && !(() => { const mm = /^nueva_(\d+)$/.exec(String(x.id)), q = mm ? nuevas[Number(mm[1])] : null; return q && (q.pr || q._apagada); })()).map((x) => [x.id, x.nombre]);
+        const nom = (id) => (ops.find((q) => q[0] === id) || [])[1] || nomInv(id), suma = dest.reduce((t0, q) => t0 + Number(q.pct), 0), fuera = Number((cfg.sobraPctAnios || {})[t]) === 0 && (cfg.sobraPctAnios || {})[t] !== "" && (cfg.sobraPctAnios || {})[t] != null;
+        const pctTxt = (v) => (Math.round(v * 10) / 10).toLocaleString("es-CO");
+        const sumaRg = rg ? rg.filas.reduce((t0, q) => t0 + (pct(q.pct) || 0), 0) : 0, okRg = rg && rg.filas.some((q) => q.id && pct(q.pct) > 0) && sumaRg <= 100.0001 && rg.filas.every((q) => (!q.id && !(pct(q.pct) > 0)) || (q.id && pct(q.pct) > 0));
+        const guardar = () => { if (!okRg) return; const fl = rg.filas.filter((q) => q.id && pct(q.pct) > 0).map((q) => ({ id: q.id, pct: pct(q.pct) })); pon({ sobraDestinos: fl, sobraDesde: Number(rg.desde) || 1 }); setRg(null); setHecho(tx("Listo: guardaste tu regla para lo que te sobra cada año. La ves aplicada en la cuenta de cada año.", "Done: your yearly surplus rule is saved.")); };
+        return <div id="f10-regla-sobra" style={{ borderTop: `1px solid ${C.bd}`, paddingTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ fontSize: 14, fontWeight: 600, color: C.tx }}>{tx("Lo que te sobra cada año", "Your yearly surplus")}</div>
+          {rg ? <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ fontSize: 13, color: C.tx2, lineHeight: 1.5 }}>{tx("De lo que te sobre cada año después de vivir y de impuestos, escoge qué parte va a cada inversión. Lo que no repartas queda disponible y pasa al año siguiente.", "Of each year's surplus after living costs and taxes, choose the share that goes to each investment. The rest stays available.")}</div>
+            {rg.filas.map((q, k) => <div key={k} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
+              <Campo etiqueta={tx("A esta inversión", "To this investment")}><Sel id={"f10-rg-id-" + k} value={q.id} on={(v) => setRg((p) => ({ ...p, filas: p.filas.map((z, i) => (i === k ? { ...z, id: v } : z)) }))} ops={[["", tx("Escoge…", "Pick…")], ...ops.filter((o) => o[0] === q.id || !rg.filas.some((z) => z.id === o[0]))]} /></Campo>
+              <Campo etiqueta={tx("% de lo que sobre", "% of the surplus")}><Txt id={"f10-rg-pct-" + k} value={q.pct} on={(v) => setRg((p) => ({ ...p, filas: p.filas.map((z, i) => (i === k ? { ...z, pct: v } : z)) }))} ph="50" w={80} /></Campo>
+              {rg.filas.length > 1 ? <button type="button" style={lnk} onClick={() => setRg((p) => ({ ...p, filas: p.filas.filter((_, i) => i !== k) }))}>{tx("Quitar", "Remove")}</button> : null}</div>)}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
+              {rg.filas.length < ops.length ? <button type="button" style={{ ...btn2, minHeight: 44 }} onClick={() => setRg((p) => ({ ...p, filas: [...p.filas, { id: "", pct: "" }] }))}>{tx("+ Otra inversión", "+ Another investment")}</button> : null}
+              <Campo etiqueta={tx("Desde el año", "From year")}><Sel id="f10-rg-desde" value={String(rg.desde)} on={(v) => setRg((p) => ({ ...p, desde: Number(v) }))} ops={AN.map((a, j) => [String(j + 1), String(a)])} /></Campo></div>
+            <div id="f10-rg-resumen" style={{ fontSize: 13, color: sumaRg > 100.0001 ? C.rd : C.tx }}>{sumaRg > 100.0001 ? tx(`Los porcentajes suman ${pctTxt(sumaRg)} %. No pueden pasar de 100 %.`, `The shares add to ${pctTxt(sumaRg)}%. They cannot exceed 100%.`) : tx(`Repartes ${pctTxt(sumaRg)} %. Queda disponible ${pctTxt(100 - sumaRg)} %.`, `You allocate ${pctTxt(sumaRg)}%. ${pctTxt(100 - sumaRg)}% stays available.`)}</div>
+            <div style={{ display: "flex", gap: 10, alignItems: "center" }}><button type="button" id="f10-rg-guardar" style={{ ...btn1, opacity: okRg ? 1 : 0.5 }} disabled={!okRg} onClick={guardar}>{tx("Guardar regla", "Save rule")}</button><button type="button" style={lnk} onClick={() => setRg(null)}>{tx("Cancelar", "Cancel")}</button></div>
+          </div>
+          : hay ? <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div id="f10-rg-texto" style={{ fontSize: 14, color: C.tx, lineHeight: 1.5 }}>{tx(`Tu regla: desde ${AN[desde - 1]}, de lo que te sobre cada año, ${dest.map((q) => `${pctTxt(Number(q.pct))} % a ${nom(q.id)}`).join(", ")}${suma < 99.999 ? ` y ${pctTxt(100 - suma)} % queda disponible` : ""}.`, `Your rule: from ${AN[desde - 1]}, of each year's surplus, ${dest.map((q) => `${pctTxt(Number(q.pct))}% to ${nom(q.id)}`).join(", ")}.`)} {demo ? null : <><button type="button" style={lnk} onClick={() => setRg({ filas: dest.map((q) => ({ id: q.id, pct: String(q.pct).replace(".", ",") })), desde })}>{tx("Editar", "Edit")}</button> · <button type="button" style={lnk} onClick={() => { pon({ sobraDestinos: [], sobraDesde: undefined, sobraPctAnios: {} }); setHecho(tx("Eliminaste tu regla. Lo que te sobre cada año vuelve a pasar completo al año siguiente. Si fue un error, toca «Deshacer el último cambio».", "You deleted your rule. If it was a mistake, tap \"Undo the last change\".")); }}>{tx("Eliminar", "Delete")}</button></>}</div>
+            {t < desde ? <div style={{ fontSize: 13, color: C.tx2 }}>{tx(`En ${y} todavía no aplica: empieza en ${AN[desde - 1]}.`, `Not applied in ${y}: it starts in ${AN[desde - 1]}.`)}</div>
+              : fuera ? <div style={{ fontSize: 13, color: C.tx }}>{tx(`En ${y} no la aplicas: todo lo que te sobre ese año queda disponible.`, `Not applied in ${y}: that year's surplus stays available.`)} {demo ? null : <button type="button" style={lnk} onClick={() => pon((p) => { const o = { ...(p.sobraPctAnios || {}) }; delete o[t]; return { sobraPctAnios: o }; })}>{tx(`Volver a aplicarla en ${y}`, `Apply it again in ${y}`)}</button>}</div>
+              : demo ? null : <div><button type="button" style={lnk} onClick={() => pon((p) => ({ sobraPctAnios: { ...(p.sobraPctAnios || {}), [t]: 0 } }))}>{tx(`No aplicarla en ${y} (dejar disponible lo que sobre ese año)`, `Skip it in ${y}`)}</button></div>}
+          </div>
+          : <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+            <span style={{ fontSize: 13, color: C.tx2, lineHeight: 1.5, flex: "1 1 320px" }}>{tx("Hoy pasa completo al año siguiente como capital disponible, y lo repartes aquí año por año. Si prefieres, crea una regla para que una parte vaya cada año a las inversiones que escojas.", "Today it all carries to the next year as available capital. If you prefer, create a rule to send a share to the investments you choose every year.")}</span>
+            {demo || !ops.length ? null : <button type="button" id="f10-rg-crear" style={{ ...btn2, minHeight: 44 }} onClick={() => setRg({ filas: [{ id: "", pct: "" }], desde: t })}>{tx("Crear regla", "Create rule")}</button>}</div>}
+        </div>; })()}
     </section>
 
     <section style={tarjeta}><div style={{ overflowX: "auto" }}><div style={cajaTabla}>
