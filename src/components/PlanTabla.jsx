@@ -113,7 +113,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const [fic, setFic] = useState(null); // { tipo: "ing" | "inv", id }
   const [hecho, setHecho] = useState("");
   const [verSobra, setVerSobra] = useState(false);
-  const [rg, setRg] = useState(null); // regla de «lo que te sobra cada año» que se está escribiendo: { filas: [{ id, pct }], desde }
+  const [rm, setRm] = useState(null); // parte de «lo que te sobra cada mes» que se está escribiendo: { i, tipo, id, monto, nombre }
   const [verImp, setVerImp] = useState(false);
   const [vtaEd, setVtaEd] = useState(null), [vtaTxt, setVtaTxt] = useState("");
   const [edita, setEdita] = useState(null);
@@ -216,7 +216,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const heredado = Object.keys(dec0(cfg)).length + (cfg.nuevas || []).length + (cfg.reinversiones || []).length + Object.keys(cfg.pagarDeudas || {}).length + (Array.isArray(cfg.sobraDestinos) ? cfg.sobraDestinos.length : 0) + Object.keys(cfg.rentasAnio || {}).length + Object.keys(cfg.retirosActivos || {}).length;
   const deshacer = () => { const st = pila.current; if (!st.length) return; const antes = st.pop(); setCfg(() => antes); setNPila(st.length); setAct(null); setAviso(null); setHecho(tx("Listo: deshiciste el último cambio.", "Done: you undid the last change.")); };
   const irA = (id) => setTimeout(() => document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 60);
-  const elegirAnio = (j) => { setSel(j); up({ monto: "", montoT: false }); setAviso(null); setEditaR(null); };
+  const elegirAnio = (j) => { setSel(j); up({ monto: "", montoT: false }); setAviso(null); setEditaR(null); setRm(null); };
 
   const t = sel + 1, g = cuenta[sel] || {}, fac = g.factorHoy || 1, y = AN[sel];
   const dec = cfg.decisiones || {}, nuevas = cfg.nuevas || [], reinv = cfg.reinversiones || [], pagar = cfg.pagarDeudas || {}, tramos = cfg.rentasAnio || {}, retiros = cfg.retirosActivos || {};
@@ -617,7 +617,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
                       <Linea fuerte a={flT >= 0 ? tx(`= Te sobra durante ${y}`, `= Your ${y} surplus`) : tx(`= Te falta durante ${y}`, `= Your ${y} shortfall`)} b={plata(Math.abs(flT))} />
                     </div> : null}</div>; })()}
                 {porRegla.map((q, k) => <Linea key={"rg" + k} a={tx(`− Por tu regla, a ${q.n} (${(Math.round(q.pct * 10) / 10).toLocaleString("es-CO")} %)`, `− By your rule, to ${q.n} (${Math.round(q.pct * 10) / 10}%)`)} b={plata(q.v)} />)}
-                {rep.map((q, k) => <Linea key={k} a={tx(`− ${q.nombre || "Reparto del mes"} (ya estaba en este escenario)`, `− ${q.nombre || "Monthly allocation"} (already in this scenario)`)} b={plata(q.usado)} />)}
+                {rep.map((q, k) => <Linea key={k} a={tx(`− ${q.nombre || "Reparto del mes"} (de lo que te sobra al mes)`, `− ${q.nombre || "Monthly allocation"} (from your monthly surplus)`)} b={plata(q.usado)} />)}
                 {resto2 > 1 ? <Linea a={tx(`− De lo que te sobra, lo que este escenario ya manda a tu reserva o a inversiones`, `− From your surplus, what this scenario already sends to your reserve or investments`)} b={plata(resto2)} /> : null}
                 <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
                 <Linea fuerte a={tx(`= Pasa a ${y + 1} como capital disponible`, `= Carries to ${y + 1} as available capital`)} b={plata(g.pasa || 0)} /></div>; })()}
@@ -655,38 +655,40 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
             {aviso ? <div role="status" style={{ fontSize: 13, lineHeight: 1.5, color: aviso.ok ? C.gn : C.am }}>{aviso.txt}</div> : null}
           </div>
         </div>}
-      {/* 29-nov-2026 (Santiago: "y lo que sobra cada año, ¿qué se puede hacer con eso?… cada año me sobran 1000 MM, que pueda decidir
-          qué hacer entre lo que ya tengo o algo nuevo"). Una regla que crea la persona: de lo que sobre cada año, un porcentaje a cada
-          inversión que escoja, desde el año que diga. Sin regla, lo que sobra pasa completo al año siguiente. Se edita y se elimina. */}
-      {(() => { const dest = (Array.isArray(cfg.sobraDestinos) ? cfg.sobraDestinos : []).filter((q) => q && q.id && Number(q.pct) > 0), hay = dest.length > 0, desde = Math.min(N, Math.max(1, Math.round(Number(cfg.sobraDesde)) || 1));
-        const ops = M.act.filter((x) => !String(x.id).startsWith("c_") && !String(x.id).startsWith("ciclo_") && !x.vendidaHoy && x.val.some((v) => v > 0.5) && !(() => { const mm = /^nueva_(\d+)$/.exec(String(x.id)), q = mm ? nuevas[Number(mm[1])] : null; return q && (q.pr || q._apagada); })()).map((x) => [x.id, x.nombre]);
-        const nom = (id) => (ops.find((q) => q[0] === id) || [])[1] || nomInv(id), suma = dest.reduce((t0, q) => t0 + Number(q.pct), 0), fuera = Number((cfg.sobraPctAnios || {})[t]) === 0 && (cfg.sobraPctAnios || {})[t] !== "" && (cfg.sobraPctAnios || {})[t] != null;
-        const pctTxt = (v) => (Math.round(v * 10) / 10).toLocaleString("es-CO");
-        const sumaRg = rg ? rg.filas.reduce((t0, q) => t0 + (pct(q.pct) || 0), 0) : 0, okRg = rg && rg.filas.some((q) => q.id && pct(q.pct) > 0) && sumaRg <= 100.0001 && rg.filas.every((q) => (!q.id && !(pct(q.pct) > 0)) || (q.id && pct(q.pct) > 0));
-        const guardar = () => { if (!okRg) return; const fl = rg.filas.filter((q) => q.id && pct(q.pct) > 0).map((q) => ({ id: q.id, pct: pct(q.pct) })); pon({ sobraDestinos: fl, sobraDesde: Number(rg.desde) || 1 }); setRg(null); setHecho(tx("Listo: guardaste tu regla para lo que te sobra cada año. La ves aplicada en la cuenta de cada año.", "Done: your yearly surplus rule is saved.")); };
-        return <div id="f10-regla-sobra" style={{ borderTop: `1px solid ${C.bd}`, paddingTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: C.tx }}>{tx("Lo que te sobra cada año", "Your yearly surplus")}</div>
-          {rg ? <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ fontSize: 13, color: C.tx2, lineHeight: 1.5 }}>{tx("De lo que te sobre cada año después de vivir y de impuestos, escoge qué parte va a cada inversión. Lo que no repartas queda disponible y pasa al año siguiente.", "Of each year's surplus after living costs and taxes, choose the share that goes to each investment. The rest stays available.")}</div>
-            {rg.filas.map((q, k) => <div key={k} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
-              <Campo etiqueta={tx("A esta inversión", "To this investment")}><Sel id={"f10-rg-id-" + k} value={q.id} on={(v) => setRg((p) => ({ ...p, filas: p.filas.map((z, i) => (i === k ? { ...z, id: v } : z)) }))} ops={[["", tx("Escoge…", "Pick…")], ...ops.filter((o) => o[0] === q.id || !rg.filas.some((z) => z.id === o[0]))]} /></Campo>
-              <Campo etiqueta={tx("% de lo que sobre", "% of the surplus")}><Txt id={"f10-rg-pct-" + k} value={q.pct} on={(v) => setRg((p) => ({ ...p, filas: p.filas.map((z, i) => (i === k ? { ...z, pct: v } : z)) }))} ph="50" w={80} /></Campo>
-              {rg.filas.length > 1 ? <button type="button" style={lnk} onClick={() => setRg((p) => ({ ...p, filas: p.filas.filter((_, i) => i !== k) }))}>{tx("Quitar", "Remove")}</button> : null}</div>)}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
-              {rg.filas.length < ops.length ? <button type="button" style={{ ...btn2, minHeight: 44 }} onClick={() => setRg((p) => ({ ...p, filas: [...p.filas, { id: "", pct: "" }] }))}>{tx("+ Otra inversión", "+ Another investment")}</button> : null}
-              <Campo etiqueta={tx("Desde el año", "From year")}><Sel id="f10-rg-desde" value={String(rg.desde)} on={(v) => setRg((p) => ({ ...p, desde: Number(v) }))} ops={AN.map((a, j) => [String(j + 1), String(a)])} /></Campo></div>
-            <div id="f10-rg-resumen" style={{ fontSize: 13, color: sumaRg > 100.0001 ? C.rd : C.tx }}>{sumaRg > 100.0001 ? tx(`Los porcentajes suman ${pctTxt(sumaRg)} %. No pueden pasar de 100 %.`, `The shares add to ${pctTxt(sumaRg)}%. They cannot exceed 100%.`) : tx(`Repartes ${pctTxt(sumaRg)} %. Queda disponible ${pctTxt(100 - sumaRg)} %.`, `You allocate ${pctTxt(sumaRg)}%. ${pctTxt(100 - sumaRg)}% stays available.`)}</div>
-            <div style={{ display: "flex", gap: 10, alignItems: "center" }}><button type="button" id="f10-rg-guardar" style={{ ...btn1, opacity: okRg ? 1 : 0.5 }} disabled={!okRg} onClick={guardar}>{tx("Guardar regla", "Save rule")}</button><button type="button" style={lnk} onClick={() => setRg(null)}>{tx("Cancelar", "Cancel")}</button></div>
-          </div>
-          : hay ? <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div id="f10-rg-texto" style={{ fontSize: 14, color: C.tx, lineHeight: 1.5 }}>{tx(`Tu regla: desde ${AN[desde - 1]}, de lo que te sobre cada año, ${dest.map((q) => `${pctTxt(Number(q.pct))} % a ${nom(q.id)}`).join(", ")}${suma < 99.999 ? ` y ${pctTxt(100 - suma)} % queda disponible` : ""}.`, `Your rule: from ${AN[desde - 1]}, of each year's surplus, ${dest.map((q) => `${pctTxt(Number(q.pct))}% to ${nom(q.id)}`).join(", ")}.`)} {demo ? null : <><button type="button" style={lnk} onClick={() => setRg({ filas: dest.map((q) => ({ id: q.id, pct: String(q.pct).replace(".", ",") })), desde })}>{tx("Editar", "Edit")}</button> · <button type="button" style={lnk} onClick={() => { pon({ sobraDestinos: [], sobraDesde: undefined, sobraPctAnios: {} }); setHecho(tx("Eliminaste tu regla. Lo que te sobre cada año vuelve a pasar completo al año siguiente. Si fue un error, toca «Deshacer el último cambio».", "You deleted your rule. If it was a mistake, tap \"Undo the last change\".")); }}>{tx("Eliminar", "Delete")}</button></>}</div>
-            {t < desde ? <div style={{ fontSize: 13, color: C.tx2 }}>{tx(`En ${y} todavía no aplica: empieza en ${AN[desde - 1]}.`, `Not applied in ${y}: it starts in ${AN[desde - 1]}.`)}</div>
-              : fuera ? <div style={{ fontSize: 13, color: C.tx }}>{tx(`En ${y} no la aplicas: todo lo que te sobre ese año queda disponible.`, `Not applied in ${y}: that year's surplus stays available.`)} {demo ? null : <button type="button" style={lnk} onClick={() => pon((p) => { const o = { ...(p.sobraPctAnios || {}) }; delete o[t]; return { sobraPctAnios: o }; })}>{tx(`Volver a aplicarla en ${y}`, `Apply it again in ${y}`)}</button>}</div>
-              : demo ? null : <div><button type="button" style={lnk} onClick={() => pon((p) => ({ sobraPctAnios: { ...(p.sobraPctAnios || {}), [t]: 0 } }))}>{tx(`No aplicarla en ${y} (dejar disponible lo que sobre ese año)`, `Skip it in ${y}`)}</button></div>}
-          </div>
-          : <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
-            <span style={{ fontSize: 13, color: C.tx2, lineHeight: 1.5, flex: "1 1 320px" }}>{tx("Hoy pasa completo al año siguiente como capital disponible, y lo repartes aquí año por año. Si prefieres, crea una regla para que una parte vaya cada año a las inversiones que escojas.", "Today it all carries to the next year as available capital. If you prefer, create a rule to send a share to the investments you choose every year.")}</span>
-            {demo || !ops.length ? null : <button type="button" id="f10-rg-crear" style={{ ...btn2, minHeight: 44 }} onClick={() => setRg({ filas: [{ id: "", pct: "" }], desde: t })}>{tx("Crear regla", "Create rule")}</button>}</div>}
+      {/* 29-nov-2026 (Santiago: "en el modelo anterior era muy bueno eso de qué hacer con lo que sobra cada mes: uno podía repartir ese sobrante
+          mensual en una inversión o incluso gasto; eso era bueno y fácil de entender, porque… que pase al año siguiente todo completo no es tan así").
+          Vuelve a la tabla: de lo que te sobra al mes ese año, tanto a una inversión, a un gasto o a una deuda. Lo que no repartas pasa al año
+          siguiente. Reemplaza la regla por porcentajes (una sola forma de hacerlo). */}
+      {(() => { const filasR = (Array.isArray((cfg.mesReparto || {})[t]) ? cfg.mesReparto[t] : []), repG = g.reparto || [], sobraMes = Math.max(0, g.mes || 0) / 12, usadoMes = repG.filter((q) => q.tipo !== "reserva").reduce((t0, q) => t0 + (q.usado || 0), 0) / 12, libreMes = Math.max(0, sobraMes - usadoMes);
+        const nuevaViva = (id) => { const mm = /^nueva_(\d+)$/.exec(String(id)), q = mm ? nuevas[Number(mm[1])] : null; return !!q && !q._apagada && !q.pr && (Math.round(Number(q.anio)) || 1) <= t; };
+        const opsInv = M.act.filter((x) => !String(x.id).startsWith("c_") && !String(x.id).startsWith("ciclo_") && !x.vendidaHoy && (x.val[sel] > 0.5 || nuevaViva(x.id)) && !(ventaDe(x.id) && ventaDe(x.id) <= t)).map((x) => [x.id, x.nombre]);
+        const opsDeu = deudasVivas.map((d) => [d.id, d.nombre]);
+        const ponFilas = (arr) => pon((p) => { const o = { ...(p.mesReparto || {}) }; if (arr.length) o[t] = arr; else delete o[t]; return { mesReparto: o }; });
+        const okRm = rm && leer(rm.monto) > 0 && (rm.tipo === "gasto" || rm.id);
+        const guardarRm = () => { if (!okRm) return; const fila = { tipo: rm.tipo, id: rm.tipo === "gasto" ? null : rm.id, mensual: leer(rm.monto), nombre: rm.tipo === "gasto" ? (rm.nombre || "").trim() || tx("Gasto", "Spending") : "" };
+          ponFilas(rm.i != null ? filasR.map((q, k) => (k === rm.i ? fila : q)) : [...filasR, fila]); setRm(null); };
+        const viejaPct = (Array.isArray(cfg.sobraDestinos) ? cfg.sobraDestinos : []).filter((q) => q && q.id && Number(q.pct) > 0);
+        return <div id="f10-reparto-mes" style={{ borderTop: `1px solid ${C.bd}`, paddingTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ fontSize: 14, fontWeight: 600, color: C.tx }}>{tx(`Lo que te sobra cada mes en ${y}`, `Your monthly surplus in ${y}`)}</div>
+          {viejaPct.length ? <div style={{ fontSize: 13, color: C.tx }}>{tx(`Tienes una regla por porcentajes: ${viejaPct.map((q) => `${Number(q.pct).toLocaleString("es-CO")} % a ${nomInv(q.id)}`).join(", ")}. Se aplica antes que este reparto.`, "You have a percentage rule. It applies before this allocation.")} {demo ? null : <button type="button" style={lnk} onClick={() => pon({ sobraDestinos: [], sobraDesde: undefined, sobraPctAnios: {} })}>{tx("Eliminar esa regla", "Delete that rule")}</button>}</div> : null}
+          {!(sobraMes > 0.5) && !filasR.length ? <div style={{ fontSize: 13, color: C.tx2 }}>{tx(`En ${y} no te sobra plata al mes: no hay qué repartir.`, `No monthly surplus in ${y}: nothing to allocate.`)}</div> : <>
+            <Linea fuerte a={tx(`Te sobra al mes en ${y}`, `Monthly surplus in ${y}`)} b={plata(sobraMes)} />
+            {repG.map((q, k) => q.tipo === "nada" || q.tipo === "reserva" ? null : <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 14, alignItems: "center", border: `1px solid ${C.am}`, background: "rgba(245,158,11,0.10)", borderRadius: 8, padding: "6px 10px", color: C.tx }}>
+              <span>− {q.nombre}{q.usado < q.pedido - 1 ? <span style={{ color: C.am }}> · {tx(`pediste ${plata(q.mensual)} al mes; solo alcanza para ${plata(q.usado / 12)}`, `you asked ${plata(q.mensual)}/mo; only ${plata(q.usado / 12)} fits`)}</span> : null} {demo ? null : <><button type="button" style={lnk} aria-label={`${tx("Editar", "Edit")}: ${q.nombre}`} onClick={() => setRm({ i: k, tipo: q.tipo, id: q.id || "", monto: miles(Math.round(q.mensual)), nombre: q.tipo === "gasto" ? q.nombre : "" })}>{tx("Editar", "Edit")}</button> · <button type="button" style={lnk} aria-label={`${tx("Eliminar", "Delete")}: ${q.nombre}`} onClick={() => { ponFilas(filasR.filter((_, z) => z !== k)); setRm(null); }}>{tx("Eliminar", "Delete")}</button></>}</span>
+              <span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{plata(q.usado / 12)}</span></div>)}
+            <Linea fuerte color={C.gn} a={tx(`= Te queda sin repartir al mes · pasa a ${y + 1} como capital disponible`, `= Left unallocated per month · carries to ${y + 1}`)} b={plata(libreMes)} />
+            {demo ? null : rm ? <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
+              <Campo etiqueta={tx("¿A dónde va?", "Where does it go?")}><Sel id="f10-rm-tipo" value={rm.tipo} on={(v) => setRm((p) => ({ ...p, tipo: v, id: "" }))} ops={[["inversion", tx("A una inversión", "To an investment")], ["gasto", tx("A un gasto (se gasta, no queda en tu patrimonio)", "To spending")], ...(opsDeu.length ? [["deuda", tx("A una deuda (abono cada mes)", "To a debt")]] : [])]} /></Campo>
+              {rm.tipo === "inversion" ? <Campo etiqueta={tx("¿A cuál?", "Which one?")}><Sel id="f10-rm-id" value={rm.id} on={(v) => setRm((p) => ({ ...p, id: v }))} ops={[["", tx("Escoge…", "Pick…")], ...opsInv]} /></Campo> : null}
+              {rm.tipo === "deuda" ? <Campo etiqueta={tx("¿Cuál?", "Which one?")}><Sel id="f10-rm-id" value={rm.id} on={(v) => setRm((p) => ({ ...p, id: v }))} ops={[["", tx("Escoge…", "Pick…")], ...opsDeu]} /></Campo> : null}
+              {rm.tipo === "gasto" ? <Campo etiqueta={tx("¿En qué?", "On what?")}><Txt id="f10-rm-nombre" value={rm.nombre} on={(v) => setRm((p) => ({ ...p, nombre: v }))} ph={tx("Ej.: viajes", "E.g. travel")} /></Campo> : null}
+              <Campo etiqueta={tx(`¿Cuánto al mes? (pesos de ${y})`, `How much per month? (${y} money)`)}><Txt id="f10-rm-monto" value={rm.monto} on={(v) => setRm((p) => ({ ...p, monto: v }))} ph="0" plataIn /></Campo>
+              {libreMes > 1 && rm.i == null ? <button type="button" style={{ ...btn2, borderColor: C.gn, color: C.gn }} onClick={() => setRm((p) => ({ ...p, monto: miles(Math.floor(libreMes)) }))}>{tx(`Usar todo lo que queda: ${plata(Math.floor(libreMes))} al mes`, `Use all that's left: ${plata(Math.floor(libreMes))}/mo`)}</button> : null}
+              <button type="button" id="f10-rm-guardar" style={{ ...btn1, opacity: okRm ? 1 : 0.5 }} disabled={!okRm} onClick={guardarRm}>{rm.i != null ? tx("Guardar cambios", "Save changes") : tx("Agregar", "Add")}</button><button type="button" style={lnk} onClick={() => setRm(null)}>{tx("Cancelar", "Cancel")}</button></div>
+              : <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+                {sobraMes > 0.5 ? <button type="button" id="f10-rm-nuevo" style={{ ...btn2, minHeight: 44 }} onClick={() => setRm({ i: null, tipo: "inversion", id: "", monto: "", nombre: "" })}>{filasR.length ? tx("+ Repartir otra parte", "+ Allocate another part") : tx("Repartir lo que te sobra al mes", "Allocate your monthly surplus")}</button> : null}
+                {filasR.length && t < N ? <button type="button" id="f10-rm-copiar" style={lnk} onClick={() => { pon((p) => { const o = { ...(p.mesReparto || {}) }; for (let z = t + 1; z <= N; z++) o[z] = filasR.map((q) => ({ ...q })); return { mesReparto: o }; }); setHecho(tx(`Listo: copiaste este reparto de ${y} a todos los años siguientes, con los mismos valores. Puedes cambiar cualquier año.`, `Done: copied this ${y} allocation to all following years.`)); }}>{tx("Usar lo mismo en los años siguientes", "Use the same in the following years")}</button> : null}</div>}
+          </>}
         </div>; })()}
     </section>
 
