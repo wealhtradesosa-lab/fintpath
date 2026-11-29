@@ -852,14 +852,12 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   fut.activos.forEach((x, k) => todos.push({ id: "futuro_" + k, nombre: x.nombre, clase: x.clase === "inmueble" ? "inmueble" : "otro", fuentesPago: x.fuentesPago, saltos: x.valorAlTerminar > 0 ? [{ t: x.entrega, valor: x.valorAlTerminar }] : [], valor: 0, crec: x.crec, entrega: x.entrega, pagos: x.pagos, usd: false, invertible: true, rentaNuevaAnual: x.rentaMensual * 12, rentaDesdeMes: 12 * (Math.max(1, x.rentaDesde) - 1) }));
   let expUSD = canasta.crecimiento > 0;
   for (let t = 1; t <= N; t++) {
-    // Saca plata en orden: colchón → liquidez → líquidos existentes → renta → crecimiento
-    // → inversiones nuevas financieras (BTG, CIBEST, fondos, acciones), en proporción a lo que vale cada una.
-    // 29-nov-2026 (Santiago: "cómo que no alcanza para vivir si tengo varias inversiones rentando,
-    // Cibest, BTG"). Antes, al acabarse la liquidez, la cuenta quedaba en negativo y la tabla decía
-    // «No alcanza» aunque hubiera miles de millones en esos fondos: en la vida real se retira de ahí.
-    // Lo retirado deja de rentar (la renta de una inversión nueva sale de lo que vale). Los inmuebles
-    // y la propiedad raíz no se tocan. `retirosAnio` y `faltaSinCubrirAnio` van en la fila del año.
-    const retirosAnio = {}; let faltaSinCubrirAnio = 0;
+    // Saca plata en orden: colchón → liquidez → líquidos existentes → renta → crecimiento.
+    // 29-nov-2026 (Santiago: "no me gusta que retire o mueva fondos sin que sea una decisión que tome
+    // el usuario"). El plan NUNCA retira de tus inversiones por su cuenta: si con esto no alcanza, la
+    // falta se anota (`faltaSinCubrirAnio`, va en la fila) y la tabla ofrece retirar de un fondo como
+    // decisión tuya (cfg.retirosActivos).
+    let faltaSinCubrirAnio = 0;
     const retirar = (monto) => {
       let falta = monto;
       const sacar = (v) => { const u = Math.min(Math.max(0, v), falta); falta -= u; return v - u; };
@@ -868,19 +866,6 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       todos.filter((a) => a.clase === "liquido").forEach((a) => { a.valor = sacar(a.valor); });
       canasta.renta = sacar(canasta.renta);
       canasta.crecimiento = sacar(canasta.crecimiento);
-      if (falta > 0) {
-        const fondos = todos.filter((a) => a.clase === "nueva" && !a.terminado && !a.propiedadRaiz && a.valor > 0 && (a.anioInicio || 1) <= t);
-        const total = fondos.reduce((sm, a) => sm + a.valor, 0);
-        if (total > 0) {
-          const usar = Math.min(falta, total);
-          fondos.forEach((a) => {
-            const u = usar * a.valor / total;
-            a.valor -= u; retirosAnio[a.nombre] = (retirosAnio[a.nombre] || 0) + u;
-            anota(a, t, "retiro", -u, {});
-          });
-          falta -= usar;
-        }
-      }
       if (falta > 0) { canasta.liquidez -= falta; faltaSinCubrirAnio += falta; if (liqAgotadaAnio == null) liqAgotadaAnio = t; }
     };
     // 22-nov-2026 (Santiago: "esta inversión dura 2 años: me devuelven el capital
@@ -1167,7 +1152,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     const deflactorFlujo = deflactorAnio(esc.inflacionPct, t);
     const activosT = valorTotal();
     barreCanastas();
-    const f = { anio: t, ingresos: ingresos + rentaNueva + cicloFlujo, rentaNueva, cicloFlujo, cicloReinv, gastos: gastos + gastoFuturo + cuota + impT, impuesto: impT, gastoFuturo, cf, activos: activosT, invertible: invertible(), deuda: Math.max(0, deuda - abonosVivos) + deudaUnica, liquidez, deflactor, retiros: Object.entries(retirosAnio).map(([nombre, monto]) => ({ nombre, monto })), faltaSinCubrir: faltaSinCubrirAnio };
+    const f = { anio: t, ingresos: ingresos + rentaNueva + cicloFlujo, rentaNueva, cicloFlujo, cicloReinv, gastos: gastos + gastoFuturo + cuota + impT, impuesto: impT, gastoFuturo, cf, activos: activosT, invertible: invertible(), deuda: Math.max(0, deuda - abonosVivos) + deudaUnica, liquidez, deflactor, faltaSinCubrir: faltaSinCubrirAnio };
     // Lo que produce el patrimonio este año: renta que llega a la cuenta + lo que crece invertido.
     f.rentas = pasivo + rentaNueva + cicloFlujo; f.laboral = Math.max(0, ingresos - pasivo); f.crece = creceAnio; f.produce = f.rentas + creceAnio; f.ingFuturoSinActivo = ingFuturoSinActivo;
     // 19-nov-2026 (Santiago: "si me paro en 2028 que me muestre mis ingresos y
