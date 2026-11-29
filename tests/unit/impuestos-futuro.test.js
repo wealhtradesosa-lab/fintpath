@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { proyectarFuturo10 } from "../../src/lib/futuro10.js";
+import { proyectarFuturo10, cuentaPorAnio, fotosPorAnio } from "../../src/lib/futuro10.js";
 import { impuestosPorAnio, ingresosDelAnio, ingresoConValor, ventasDelAnio } from "../../src/lib/impuestosFuturo.js";
 import { estimarImpuesto } from "../../src/lib/taxCO.js";
 import { montoPromedioMensual } from "../../src/lib/flowHelpers.js";
@@ -67,7 +67,9 @@ describe("impuesto por lo que se vende (ganancia ocasional)", () => {
     const { imp, rA } = con({ decisiones: { ap: { accion: "vende" } } }), v = imp.detalle[0].ventas.find((q) => q.id === "ap");
     expect(v.costo).toBe(400e6); expect(v.ganancia).toBeCloseTo(v.venta - 400e6, 0); expect(v.impuesto).toBeCloseTo(v.ganancia * 0.15, 0);
     expect(v.venta).toBeCloseTo(rA.vendidos.find((q) => q.id === "ap").valor, 0);
-    expect(imp.detalle[1].pagaSaldo).toBeCloseTo(imp.detalle[0].saldo + v.impuesto, 0);   // en 2027 paga el saldo de 2026 más ese impuesto
+    expect(imp.detalle[1].pagaSaldo).toBeCloseTo(imp.detalle[0].saldo, 0);                // en 2027, a sus meses solo va el saldo de 2026
+    expect(imp.porAnioVentas[2]).toBeCloseTo(v.impuesto, 0);                                // y el impuesto de la venta se paga aparte, de una vez
+    expect(imp.porAnio[2]).toBeCloseTo(imp.detalle[1].pagaRetencion + imp.detalle[0].saldo, 0);
     expect(imp.porAnio[1]).toBeCloseTo(imp.detalle[0].pagaRetencion + imp.detalle[0].pagaSaldo, 0); // en el año de la venta todavía no
   });
   it("si falta lo que costó, no inventa: queda sin calcular y marcado", () => {
@@ -81,7 +83,7 @@ describe("impuesto por lo que se vende (ganancia ocasional)", () => {
   it("una venta en un año posterior se calcula con el precio de ese año", () => {
     const { imp } = con({ decisiones: { ap: { accion: "termina", desde: 4 } } }), v = imp.detalle[3].ventas.find((q) => q.id === "ap");
     expect(v.venta).toBeGreaterThan(900e6); expect(v.impuesto).toBeCloseTo((v.venta - 400e6) * 0.15, 0);
-    expect(imp.detalle[4].pagaSaldo).toBeCloseTo(imp.detalle[3].saldo + v.impuesto, 0);
+    expect(imp.porAnioVentas[5]).toBeCloseTo(v.impuesto, 0);
   });
   it("el valor que escribe la persona manda sobre el calculado", () => {
     const v = con({ decisiones: { ap: { accion: "vende" } }, impuestoVenta: { ap: 12345678 } }).imp.detalle[0].ventas.find((q) => q.id === "ap");
@@ -114,5 +116,40 @@ describe("impuestos en otro país", () => {
     expect(sin.fuera).toBe(true); expect(sin.impuesto).toBeCloseTo((300000 - 200000) * 4200 * 0.15, 0);
     expect(v.exterior).toBe(30e6); expect(v.credito).toBeCloseTo(Math.min(30e6, sin.impuesto), 0); expect(v.impuesto).toBeCloseTo(sin.impuesto - v.credito, 0);
     expect(a.detalle[0].exteriorVentas).toBe(30e6);
+  });
+});
+
+// 29-nov-2026 (Santiago: "¿qué quiere decir te sale al mes?… sigo sin entender por qué unos años me da negativo si los fondos producen más que suficiente").
+describe("el impuesto de una venta no es gasto del mes, y la calibración no infla los ingresos nuevos", () => {
+  const u = { ...user, inv: [{ id: "ap", n: "Apto arrendado", tp: "Real Estate", va: 900e6, vc: 400e6 }, { id: "ca", n: "Lote", tp: "Lote", va: 2000e6, vc: 500e6 }] };
+  it("sale del capital disponible del año siguiente: baja lo que pasa, no lo que te queda al mes", () => {
+    const c = { sinAutomaticos: true, decisiones: { ca: { accion: "vende" } } }, r0 = proyectarFuturo10(u, { sinAutomaticos: true }), rA = proyectarFuturo10(u, c);
+    const imp = impuestosPorAnio(u, rA, r0, { estimar, estHoy: estimar(u), cfg: c }), gan = (2000e6 - 500e6) * 0.15;
+    expect(imp.porAnioVentas[2]).toBeCloseTo(gan, 0);
+    const con = { ...c, impuestosAnio: imp.porAnio, impuestosVentaAnio: imp.porAnioVentas }, sinV = { ...c, impuestosAnio: imp.porAnio }, r = proyectarFuturo10(u, con), rS = proyectarFuturo10(u, sinV);
+    expect(r.filas[2].cf).toBeCloseTo(rS.filas[2].cf, 0);                       // el mes de 2027 no cambia
+    expect(r.filas[2].impuestoVenta).toBeCloseTo(gan, 0);
+    expect(rS.filas[2].patrimonio - r.filas[2].patrimonio).toBeCloseTo(gan, 0); // sale de la plata disponible
+    const cu = cuentaPorAnio(r, con, fotosPorAnio(u, con, r)), cuS = cuentaPorAnio(rS, sinV, fotosPorAnio(u, sinV, rS));
+    expect(cu[1].compromisos.some((q) => /Impuesto por lo que vendiste en/.test(q.nombre) && Math.abs(q.monto - gan) < 1)).toBe(true);
+    expect(cuS[1].pasa - cu[1].pasa).toBeCloseTo(gan, 0);                       // la cuenta del año cierra con el motor
+  });
+  it("la diferencia con la declaración real se suma en pesos; un ingreso nuevo paga lo que dice el motor", () => {
+    const hoy = estimar(u), real = { ...hoy, detalle: hoy.detalle.map((d) => ({ ...d, impBruto: (d.impBruto ?? d.impuesto) + 50e6 })) };
+    const c = { sinAutomaticos: true, decisiones: { ca: { accion: "vende" } }, nuevas: [{ nombre: "BTG", preset: "custom", monto: 1500e6, anio: 1, fuente: "venta", pctRecibe: 100, rendimientoNomPct: 11 }] };
+    const r0 = proyectarFuturo10(u, { sinAutomaticos: true }), rA = proyectarFuturo10(u, c);
+    const a = impuestosPorAnio(u, rA, r0, { estimar, estHoy: hoy, cfg: c }), b = impuestosPorAnio(u, rA, r0, { estimar, estHoy: real, cfg: c });
+    expect(b.calibrado).toBe(true);
+    expect(b.detalle[3].impuesto - a.detalle[3].impuesto).toBeCloseTo(50e6 * Math.pow(1 + rA.indexacion, 3), -1); // misma diferencia, no un múltiplo
+  });
+});
+
+// 29-nov-2026 (Santiago: "en la sección de lo que se paga en impuestos, que uno pueda editar si quiere").
+describe("la persona puede escribir lo que paga de impuestos en un año", () => {
+  it("su valor manda en ese año, el calculado queda para comparar y los demás años no cambian", () => {
+    const c = { sinAutomaticos: true }, r0 = proyectarFuturo10(user, c);
+    const a = impuestosPorAnio(user, r0, r0, { estimar, estHoy: estimar(user), cfg: c }), b = impuestosPorAnio(user, r0, r0, { estimar, estHoy: estimar(user), cfg: { ...c, impuestoManual: { 3: 77e6 } } });
+    expect(b.porAnio[3]).toBe(77e6); expect(b.detalle[2].manual).toBe(true); expect(b.detalle[2].pagaCalculado).toBeCloseTo(a.porAnio[3], 0);
+    expect(b.porAnio[2]).toBeCloseTo(a.porAnio[2], 0); expect(b.porAnio[4]).toBeCloseTo(a.porAnio[4], 0);
   });
 });

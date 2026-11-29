@@ -1079,6 +1079,9 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       retirar(-cf);
       alertas.push({ tipo: "cf_negativo", anio: t, texto: tx(`En ${anioCal(t)} sale más de lo que entra; se usa tu liquidez.`, `In ${anioCal(t)} more goes out than comes in; your cash covers it.`) });
     }
+    // 29-nov-2026: el impuesto por lo que se vendió el año anterior se paga de una vez este año: sale de tu plata disponible, no del mes.
+    const impVentaT = Math.max(0, n((cfg.impuestosVentaAnio || {})[t]));
+    if (impVentaT > 0.5) retirar(impVentaT);
     // Deuda sin intereses que se paga de una vez este año: sale de tu liquidez.
     unicas.forEach((d) => {
       if (d.t !== t || d.saldo <= 0) return;
@@ -1156,7 +1159,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     const deflactorFlujo = deflactorAnio(esc.inflacionPct, t);
     const activosT = valorTotal();
     barreCanastas();
-    const f = { anio: t, ingresos: ingresos + rentaNueva + cicloFlujo, rentaNueva, cicloFlujo, cicloReinv, gastos: gastos + gastoFuturo + cuota + impT, impuesto: impT, gastoFuturo, cf, activos: activosT, invertible: invertible(), deuda: Math.max(0, deuda - abonosVivos) + deudaUnica, liquidez, deflactor, faltaSinCubrir: faltaSinCubrirAnio };
+    const f = { anio: t, ingresos: ingresos + rentaNueva + cicloFlujo, rentaNueva, cicloFlujo, cicloReinv, gastos: gastos + gastoFuturo + cuota + impT, impuesto: impT, impuestoVenta: impVentaT, gastoFuturo, cf, activos: activosT, invertible: invertible(), deuda: Math.max(0, deuda - abonosVivos) + deudaUnica, liquidez, deflactor, faltaSinCubrir: faltaSinCubrirAnio };
     // Lo que produce el patrimonio este año: renta que llega a la cuenta + lo que crece invertido.
     f.rentas = pasivo + rentaNueva + cicloFlujo; f.laboral = Math.max(0, ingresos - pasivo); f.crece = creceAnio; f.produce = f.rentas + creceAnio; f.ingFuturoSinActivo = ingFuturoSinActivo;
     // 19-nov-2026 (Santiago: "si me paro en 2028 que me muestre mis ingresos y
@@ -2396,6 +2399,7 @@ export function cuentaPorAnio(r, cfg = {}, fotos = null) {
     (r.deudas || []).filter((d) => d.pagaAnio === anio && n(d.pagoEnAnio) > 0.5).forEach((d) => compromisos.push({ nombre: d.pagaEnPlan ? tx(`Pagas ${d.nombre}`, `Pay off ${d.nombre}`) : tx(`${d.nombre}: se paga este año`, `${d.nombre}: due this year`), monto: d.pagoEnAnio, tipo: "A" }));
     usos.filter((u) => (u.anio || 1) === anio && u.prDesde != null && u.prDesde < anio).forEach((u) => compromisos.push({ nombre: tx(`Cuota de ${u.nombre} (compra de ${anioCal(u.prDesde)})`, `${u.nombre} installment (bought in ${anioCal(u.prDesde)})`), monto: enAnio(u), montoHoy: n(u.monto), tipo: "C" }));
     (r.pagosFuturos || []).filter((p) => p.anio === anio && enAnio(p) - (p.deFuentes || 0) > 0.5).forEach((p) => compromisos.push({ nombre: tx(`Pago de ${p.nombre}`, `Payment for ${p.nombre}`), monto: enAnio(p) - (p.deFuentes || 0), montoHoy: n(p.monto), tipo: "F", idx: p.idx, k: p.k, nota: p.deFuentes > 0.5 ? tx(`El resto sale de ${p.fuentesTxt}.`, `The rest comes from ${p.fuentesTxt}.`) : null }));
+    if (n(f.impuestoVenta) > 0.5) compromisos.push({ nombre: tx(`Impuesto por lo que vendiste en ${anioCal(anio - 1)}`, `Tax on what you sold in ${anioCal(anio - 1)}`), monto: n(f.impuestoVenta), tipo: "I" });
     const comprometido = suma(compromisos);
     // Tus movidas del año. «Plata nueva de afuera» (y hoy, «de mis cuentas») no sale de esta cuenta.
     const movidas = [];
