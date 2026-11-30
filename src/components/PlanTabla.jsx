@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { mapaConexiones, cuentaDeActivo } from "../lib/conexiones.js";
 import { tx, miles } from "../lib/region.js";
 import { TARIFA_GO } from "../lib/normaGananciaOcasional.js";
-import { supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal } from "../lib/futuro10.js";
+import { supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy } from "../lib/futuro10.js";
 
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", bd2: "rgba(var(--fp-ink),0.2)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
 const plata = (v) => (v < -0.5 ? "−" : "") + "$" + miles(Math.abs(Math.round(v)));
@@ -478,9 +478,9 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
       <div style={{ ...tarjeta, flex: "1 1 280px", minWidth: 0, borderColor: pasados.length ? "rgba(255,80,0,0.55)" : C.bd }}><div style={{ fontSize: 13, color: C.tx2 }}>{tx(`Capital disponible sin usar al terminar ${AN[N - 1]}`, `Unused available capital at the end of ${AN[N - 1]}`)}</div>
         <div style={{ fontSize: 24, fontWeight: 600, marginTop: 6, color: C.tx }}>{plata((cuenta[N - 1] || {}).pasa || 0)}</div>
         <div style={{ fontSize: 13, marginTop: 4, lineHeight: 1.45, color: pasados.length ? C.rd : C.tx2 }}>{pasados.length ? tx(`Te pasaste de tu capital en ${pasados.join(", ")}.`, `You overspent your capital in ${pasados.join(", ")}.`) : tx("Es plata que todavía puedes invertir, año por año.", "Money you can still invest, year by year.")}</div></div>
-      <div style={{ ...tarjeta, flex: "1 1 280px", minWidth: 0 }}><div style={{ fontSize: 13, color: C.tx2 }}>{tx(`Patrimonio neto al terminar ${AN[N - 1]}`, `Net worth at the end of ${AN[N - 1]}`)}</div>
-        <div style={{ fontSize: 24, fontWeight: 600, marginTop: 6, color: C.tx }}>{plata(M.pat[N - 1])}</div>
-        <div style={{ fontSize: 13, color: C.tx2, marginTop: 4, lineHeight: 1.45 }}>{tx(`Con los precios de ${AN[N - 1]}. Equivale a ${plata(M.pat[N - 1] / M.deflFin[N - 1])} de hoy, ya sin la inflación.`, `At ${AN[N - 1]} prices. Equal to ${plata(M.pat[N - 1] / M.deflFin[N - 1])} today, net of inflation.`)}</div></div>
+      <div style={{ ...tarjeta, flex: "1 1 280px", minWidth: 0 }}><div style={{ fontSize: 13, color: C.tx2 }}>{tx(`Patrimonio neto al terminar ${AN[N - 1]}, en pesos de hoy`, `Net worth at the end of ${AN[N - 1]}, in today's money`)}</div>
+        <div id="f10-pat-hoy" style={{ fontSize: 24, fontWeight: 600, marginTop: 6, color: C.tx }}>{plata(patrimonioFinalHoy(r))}</div>
+        <div style={{ fontSize: 13, color: C.tx2, marginTop: 4, lineHeight: 1.45 }}>{tx(`Ya sin la inflación, para compararlo con lo que tienes hoy. Con los precios de ${AN[N - 1]} serían ${plata(M.pat[N - 1])}.`, `Net of inflation, comparable with today. At ${AN[N - 1]} prices it would be ${plata(M.pat[N - 1])}.`)}</div></div>
     </div>
 
     <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: 12 }}>
