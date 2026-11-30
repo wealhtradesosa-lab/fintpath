@@ -93,3 +93,15 @@ describe("Venta de una propiedad con deuda (Santiago: «a mí no me queda todo e
     expect(t).not.toContain("no está conectada a Casa Orlando");
   });
 });
+
+// 30-nov-2026 (Santiago: "si invertí 1.000 MM, ¿por qué dice que me sobran 1.129?").
+describe("Un aporte a una inversión que no existe ese año se avisa", () => {
+  it("dice que no se hace ni resta, y cómo arreglarlo", () => {
+    const u = { ...base, inv: [...base.inv, { id: "or", n: "Casa Orlando", tp: "Real Estate", va: 2000e6 }], deu: [] };
+    const cfg = { decisiones: { or: { accion: "termina", desde: 2 } }, reinversiones: [{ activoId: "nueva_9", anio: 2, monto: 500e6, fuente: "venta" }] };
+    const r = proyectarFuturo10(u, cfg), cuenta = cuentaPorAnio(r, cfg);
+    const t = renderToString(createElement(PlanTabla, { user: u, cfg, setCfg: () => {}, r, cuenta, anioInicial: 2 })).replace(/<!-- -->/g, "");
+    expect(t).toContain("esa inversión no existe en");
+    expect(t).toContain("no se hace ni resta de tu capital");
+  });
+});
