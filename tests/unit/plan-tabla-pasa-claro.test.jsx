@@ -45,3 +45,21 @@ describe("Paso 2: con qué pasas al año siguiente, sumado a la vista", () => {
     expect(txt.slice(iCap, iForm)).not.toContain("mes a mes");
   });
 });
+
+describe("Lo que va a tu fondo de reserva no se anuncia como capital que pasa (Codex, PR 188)", () => {
+  it("con lo del mes a la reserva, la nota lo dice y no promete que pasa", () => {
+    const cfg = { decisiones: { or: { accion: "vende" } }, mesAReserva: { 1: true } };
+    const r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg);
+    const txt = plano(renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta })));
+    expect(txt).toContain("En los 12 meses son");
+    expect(txt).toContain("van a tu fondo de reserva");
+    expect(txt).not.toMatch(/Eso pasa a \d{4}/);
+  });
+  it("ya no promete una cifra exacta si inviertes lo por usar (la inversión cambia lo que te sobra)", () => {
+    const cfg = { decisiones: { or: { accion: "vende" } } };
+    const r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg);
+    const txt = plano(renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta })));
+    expect(txt).toContain("esa parte ya no pasa a");
+    expect(txt).not.toMatch(/a \d{4} pasan \$/);
+  });
+});
