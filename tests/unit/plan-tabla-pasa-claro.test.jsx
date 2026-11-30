@@ -81,3 +81,31 @@ describe("Cuando al mes te falta, el paso 2 lo dice primero y explica de dónde 
     expect(txt).toContain("+ Te sobra o − te falta en el año");
   });
 });
+
+// 30-nov-2026 (Santiago: "es muy confuso ver claramente cómo queda cada año").
+describe("«Así queda tu año»: la radiografía del año arriba del paso 2", () => {
+  const cfg = { decisiones: { or: { accion: "vende" } }, mesReparto: { 1: [{ tipo: "inversion", id: "ib", mensual: 10e6 }] } };
+  const r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg), g = cuenta[0];
+  const txt = plano(renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta })));
+  it("sale antes del capital y dice el mes, lo que pasa y el patrimonio", () => {
+    expect(txt).toContain(`Así queda tu ${Y}`);
+    expect(txt.indexOf(`Así queda tu ${Y}`)).toBeLessThan(txt.indexOf(`Tu capital disponible de ${Y}`));
+    expect(txt).toContain("Tu mes"); expect(txt).toContain(`Patrimonio al terminar ${Y}`);
+  });
+  it("la suma de la radiografía cierra en lo que pasa al año siguiente", () => {
+    const i = txt.indexOf(`Así queda tu ${Y}`), j = txt.indexOf(`Tu capital disponible de ${Y}`), bloque = txt.slice(i, j);
+    const pasa = valorDe(bloque, `= Pasa a ${Y + 1}`);
+    expect(Math.abs(pasa - Math.round(g.pasa))).toBeLessThanOrEqual(1);
+  });
+});
+
+// 30-nov-2026 (Santiago: "¿por qué uno no puede editar en el creador de escenarios los gastos…?").
+describe("Cambiar el valor de un gasto en el escenario, sin tocar Egresos", () => {
+  it("con cfg.gastoHoy el gasto cambia en la tabla y la fila lo dice", () => {
+    const base0 = proyectarFuturo10(user, {}), M0 = base0.filas[1].gastosItems.find((x) => x.nombre === "Gastos del hogar");
+    const cfg = { gastoHoy: { [M0.key]: 20e6 } }, r = proyectarFuturo10(user, cfg);
+    const M1 = r.filas[1].gastosItems.find((x) => x.nombre === "Gastos del hogar");
+    expect(M1.anual).toBeCloseTo(240e6, -5);
+    expect(user.gas.Hogar[0].m).toBe(30e6); // Egresos no se toca
+  });
+});

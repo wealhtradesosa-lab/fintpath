@@ -311,7 +311,14 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const filaTermina = (x, campo, etq) => { const key = x.key, fin = key ? (cfg[campo] || {})[key] : null;
     const tipoF = campo === "ingresosTerminan" ? "ingreso" : "gasto", itF = key ? (tipoF === "ingreso" ? mapa.ingresos : mapa.gastos).find((q) => q.key === key) : null, abiertaI = !!itF && puedeDatos && fic && fic.tipo === tipoF && fic.id === x.id;
     const txtSub = !key ? tx("Empieza más adelante", "Starts later") : fin ? `${etq} ${AN[fin - 1]}` : tx("Toca un año para terminarlo", "Tap a year to end it");
-    return <div key={x.id} style={{ display: "flex", flexDirection: "column", gap: 6 }}><Fila hijo nombre={itF ? nombreFic(x.nombre, tipoF, x.id) : x.nombre} sub={<>{txtSub}{marca(itF, tipoF, x.id)}</>}
+    // 30-nov-2026 (Santiago: "¿por qué uno no puede editar en el creador de escenarios los gastos…? solo deja terminar o eliminar").
+    // Cambiar el valor al mes en este escenario (cfg.gastoHoy / cfg.ingresoHoy, en pesos de hoy). Egresos e Ingresos no se tocan.
+    const hoyCampo = campo === "gastosTerminan" ? "gastoHoy" : "ingresoHoy", cambiado = key ? (cfg[hoyCampo] || {})[key] : null;
+    const editarV = key && !demo ? <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{" · "}
+      {cambiado != null && vtaEd !== "vg:" + key ? <span style={{ color: C.am }}>{tx(`En este escenario: ${plata(Number(cambiado) || 0)} al mes`, `In this scenario: ${plata(Number(cambiado) || 0)}/mo`)}</span> : null}
+      {edImp("vg:" + key, cambiado != null ? Number(cambiado) : (x.v[0] || 0), (val) => pon((p) => ({ [hoyCampo]: { ...(p[hoyCampo] || {}), [key]: Math.max(0, val) } })), cambiado != null ? tx("Cambiar otra vez", "Change again") : tx("Cambiar el valor", "Change the amount"), `${tx("Cambiar el valor al mes de", "Change the monthly amount of")} ${x.nombre}`)}
+      {cambiado != null && vtaEd !== "vg:" + key ? <button type="button" style={lnk} onClick={() => pon((p) => { const o = { ...(p[hoyCampo] || {}) }; delete o[key]; return { [hoyCampo]: o }; })}>{tx(campo === "gastosTerminan" ? "Volver al valor de Egresos" : "Volver al valor de Ingresos", "Back to the original")}</button> : null}</span> : null;
+    return <div key={x.id} style={{ display: "flex", flexDirection: "column", gap: 6 }}><Fila hijo nombre={itF ? nombreFic(x.nombre, tipoF, x.id) : x.nombre} sub={<>{txtSub}{editarV}{marca(itF, tipoF, x.id)}</>}
       celdas={cels(x.v, { caja: true, cada: (v, j) => ({ tag: fin === j + 1 ? tx("Termina", "Ends") : !key && j > 0 && v > 0.5 && x.v[j - 1] < 0.5 ? tx("Empieza", "Starts") : "", tagColor: C.rd, aria: `${tx("Terminar", "End")} ${x.nombre} ${tx("en", "in")} ${AN[j]}`,
         onClick: !key || j === 0 || demo ? undefined : () => pon((p) => { const o = { ...(p[campo] || {}) }; if (fin === j + 1) delete o[key]; else o[key] = j + 1; return { [campo]: o }; }) }) })} />{abiertaI ? fichaItem(tipoF, itF) : null}</div>; };
 
@@ -567,6 +574,35 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
         <T2 sub={tx("Es la plata de lo que vendes o liquidas y de lo que te sobró de años anteriores.", "The money from what you sell and what was left over from earlier years.")}>{tx(`2 · Reparte tu capital disponible de ${y}`, `2 · Allocate your ${y} available capital`)}</T2>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{AN.map((a, j) => <button key={a} type="button" aria-pressed={j === sel} onClick={() => elegirAnio(j)} style={{ minHeight: 44, padding: "0 10px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer", border: `1px solid ${j === sel ? C.gn : C.bd}`, background: j === sel ? "rgba(0,200,5,0.16)" : "transparent", color: j === sel ? C.gn : C.tx }}>{a}</button>)}</div>
       </div>
+      {/* 30-nov-2026 (Santiago: "es muy confuso ver claramente cómo queda cada año"). Arriba del paso 2, la radiografía del año en una
+          mirada: si al mes te sobra o te falta, y la suma del año de arriba abajo hasta lo que pasa al siguiente, con lo que tienes al
+          terminar. Son las mismas cifras de la tabla del paso 3 para ese año. */}
+      {(() => { const x = cuenta[sel] || {}, mesV = M.queda[sel] || 0, comp = (x.comprometido || 0) + repDe(x, (q) => q.tipo === "gasto" || q.tipo === "deuda"), inv = (x.movido || 0) + repDe(x, (q) => q.tipo === "inversion");
+        const fl = x.flujo || 0, otros = (x.pasa || 0) - ((x.antes || 0) + (x.llega || 0) + fl - comp - inv), R = (v) => plata(Math.abs(v));
+        const tile = { flex: "1 1 200px", border: `1px solid ${C.bd}`, borderRadius: 10, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 2 };
+        return <div id="f10-radiografia" style={{ border: `1px solid ${C.bd}`, borderRadius: 12, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
+          <div><div style={{ fontSize: 16, fontWeight: 700, color: C.tx }}>{tx(`Así queda tu ${y}`, `How your ${y} ends up`)}</div>
+            <div style={{ fontSize: 12.5, color: C.tx2 }}>{tx(`El año en una mirada, en pesos de ${y}. Son las mismas cifras de la tabla del paso 3.`, `The year at a glance, in ${y} money.`)}</div></div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            <div style={{ ...tile, borderColor: mesV < -0.5 ? "rgba(255,80,0,0.6)" : "rgba(0,200,5,0.45)" }}>
+              <span style={{ fontSize: 12, color: C.tx2 }}>{tx("Tu mes", "Your month")}</span>
+              <span style={{ fontSize: 18, fontWeight: 700, color: mesV < -0.5 ? C.rd : C.gn }}>{mesV < -0.5 ? tx(`Te faltan ${R(mesV)} al mes`, `${R(mesV)} short a month`) : tx(`Te sobran ${R(mesV)} al mes`, `${R(mesV)} left a month`)}</span>
+              <span style={{ fontSize: 12, color: C.tx2 }}>{mesV < -0.5 ? tx(`Lo que falta (${R(fl)} en el año) sale de tu capital de ${y}.`, `The shortfall comes out of your ${y} capital.`) : tx(`En el año: ${R(fl)}.`, `For the year: ${R(fl)}.`)}</span></div>
+            <div style={tile}><span style={{ fontSize: 12, color: C.tx2 }}>{tx(`Pasa a ${y + 1} como capital disponible`, `Carries to ${y + 1}`)}</span><span style={{ fontSize: 18, fontWeight: 700, color: (x.pasa || 0) < -0.5 ? C.rd : C.tx }}>{plata(x.pasa || 0)}</span></div>
+            <div style={tile}><span style={{ fontSize: 12, color: C.tx2 }}>{tx(`Patrimonio al terminar ${y}`, `Net worth at the end of ${y}`)}</span><span style={{ fontSize: 18, fontWeight: 700, color: C.tx }}>{plata(M.pat[sel] || 0)}</span></div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4, maxWidth: 640 }}>
+            <Linea a={sel === 0 ? tx("Traes de antes", "Carried over") : tx(`Traes de ${y - 1}`, `Carried from ${y - 1}`)} b={plata(x.antes || 0)} />
+            {(x.llega || 0) > 0.5 ? <Linea a={tx("+ Te llega por ventas y retiros", "+ From sales and withdrawals")} b={plata(x.llega)} /> : null}
+            {Math.abs(fl) > 0.5 ? <Linea a={fl >= 0 ? tx(`+ Te sobra en el año (${R(fl / 12)} al mes × 12)`, `+ Surplus for the year`) : tx(`− Te falta para vivir en el año (${R(fl / 12)} al mes × 12)`, `− Living shortfall for the year`)} b={R(fl)} color={fl < 0 ? C.rd : undefined} /> : null}
+            {comp > 0.5 ? <Linea a={tx("− Pagas deudas, compras y gastos", "− Debts, purchases and spending")} b={plata(comp)} /> : null}
+            {inv > 0.5 ? <Linea a={tx("− Inviertes", "− You invest")} b={plata(inv)} /> : null}
+            {Math.abs(otros) > 1 ? <Linea a={otros > 0 ? tx("+ Otros (sale de tu fondo de reserva o vuelve a tu capital)", "+ Other (from your reserve)") : tx("− Otros (a tu fondo de reserva)", "− Other (to your reserve)")} b={R(otros)} /> : null}
+            <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
+            <Linea fuerte color={(x.pasa || 0) > 0.5 ? C.gn : C.tx} a={tx(`= Pasa a ${y + 1}`, `= Carries to ${y + 1}`)} b={plata(x.pasa || 0)} />
+          </div>
+          <div style={{ fontSize: 12.5, color: C.tx2 }}>{tx("Abajo decides qué haces con esa plata: tu capital del año y lo que te sobra cada mes.", "Below you decide what to do with that money.")}</div>
+        </div>; })()}
       {!hayCapital && edita == null && editaR == null ? <div style={{ fontSize: 14, lineHeight: 1.55, color: C.tx }}>{tx(`En ${y} no tienes capital disponible para repartir. Aparece cuando vendes o liquidas algo en la tabla de arriba, o cuando te sobra plata de un año anterior. Elige otro año con los botones.`, `In ${y} you have no available capital to allocate. It appears when you sell something in the table above, or when money is left from an earlier year. Pick another year with the buttons.`)}</div>
         : <div style={{ display: "flex", flexWrap: "wrap", gap: 24 }}>
           <div style={{ flex: "1 1 380px", minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
