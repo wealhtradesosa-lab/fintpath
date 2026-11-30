@@ -105,3 +105,14 @@ describe("Un aporte a una inversión que no existe ese año se avisa", () => {
     expect(t).toContain("no se hace ni resta de tu capital");
   });
 });
+
+describe("Codex (PR 190): el aviso solo sale si el motor no hizo el aporte", () => {
+  it("un aporte a una inversión que termina ese mismo año sí se hace: no se avisa", () => {
+    const u = { ...base, inv: [...base.inv, { id: "or", n: "Casa Orlando", tp: "Real Estate", va: 2000e6 }, { id: "ib", n: "Acciones", tp: "ETF", va: 900e6 }], deu: [] };
+    const cfg = { decisiones: { or: { accion: "termina", desde: 2 }, ib: { accion: "termina", desde: 2 } }, reinversiones: [{ activoId: "ib", anio: 2, monto: 500e6, fuente: "venta" }] };
+    const r = proyectarFuturo10(u, cfg), cuenta = cuentaPorAnio(r, cfg);
+    const t = renderToString(createElement(PlanTabla, { user: u, cfg, setCfg: () => {}, r, cuenta, anioInicial: 2 })).replace(/<!-- -->/g, "");
+    expect((cuenta[1].movidas || []).some((m) => m.ref === "r0" && m.monto > 0.5)).toBe(true);
+    expect(t).not.toContain("esa inversión no existe en");
+  });
+});
