@@ -58,3 +58,18 @@ describe("En la tabla, la deuda que se acaba sale como terminada los años sigui
     expect(h).toContain("2 deudas · 2 las terminas de pagar en el plan");
   });
 });
+
+describe("Hallazgos de Codex (PR 189)", () => {
+  const sinHip = { ...base };
+  it("una cuota anual no se toma como mensual: 24 M al 0 % con 12 M al año se paga en dos años", () => {
+    const r = proyectarFuturo10({ ...sinHip, deu: [{ id: "h", n: "Hipoteca", mt: 1200e6, pg: 1e6, ts: 0 }, { id: "a", n: "Anual", mt: 24e6, pg: 12e6, ts: 0, frecuencia: "anual" }] }, {});
+    expect(cuotaDe(r.filas[1], "Anual")).toBeCloseTo(12e6, -5);
+    expect(cuotaDe(r.filas[2], "Anual")).toBeCloseTo(12e6, -5);
+    expect(nombres(r.filas[3])).not.toContain("Anual");
+  });
+  it("al acabarse una deuda no se borra saldo de las otras: 6 M y 1.200 M al 0 %, 1 M al mes cada una", () => {
+    const r = proyectarFuturo10({ ...sinHip, deu: [{ id: "c", n: "Corta", mt: 6e6, pg: 1e6, ts: 0 }, { id: "l", n: "Larga", mt: 1200e6, pg: 1e6, ts: 0 }] }, {});
+    expect(r.filas[1].deuda).toBeCloseTo(1188e6, -6);
+    expect(r.filas[2].deuda).toBeCloseTo(1176e6, -6);
+  });
+});

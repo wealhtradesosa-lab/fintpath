@@ -661,7 +661,8 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     if (!d || esUnica(d) || !(n(d.pg ?? d.pago) > 0)) return null;
     const hm = n(d.hastaMes);
     if (d.pagada === true || (hm >= 1 && hm < 12)) return { anio: 1, meses: null };
-    const P = n(d.pg ?? d.pago) * fxA(d), S = n(d.mt) * fxA(d), ea = n(d.ts) / 100;
+    // Codex (PR 189): la cuota de cada mes con su frecuencia (una cuota anual de 12 M son 1 M al mes, no 12 M).
+    const P = montoPromedioMensual({ ...d, mensual: n(d.pg ?? d.pago) * fxA(d) }), S = n(d.mt) * fxA(d), ea = n(d.ts) / 100;
     const im = ea > 0 ? Math.pow(1 + ea, 1 / 12) - 1 : 0;
     if (!(P > 0 && S > 0 && P > im * S)) return null;
     const meses = im > 0 ? -Math.log(1 - im * S / P) / Math.log(1 + im) : S / P;
@@ -888,9 +889,10 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     deudasVivas.forEach((d) => {
       const f = d && finCuotaPorId[d.id];
       if (!f || f.anio >= t || pagadasDespues.has(d.id)) return;
-      const queda = n(d.mt) > 0 ? parteDe(d) : 0;
-      const ab = Math.min(abonado[d.id] || 0, queda); abonosVivos -= ab; abonado[d.id] = 0;
-      deuda = Math.max(0, deuda - queda); saleDeuda(d);
+      // Codex (PR 189): lo que debía ya salió del saldo con sus cuotas (el pozo baja con la cuota de cada año); no se resta otra vez
+      // una parte del saldo, que es de las otras deudas.
+      abonosVivos -= abonado[d.id] || 0; abonado[d.id] = 0;
+      saleDeuda(d);
       cuotaAnual = Math.max(0, cuotaAnual - cuotaAnualDe(d)); pagadasDespues.add(d.id);
     });
     // Saca plata en orden: colchón → liquidez → líquidos existentes → renta → crecimiento.
