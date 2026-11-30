@@ -73,3 +73,23 @@ describe("Hallazgos de Codex (PR 189)", () => {
     expect(r.filas[2].deuda).toBeCloseTo(1176e6, -6);
   });
 });
+
+describe("Venta de una propiedad con deuda (Santiago: «a mí no me queda todo ese saldo de Orlando»)", () => {
+  const u = { ...base, inv: [...base.inv, { id: "or", n: "Casa Orlando", tp: "Real Estate", va: 2000e6 }], deu: [{ id: "ho", n: "Hipoteca Orlando", mt: 900e6, pg: 8e6, ts: 9 }] };
+  const plano = (h) => h.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, "|");
+  it("sin conectar: avisa que la deuda no se paga con la venta y ofrece pagarla", () => {
+    const cfg = { decisiones: { or: { accion: "termina", desde: 2 } } }, r = proyectarFuturo10(u, cfg), cuenta = cuentaPorAnio(r, cfg);
+    const t = plano(renderToString(createElement(PlanTabla, { user: u, cfg, setCfg: () => {}, r, cuenta, anioInicial: 2 })));
+    expect(t).toContain("«Hipoteca Orlando»");
+    expect(t).toContain("no está conectada a Casa Orlando");
+    expect(t).toContain("Pagarla con esta venta");
+  });
+  it("conectada en el escenario: la venta la paga y dice cuánto vale y cuánto paga de su deuda", () => {
+    const cfg = { decisiones: { or: { accion: "termina", desde: 2 } }, deudaDe: { ho: "or" } }, r = proyectarFuturo10(u, cfg), cuenta = cuentaPorAnio(r, cfg);
+    const l = r.liberados.find((x) => x.id === "or");
+    expect(l.pagoDeuda).toBeGreaterThan(700e6);
+    const t = plano(renderToString(createElement(PlanTabla, { user: u, cfg, setCfg: () => {}, r, cuenta, anioInicial: 2 })));
+    expect(t).toContain("con la venta pagas");
+    expect(t).not.toContain("no está conectada a Casa Orlando");
+  });
+});

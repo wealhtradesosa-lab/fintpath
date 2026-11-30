@@ -92,10 +92,10 @@ const Campo = ({ etiqueta, children }) => <label style={{ display: "flex", flexD
 const Sel = ({ value, on, ops, id }) => <select id={id} value={value} onChange={(e) => on(e.target.value)} style={inp}>{ops.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>;
 const Txt = ({ value, on, ph, w = 150, plataIn, id }) => <input id={id} type="text" inputMode={plataIn ? "numeric" : "decimal"} value={value} placeholder={ph} onChange={(e) => on(plataIn ? conPuntos(e.target.value) : e.target.value)} style={{ ...inp, width: w, textAlign: plataIn ? "right" : "left" }} />;
 
-export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [], demo = false, onVerPasos, onDatos, onIrPatrimonio, onIrDeudas, cfgLimpio, imp = null }) {
+export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [], demo = false, onVerPasos, onDatos, onIrPatrimonio, onIrDeudas, cfgLimpio, imp = null, anioInicial = 1 }) {
   const M = useMemo(() => filasDelPlan(r), [r]);
   const N = M.N, AN = useMemo(() => Array.from({ length: N }, (_, j) => anioCal(j + 1)), [N]);
-  const [sel, setSel] = useState(0);
+  const [sel, setSel] = useState(Math.max(0, (Number(anioInicial) || 1) - 1));
   const [abre, setAbre] = useState({ ing: false, inv: true, rei: true, bie: true, gas: false, deu: false, val: false });
   const [act, setAct] = useState(null); // { id, j }: la inversión y el año que se están cambiando
   const [f, setF] = useState(FORM0);
@@ -630,7 +630,15 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
                 la izquierda mezclaba capital y mes, y el renglón del mes decía que «pasaban» $7.830.488 cuando eran al mes. */}
             <div style={{ fontSize: 12, fontWeight: 700, color: C.tx2, textTransform: "uppercase", letterSpacing: 0.4 }}>{tx(`Tu capital disponible de ${y}`, `Your ${y} available capital`)}</div>
             <Linea a={sel === 0 ? tx("Traes de antes", "Carried over") : tx(`Traes de ${y - 1}`, `Carried from ${y - 1}`)} b={plata(g.antes || 0)} />
-            {(g.llegan || []).map((l, i) => <Linea key={i} a={`+ ${/^(Vendes|Lo que vendes|You sell|What you sell|De tu reserva|Sacas|From|Taken)/.test(l.nombre) ? l.nombre : l.tipo === "retiro" ? `${l.parcial ? tx("Retiras una parte de", "You withdraw part of") : tx("Retiras todo de", "You withdraw all of")} ${l.nombre}` : `${tx("Vendes", "You sell")} ${l.nombre}`}`} b={plata(l.monto)} />)}
+            {/* 30-nov-2026 (Santiago: "aquí algo está mal, a mí no me queda todo ese saldo de Orlando; Orlando tiene mucha deuda"). Cada venta
+                dice cuánto vale y cuánto de su deuda se paga con ella. Las deudas que parecen de esa inversión (llevan su nombre) pero no están
+                conectadas se avisan: con la venta no se pagan y su cuota sigue; un toque las conecta en este escenario (cfg.deudaDe). */}
+            {(g.llegan || []).map((l, i) => { const pd = Number(l.pagoDeuda) || 0, palabra = String(l.nombre || "").toLowerCase().split(/\s+/).filter((w) => w.length > 3 && !["casa", "apartamento", "apartamentos", "propiedad", "lote", "local"].includes(w))[0];
+              const sueltas = l.id && palabra ? (r.deudas || []).filter((d) => !d.activoId && !d.pagar && !d.pagaAnio && String(d.nombre || "").toLowerCase().includes(palabra) && (!d.finAnio || d.finAnio >= (sel + 1))) : [];
+              return <div key={i} style={{ display: "flex", flexDirection: "column", gap: 2 }}><Linea key={i} a={`+ ${/^(Vendes|Lo que vendes|You sell|What you sell|De tu reserva|Sacas|From|Taken)/.test(l.nombre) ? l.nombre : l.tipo === "retiro" ? `${l.parcial ? tx("Retiras una parte de", "You withdraw part of") : tx("Retiras todo de", "You withdraw all of")} ${l.nombre}` : `${tx("Vendes", "You sell")} ${l.nombre}`}`} b={plata(l.monto)} />
+                {pd > 0.5 ? <div style={{ paddingLeft: 14, fontSize: 12.5, color: C.tx2 }}>{tx(`Vale ${plata(l.monto + pd)}; con la venta pagas ${plata(pd)} de su deuda y te llega lo de la derecha.`, `Worth ${plata(l.monto + pd)}; the sale pays ${plata(pd)} of its debt.`)}</div> : null}
+                {sueltas.map((d) => <div key={d.id} style={{ paddingLeft: 14, fontSize: 12.5, color: C.am, lineHeight: 1.45 }}>{tx(`«${d.nombre}» (debes hoy ${plata(d.saldo || 0)}) no está conectada a ${l.nombre}: con la venta no se paga y su cuota sigue.`, `"${d.nombre}" isn't linked to ${l.nombre}: the sale doesn't pay it.`)} {demo ? null : <button type="button" style={{ ...lnk, fontSize: 12.5 }} onClick={() => pon((p) => ({ deudaDe: { ...(p.deudaDe || {}), [d.id]: l.id } }))}>{tx("Pagarla con esta venta", "Pay it with this sale")}</button>}</div>)}
+              </div>; })}
             {(g.compromisos || []).map((l, i) => <Linea key={i} a={`− ${l.nombre}`} b={plata(l.monto)} quitar={demo ? null : quitaDeuda(l.nombre)} />)}
             {g.faltaMes > 0.5 ? <Linea a={tx(`− Apartas para lo que te falta para vivir en ${y}`, `− Set aside for your ${y} living shortfall`)} b={plata(g.faltaMes)} /> : null}
             <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
