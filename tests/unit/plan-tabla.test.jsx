@@ -57,7 +57,7 @@ describe("PlanTabla: lo que se ve", () => {
     expect(h).toContain(`En ${Y} no tienes capital disponible para repartir`);
     expect(h).not.toContain("¿Qué haces con esa plata?");
     expect(h).toContain("= Flujo de caja al mes");
-    expect(h).toContain("Equivale a");
+    expect(h).toContain("en pesos de hoy"); expect(h).toContain("Con los precios de");
     expect(h).not.toMatch(/NaN|undefined|\bMM\b|meterle/i);
   });
   it("una venta de hoy deja capital disponible con el monto ya lleno y las opciones de inversión", () => {
