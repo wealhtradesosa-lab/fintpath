@@ -1,0 +1,47 @@
+// 30-nov-2026 (Santiago: "me dice que del 2026 me sobra cada mes 7 mm y abajo me dice que al año siguiente pasan
+// $371.965.853, ¿cómo será posible?"). Lo que pasa al año siguiente se suma a la vista en su propio bloque:
+// el capital disponible que no usaste + lo que te queda del mes sin repartir × 12. El renglón del mes ya no dice
+// que eso «pasa» (era una cifra al mes).
+import { describe, it, expect } from "vitest";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import PlanTabla from "../../src/components/PlanTabla.jsx";
+import { proyectarFuturo10, cuentaPorAnio } from "../../src/lib/futuro10.js";
+
+const Y = new Date().getFullYear();
+const user = { trm: 4200, inflacionPct: 4,
+  inv: [{ id: "or", n: "Casa Orlando", tp: "Real Estate", va: 1950e6 }, { id: "ib", n: "Acciones", tp: "ETF", va: 900e6 }],
+  ingresos: [{ nombre: "Salario", categoria: "Salario", mensual: 60e6 }],
+  gas: { Hogar: [{ n: "Gastos del hogar", m: 30e6 }] }, deu: [] };
+const plano = (h) => h.replace(/<!-- -->/g, "").replace(/&nbsp;/g, " ").replace(/<[^>]+>/g, "|").replace(/&#x27;/g, "'");
+const num = (s) => Number(String(s).replace(/[^\d-]/g, ""));
+const valorDe = (txt, etiqueta) => { const i = txt.indexOf(etiqueta); expect(i).toBeGreaterThan(-1); const m = /\|+\s*\$([\d.]+)/.exec(txt.slice(i + etiqueta.length)); return num(m[1]); };
+
+describe("Paso 2: con qué pasas al año siguiente, sumado a la vista", () => {
+  const cfg = { decisiones: { or: { accion: "vende" } }, mesReparto: { 1: [{ tipo: "inversion", id: "ib", mensual: 10e6 }, { tipo: "gasto", nombre: "Viajes", mensual: 5e6 }] } };
+  const r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg), g = cuenta[0];
+  const txt = plano(renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta })));
+
+  it("hay un bloque «Con qué pasas a» el año siguiente, después del bloque del mes", () => {
+    expect(txt).toContain(`Con qué pasas a ${Y + 1}`);
+    expect(txt.indexOf(`Lo que te sobra cada mes en ${Y}`)).toBeLessThan(txt.indexOf(`Con qué pasas a ${Y + 1}`));
+  });
+  it("capital sin usar + lo del mes × 12 = lo que pasa", () => {
+    const cap = valorDe(txt, `Capital disponible que no usaste en ${Y}`);
+    const mes = valorDe(txt, "× 12 meses");
+    const pasa = valorDe(txt, `= Pasa a ${Y + 1} como capital disponible`);
+    expect(Math.abs(cap + mes - pasa)).toBeLessThanOrEqual(2);
+    expect(Math.abs(pasa - Math.round(g.pasa))).toBeLessThanOrEqual(1);
+    expect(txt).toContain("× 12 meses");
+  });
+  it("el renglón del mes ya no dice que la cifra al mes «pasa» al año siguiente, y da el total del año", () => {
+    expect(txt).not.toContain("Te queda sin repartir al mes · pasa a");
+    expect(txt).toContain("= Te queda sin repartir al mes");
+    expect(txt).toContain("En los 12 meses son");
+  });
+  it("la columna del capital ya no mezcla lo del mes", () => {
+    const iCap = txt.indexOf(`Tu capital disponible de ${Y}`), iForm = txt.indexOf("¿Qué haces con esa plata?");
+    expect(iCap).toBeGreaterThan(-1);
+    expect(txt.slice(iCap, iForm)).not.toContain("mes a mes");
+  });
+});

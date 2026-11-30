@@ -570,12 +570,19 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
       {!hayCapital && edita == null && editaR == null ? <div style={{ fontSize: 14, lineHeight: 1.55, color: C.tx }}>{tx(`En ${y} no tienes capital disponible para repartir. Aparece cuando vendes o liquidas algo en la tabla de arriba, o cuando te sobra plata de un año anterior. Elige otro año con los botones.`, `In ${y} you have no available capital to allocate. It appears when you sell something in the table above, or when money is left from an earlier year. Pick another year with the buttons.`)}</div>
         : <div style={{ display: "flex", flexWrap: "wrap", gap: 24 }}>
           <div style={{ flex: "1 1 380px", minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+            {/* 30-nov-2026 (Santiago: "me dice que del 2026 me sobra cada mes 7 mm y abajo que al año siguiente pasan $371.965.853,
+                ¿cómo será posible?"; "cómo detallar y organizar mejor la información para tener una radiografía clara"). El año se
+                lee en cuatro bloques que no se mezclan: 1) tu capital disponible (ventas, lo que traes, deudas que pagas), 2) qué
+                haces con él (a la derecha), 3) lo que te sobra cada mes y cómo lo repartes, 4) con qué pasas al año siguiente, que
+                suma a la vista el capital sin usar (bloque 1) y lo que te quedó del mes en el año (bloque 3). Antes la columna de
+                la izquierda mezclaba capital y mes, y el renglón del mes decía que «pasaban» $7.830.488 cuando eran al mes. */}
+            <div style={{ fontSize: 12, fontWeight: 700, color: C.tx2, textTransform: "uppercase", letterSpacing: 0.4 }}>{tx(`Tu capital disponible de ${y}`, `Your ${y} available capital`)}</div>
             <Linea a={sel === 0 ? tx("Traes de antes", "Carried over") : tx(`Traes de ${y - 1}`, `Carried from ${y - 1}`)} b={plata(g.antes || 0)} />
             {(g.llegan || []).map((l, i) => <Linea key={i} a={`+ ${/^(Vendes|Lo que vendes|You sell|What you sell|De tu reserva|Sacas|From|Taken)/.test(l.nombre) ? l.nombre : l.tipo === "retiro" ? `${l.parcial ? tx("Retiras una parte de", "You withdraw part of") : tx("Retiras todo de", "You withdraw all of")} ${l.nombre}` : `${tx("Vendes", "You sell")} ${l.nombre}`}`} b={plata(l.monto)} />)}
             {(g.compromisos || []).map((l, i) => <Linea key={i} a={`− ${l.nombre}`} b={plata(l.monto)} quitar={demo ? null : quitaDeuda(l.nombre)} />)}
             {g.faltaMes > 0.5 ? <Linea a={tx(`− Apartas para lo que te falta para vivir en ${y}`, `− Set aside for your ${y} living shortfall`)} b={plata(g.faltaMes)} /> : null}
             <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
-            <Linea fuerte a={tx(`= Puedes usar en ${y}`, `= You can use in ${y}`)} b={plata(usable)} />
+            {Math.abs(usable - Math.max(0, porUsar)) > 1 ? <Linea fuerte a={tx(`= Puedes usar en ${y}`, `= You can use in ${y}`)} b={plata(usable)} /> : null}
             {movidas.length ? <div style={{ fontSize: 12, color: C.am, fontWeight: 600, marginTop: 4 }}>{tx(`Ya repartiste en ${y}:`, `Already allocated in ${y}:`)}</div> : null}
             {movidas.map((m, k) => <div key={m.k} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 14, alignItems: "center", border: `1px solid ${C.am}`, background: "rgba(245,158,11,0.10)", borderRadius: 8, padding: "6px 10px", color: C.tx }}>
               <span><b style={{ color: C.am }}>{k + 1} ·</b> {m.txt} {demo ? null : <><button type="button" style={lnk} aria-label={`${tx("Editar", "Edit")}: ${m.txt}`} onClick={m.editar}>{tx("Editar", "Edit")}</button> · <button type="button" style={lnk} aria-label={`${tx("Eliminar", "Delete")}: ${m.txt}`} onClick={m.quitar}>{tx("Eliminar", "Delete")}</button></>}</span><span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>− {plata(m.monto)}</span></div>)}
@@ -590,38 +597,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
                 {resto > 1 ? <Linea a={tx(`− Otros usos de ${y} que ya estaban en este escenario`, `− Other ${y} uses already in this scenario`)} b={plata(resto)} /> : null}
                 {(otras.length || rvaA > 0.5 || resto > 1) && !demo ? <><div style={{ fontSize: 13, color: C.tx2, lineHeight: 1.5 }}>{tx("Esa plata ya estaba usada en este escenario desde antes; no la pusiste en esta tabla.", "That money was already used in this scenario from before; you did not set it in this table.")}</div>{botonLimpio()}</> : null}</div>; })()}
             <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
-            {porUsar >= -1 ? <Linea fuerte color={C.gn} a={tx("= Te queda por usar", "= Left to use")} b={plata(porUsar < 2 ? 0 : porUsar)} /> : <Linea fuerte color={C.rd} a={tx("= Te pasaste por", "= Overspent by")} b={plata(-porUsar)} />}
-            {(() => { const fl = g.flujo || 0, base0 = Math.max(0, porUsar), rep = (g.reparto || []).filter((q) => q.usado > 0.5), sumRep = rep.reduce((t0, q) => t0 + q.usado, 0), resto2 = base0 + fl - sumRep - (g.pasa || 0);
-              // 29-nov-2026: lo que tu regla de «lo que te sobra cada año» manda a cada inversión, con su cifra de ese año.
-              const porRegla = M.act.map((x) => ({ n: x.nombre, e: ((x.ent && x.ent[sel]) || []).filter((q) => q.tipo === "sobra") })).filter((q) => q.e.length).map((q) => ({ n: q.n, v: q.e.reduce((t0, z) => t0 + z.monto, 0), pct: q.e.reduce((t0, z) => t0 + (Number(z.pct) || 0), 0) })), sumRegla = porRegla.reduce((t0, q) => t0 + q.v, 0), flT = fl + sumRegla;
-              return <div id="f10-capital-pasa" style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
-                <Linea a={fl >= 0 ? tx(`+ Lo que te sobra durante ${y}, mes a mes`, `+ Your surplus during ${y}, month by month`) : tx(`− Lo que te falta durante ${y}, mes a mes`, `− Your shortfall during ${y}, month by month`)} b={plata(Math.abs(flT))} />
-                {/* 28-nov-2026 (Santiago: "sigo sin entender por qué me sobra tanto dinero, ¿de dónde?… debería detallar de qué, para uno saber").
-                    La cifra se abre en sus partes, con los mismos renglones del paso 1: lo que entra en el año menos lo que sale. */}
-                {(() => { const an = (rows) => rows.map((x) => ({ n: x.nombre, v: (x.v[sel] || 0) * 12 })).filter((q) => q.v > 0.5), sm = (l) => l.reduce((t0, q) => t0 + q.v, 0);
-                  const ings = an(M.ing), invs = an(M.act), gs = an(M.gas), ds = an(M.deu), entra = (M.entra[sel] || 0) * 12, sale = (M.sale[sel] || 0) * 12, cfA = (M.queda[sel] || 0) * 12;
-                  const otroE = entra - sm(ings) - sm(invs), otroS = sale - sm(gs) - sm(ds) - (M.imp[sel] || 0) * 12, ajuste = flT - cfA, sub = { paddingLeft: 14, fontSize: 13, color: C.tx2 };
-                  return <div id="f10-sobra-detalle" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                    <div><button type="button" style={lnk} aria-expanded={verSobra} onClick={() => setVerSobra((q) => !q)}>{verSobra ? tx("Ocultar de dónde sale", "Hide where it comes from") : tx("Ver de dónde sale", "See where it comes from")}</button></div>
-                    {verSobra ? <div style={{ display: "flex", flexDirection: "column", gap: 4, border: `1px solid ${C.bd}`, borderRadius: 8, padding: "10px 12px" }}>
-                      <Linea fuerte a={tx(`Ingresos de todo ${y}`, `Coming in during ${y}`)} b={plata(entra)} />
-                      {sm(ings) > 0.5 ? <div style={sub}><Linea a={tx("Ingresos (salarios, honorarios y otros)", "Income (salaries, fees and others)")} b={plata(sm(ings))} /></div> : null}
-                      {invs.map((q, k) => <div key={"i" + k} style={sub}><Linea a={tx(`Te paga ${q.n}`, `${q.n} pays you`)} b={plata(q.v)} /></div>)}
-                      {Math.abs(otroE) > 1 ? <div style={sub}><Linea a={tx("Otros ingresos del año", "Other income")} b={plata(otroE)} /></div> : null}
-                      <Linea fuerte a={tx(`− Egresos de todo ${y}`, `− Going out during ${y}`)} b={plata(sale)} />
-                      {sm(gs) > 0.5 ? <div style={sub}><Linea a={tx("Gastos", "Expenses")} b={plata(sm(gs))} /></div> : null}
-                      {sm(ds) > 0.5 ? <div style={sub}><Linea a={tx("Cuotas de deudas", "Debt payments")} b={plata(sm(ds))} /></div> : null}
-                      {(M.imp[sel] || 0) * 12 > 0.5 ? <div style={sub}><Linea a={tx("Impuestos (estimado)", "Taxes (estimate)")} b={plata((M.imp[sel] || 0) * 12)} /></div> : null}
-                      {Math.abs(otroS) > 1 ? <div style={sub}><Linea a={tx("Otros pagos del año", "Other payments")} b={plata(otroS)} /></div> : null}
-                      {Math.abs(ajuste) > 1 ? <Linea a={ajuste < 0 ? tx("− Lo que este escenario ya manda a inversiones o usa para cubrir pagos", "− What this scenario already sends to investments or uses for payments") : tx("+ Otros ajustes del año", "+ Other adjustments")} b={plata(Math.abs(ajuste))} /> : null}
-                      <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
-                      <Linea fuerte a={flT >= 0 ? tx(`= Te sobra durante ${y}`, `= Your ${y} surplus`) : tx(`= Te falta durante ${y}`, `= Your ${y} shortfall`)} b={plata(Math.abs(flT))} />
-                    </div> : null}</div>; })()}
-                {porRegla.map((q, k) => <Linea key={"rg" + k} a={tx(`− Por tu regla, a ${q.n} (${(Math.round(q.pct * 10) / 10).toLocaleString("es-CO")} %)`, `− By your rule, to ${q.n} (${Math.round(q.pct * 10) / 10}%)`)} b={plata(q.v)} />)}
-                {rep.map((q, k) => <Linea key={k} a={tx(`− ${q.nombre || "Reparto del mes"} (de lo que te sobra al mes)`, `− ${q.nombre || "Monthly allocation"} (from your monthly surplus)`)} b={plata(q.usado)} />)}
-                {resto2 > 1 ? <Linea a={tx(`− De lo que te sobra, lo que este escenario ya manda a tu reserva o a inversiones`, `− From your surplus, what this scenario already sends to your reserve or investments`)} b={plata(resto2)} /> : null}
-                <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
-                <Linea fuerte a={tx(`= Pasa a ${y + 1} como capital disponible`, `= Carries to ${y + 1} as available capital`)} b={plata(g.pasa || 0)} /></div>; })()}
+            {porUsar >= -1 ? <Linea fuerte color={C.gn} a={tx(`= Capital disponible por usar en ${y}`, `= ${y} available capital left to use`)} b={plata(porUsar < 2 ? 0 : porUsar)} /> : <Linea fuerte color={C.rd} a={tx("= Te pasaste por", "= Overspent by")} b={plata(-porUsar)} />}
           </div>
           <div style={{ flex: "1.3 1 460px", minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ fontSize: 14, fontWeight: 600, color: C.tx }}>{demo ? tx("En modo demo no se pueden hacer cambios.", "Changes are disabled in demo mode.") : !movidas.length ? tx("¿Qué haces con esa plata? Puedes repartirla en varias partes.", "What do you do with that money? You can split it into parts.") : porUsar > 1 ? tx(`Parte ${movidas.length + 1}: te quedan ${plata(porUsar)} por usar. ¿Qué haces con eso?`, `Part ${movidas.length + 1}: ${plata(porUsar)} left to use. What do you do with it?`) : tx(`Ya repartiste todo tu capital disponible de ${y}.`, `You've allocated all your ${y} available capital.`)}</div>
@@ -670,14 +646,39 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
           ponFilas(rm.i != null ? filasR.map((q, k) => (k === rm.i ? fila : q)) : [...filasR, fila]); setRm(null); };
         const viejaPct = (Array.isArray(cfg.sobraDestinos) ? cfg.sobraDestinos : []).filter((q) => q && q.id && Number(q.pct) > 0);
         return <div id="f10-reparto-mes" style={{ borderTop: `1px solid ${C.bd}`, paddingTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: C.tx }}>{tx(`Lo que te sobra cada mes en ${y}`, `Your monthly surplus in ${y}`)}</div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: C.tx2, textTransform: "uppercase", letterSpacing: 0.4 }}>{tx(`Lo que te sobra cada mes en ${y}`, `Your monthly surplus in ${y}`)}</div>
           {viejaPct.length ? <div style={{ fontSize: 13, color: C.tx }}>{tx(`Tienes una regla por porcentajes: ${viejaPct.map((q) => `${Number(q.pct).toLocaleString("es-CO")} % a ${nomInv(q.id)}`).join(", ")}. Se aplica antes que este reparto.`, "You have a percentage rule. It applies before this allocation.")} {demo ? null : <button type="button" style={lnk} onClick={() => pon({ sobraDestinos: [], sobraDesde: undefined, sobraPctAnios: {} })}>{tx("Eliminar esa regla", "Delete that rule")}</button>}</div> : null}
           {!(sobraMes > 0.5) && !filasR.length ? <div style={{ fontSize: 13, color: C.tx2 }}>{tx(`En ${y} no te sobra plata al mes: no hay qué repartir.`, `No monthly surplus in ${y}: nothing to allocate.`)}</div> : <>
             <Linea fuerte a={tx(`Te sobra al mes en ${y}`, `Monthly surplus in ${y}`)} b={plata(sobraMes)} />
+            {(() => { const flTm = (g.flujo || 0) + M.act.reduce((t0, x) => t0 + ((x.ent && x.ent[sel]) || []).filter((q) => q.tipo === "sobra").reduce((t1, z) => t1 + z.monto, 0), 0); return <>
+                {/* 28-nov-2026 (Santiago: "sigo sin entender por qué me sobra tanto dinero, ¿de dónde?… debería detallar de qué, para uno saber").
+                    La cifra se abre en sus partes, con los mismos renglones del paso 1: lo que entra en el año menos lo que sale. */}
+                {(() => { const an = (rows) => rows.map((x) => ({ n: x.nombre, v: (x.v[sel] || 0) * 12 })).filter((q) => q.v > 0.5), sm = (l) => l.reduce((t0, q) => t0 + q.v, 0);
+                  const ings = an(M.ing), invs = an(M.act), gs = an(M.gas), ds = an(M.deu), entra = (M.entra[sel] || 0) * 12, sale = (M.sale[sel] || 0) * 12, cfA = (M.queda[sel] || 0) * 12;
+                  const otroE = entra - sm(ings) - sm(invs), otroS = sale - sm(gs) - sm(ds) - (M.imp[sel] || 0) * 12, ajuste = flTm - cfA, sub = { paddingLeft: 14, fontSize: 13, color: C.tx2 };
+                  return <div id="f10-sobra-detalle" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <div><button type="button" style={lnk} aria-expanded={verSobra} onClick={() => setVerSobra((q) => !q)}>{verSobra ? tx("Ocultar de dónde sale", "Hide where it comes from") : tx(`Ver de dónde sale (cifras de todo ${y})`, `See where it comes from (full ${y})`)}</button></div>
+                    {verSobra ? <div style={{ display: "flex", flexDirection: "column", gap: 4, border: `1px solid ${C.bd}`, borderRadius: 8, padding: "10px 12px" }}>
+                      <Linea fuerte a={tx(`Ingresos de todo ${y}`, `Coming in during ${y}`)} b={plata(entra)} />
+                      {sm(ings) > 0.5 ? <div style={sub}><Linea a={tx("Ingresos (salarios, honorarios y otros)", "Income (salaries, fees and others)")} b={plata(sm(ings))} /></div> : null}
+                      {invs.map((q, k) => <div key={"i" + k} style={sub}><Linea a={tx(`Te paga ${q.n}`, `${q.n} pays you`)} b={plata(q.v)} /></div>)}
+                      {Math.abs(otroE) > 1 ? <div style={sub}><Linea a={tx("Otros ingresos del año", "Other income")} b={plata(otroE)} /></div> : null}
+                      <Linea fuerte a={tx(`− Egresos de todo ${y}`, `− Going out during ${y}`)} b={plata(sale)} />
+                      {sm(gs) > 0.5 ? <div style={sub}><Linea a={tx("Gastos", "Expenses")} b={plata(sm(gs))} /></div> : null}
+                      {sm(ds) > 0.5 ? <div style={sub}><Linea a={tx("Cuotas de deudas", "Debt payments")} b={plata(sm(ds))} /></div> : null}
+                      {(M.imp[sel] || 0) * 12 > 0.5 ? <div style={sub}><Linea a={tx("Impuestos (estimado)", "Taxes (estimate)")} b={plata((M.imp[sel] || 0) * 12)} /></div> : null}
+                      {Math.abs(otroS) > 1 ? <div style={sub}><Linea a={tx("Otros pagos del año", "Other payments")} b={plata(otroS)} /></div> : null}
+                      {Math.abs(ajuste) > 1 ? <Linea a={ajuste < 0 ? tx("− Lo que este escenario ya manda a inversiones o usa para cubrir pagos", "− What this scenario already sends to investments or uses for payments") : tx("+ Otros ajustes del año", "+ Other adjustments")} b={plata(Math.abs(ajuste))} /> : null}
+                      <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
+                      <Linea fuerte a={flTm >= 0 ? tx(`= Te sobra durante ${y}`, `= Your ${y} surplus`) : tx(`= Te falta durante ${y}`, `= Your ${y} shortfall`)} b={plata(Math.abs(flTm))} />
+                      {flTm > 0.5 ? <div style={{ fontSize: 13, color: C.tx2 }}>{tx(`Entre 12 meses: ${plata(flTm / 12)} al mes.`, `Divided by 12: ${plata(flTm / 12)} a month.`)}</div> : null}
+                    </div> : null}</div>; })()}
+            </>; })()}
             {repG.map((q, k) => q.tipo === "nada" || q.tipo === "reserva" ? null : <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 14, alignItems: "center", border: `1px solid ${C.am}`, background: "rgba(245,158,11,0.10)", borderRadius: 8, padding: "6px 10px", color: C.tx }}>
               <span>− {q.nombre}{q.usado < q.pedido - 1 ? <span style={{ color: C.am }}> · {tx(`pediste ${plata(q.mensual)} al mes; solo alcanza para ${plata(q.usado / 12)}`, `you asked ${plata(q.mensual)}/mo; only ${plata(q.usado / 12)} fits`)}</span> : null} {demo ? null : <><button type="button" style={lnk} aria-label={`${tx("Editar", "Edit")}: ${q.nombre}`} onClick={() => setRm({ i: k, tipo: q.tipo, id: q.id || "", monto: miles(Math.round(q.mensual)), nombre: q.tipo === "gasto" ? q.nombre : "" })}>{tx("Editar", "Edit")}</button> · <button type="button" style={lnk} aria-label={`${tx("Eliminar", "Delete")}: ${q.nombre}`} onClick={() => { ponFilas(filasR.filter((_, z) => z !== k)); setRm(null); }}>{tx("Eliminar", "Delete")}</button></>}</span>
               <span style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{plata(q.usado / 12)}</span></div>)}
-            <Linea fuerte color={C.gn} a={tx(`= Te queda sin repartir al mes · pasa a ${y + 1} como capital disponible`, `= Left unallocated per month · carries to ${y + 1}`)} b={plata(libreMes)} />
+            <Linea fuerte color={C.gn} a={tx("= Te queda sin repartir al mes", "= Left unallocated per month")} b={plata(libreMes)} />
+            {libreMes > 0.5 ? <div style={{ fontSize: 13, color: C.tx2, lineHeight: 1.5 }}>{tx(`En los 12 meses son ${plata(libreMes * 12)}. Pasan a ${y + 1}: lo ves sumado abajo, en «Con qué pasas a ${y + 1}».`, `Over 12 months that's ${plata(libreMes * 12)}. It carries to ${y + 1}: see it added below.`)}</div> : null}
             {demo ? null : rm ? <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
               <Campo etiqueta={tx("¿A dónde va?", "Where does it go?")}><Sel id="f10-rm-tipo" value={rm.tipo} on={(v) => setRm((p) => ({ ...p, tipo: v, id: "" }))} ops={[["inversion", tx("A una inversión", "To an investment")], ["gasto", tx("A un gasto (se gasta, no queda en tu patrimonio)", "To spending")], ...(opsDeu.length ? [["deuda", tx("A una deuda (abono cada mes)", "To a debt")]] : [])]} /></Campo>
               {rm.tipo === "inversion" ? <Campo etiqueta={tx("¿A cuál?", "Which one?")}><Sel id="f10-rm-id" value={rm.id} on={(v) => setRm((p) => ({ ...p, id: v }))} ops={[["", tx("Escoge…", "Pick…")], ...opsInv]} /></Campo> : null}
@@ -691,6 +692,19 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
                 {filasR.length && t < N ? <button type="button" id="f10-rm-copiar" style={lnk} onClick={() => { pon((p) => { const o = { ...(p.mesReparto || {}) }; for (let z = t + 1; z <= N; z++) o[z] = filasR.map((q) => ({ ...q })); return { mesReparto: o }; }); setHecho(tx(`Listo: copiaste este reparto de ${y} a todos los años siguientes, con los mismos valores. Puedes cambiar cualquier año.`, `Done: copied this ${y} allocation to all following years.`)); }}>{tx("Usar lo mismo en los años siguientes", "Use the same in the following years")}</button> : null}</div>}
           </>}
         </div>; })()}
+      {hayCapital || (g.flujo || 0) !== 0 ? (() => { const fl = g.flujo || 0, base0 = Math.max(0, porUsar), rep = (g.reparto || []).filter((q) => q.usado > 0.5), sumRep = rep.reduce((t0, q) => t0 + q.usado, 0), resto2 = base0 + fl - sumRep - (g.pasa || 0);
+              // 29-nov-2026: lo que tu regla de «lo que te sobra cada año» manda a cada inversión, con su cifra de ese año.
+              const porRegla = M.act.map((x) => ({ n: x.nombre, e: ((x.ent && x.ent[sel]) || []).filter((q) => q.tipo === "sobra") })).filter((q) => q.e.length).map((q) => ({ n: q.n, v: q.e.reduce((t0, z) => t0 + z.monto, 0), pct: q.e.reduce((t0, z) => t0 + (Number(z.pct) || 0), 0) })), sumRegla = porRegla.reduce((t0, q) => t0 + q.v, 0), flT = fl + sumRegla;
+              const delMes = flT - sumRep, libreA = Math.max(0, (g.mes || 0) - rep.filter((q) => q.tipo !== "reserva").reduce((t0, q) => t0 + q.usado, 0)), cuadraMes = delMes > 0.5 && Math.abs(delMes - libreA) <= 12;
+              return <div id="f10-capital-pasa" style={{ borderTop: `1px solid ${C.bd}`, paddingTop: 12, display: "flex", flexDirection: "column", gap: 6, maxWidth: 640 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: C.tx2, textTransform: "uppercase", letterSpacing: 0.4 }}>{tx(`Con qué pasas a ${y + 1}`, `What you carry to ${y + 1}`)}</div>
+                <Linea a={tx(`Capital disponible que no usaste en ${y}`, `Available capital you didn't use in ${y}`)} b={plata(base0)} />
+                <Linea a={delMes >= 0 ? (cuadraMes ? tx(`+ Lo que te queda del mes sin repartir: ${plata(libreA / 12)} × 12 meses`, `+ Monthly surplus left unallocated: ${plata(libreA / 12)} × 12 months`) : tx(`+ Te sobró en ${y}, ya sin lo que repartiste`, `+ Your ${y} surplus, after what you allocated`)) : tx(`− Te faltó en ${y}, mes a mes`, `− Your ${y} shortfall, month by month`)} b={plata(Math.abs(delMes))} />
+                {porRegla.map((q, k) => <Linea key={"rg" + k} a={tx(`− Por tu regla, a ${q.n} (${(Math.round(q.pct * 10) / 10).toLocaleString("es-CO")} %)`, `− By your rule, to ${q.n} (${Math.round(q.pct * 10) / 10}%)`)} b={plata(q.v)} />)}
+                {resto2 > 1 ? <Linea a={tx(`− De lo que te sobra, lo que este escenario ya manda a tu reserva o a inversiones`, `− From your surplus, what this scenario already sends to your reserve or investments`)} b={plata(resto2)} /> : null}
+                <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
+                <Linea fuerte color={(g.pasa || 0) > 0.5 ? C.gn : C.tx} a={tx(`= Pasa a ${y + 1} como capital disponible`, `= Carries to ${y + 1} as available capital`)} b={plata(g.pasa || 0)} />
+                {base0 > 0.5 && (g.pasa || 0) > 0.5 ? <div style={{ fontSize: 13, color: C.tx2, lineHeight: 1.5 }}>{tx(`Si inviertes los ${plata(base0)} por usar (arriba, a la derecha), a ${y + 1} pasan ${plata(Math.max(0, (g.pasa || 0) - base0))}.`, `If you invest the ${plata(base0)} left to use, ${plata(Math.max(0, (g.pasa || 0) - base0))} carries to ${y + 1}.`)}</div> : null}</div>; })() : null}
     </section>
 
     <section style={tarjeta}><div style={{ overflowX: "auto" }}><div style={cajaTabla}>
