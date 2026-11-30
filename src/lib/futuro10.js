@@ -651,6 +651,31 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   let deudaUnica = unicas.reduce((sm, d) => sm + d.saldo, 0);
   let deuda = bDeuda.deudaTotal - deudaUnica; let cuotaAnual = bDeuda.sd * 12;
   const deudaInicial = deuda, pagadasDespues = new Set();
+  // 30-nov-2026 (Santiago: "el carro de Mani se paga este año y sigue apareciendo la deuda varios años en el creador de
+  // escenarios"). La cuota de todas las deudas iba en un solo pozo (`cuotaAnual`) que seguía saliendo hasta que el saldo de
+  // TODAS llegaba a cero: una deuda que se acababa este año seguía cobrando su cuota (y su fila) mientras quedara otra deuda.
+  // Ahora cada deuda con cuota sabe en qué año se acaba: este año si está marcada pagada o su cuota va hasta un mes antes de
+  // diciembre (Deudas → vigencia), o el año en que la terminan sus cuotas (saldo, cuota y tasa). Desde el año siguiente su
+  // cuota deja de salir y su fila desaparece; el año en que se acaba solo paga los meses que le quedan.
+  const finCuotaDe = (d) => {
+    if (!d || esUnica(d) || !(n(d.pg ?? d.pago) > 0)) return null;
+    const hm = n(d.hastaMes);
+    if (d.pagada === true || (hm >= 1 && hm < 12)) return { anio: 1, meses: null };
+    // Codex (PR 189): la cuota de cada mes con su frecuencia (una cuota anual de 12 M son 1 M al mes, no 12 M).
+    const P = montoPromedioMensual({ ...d, mensual: n(d.pg ?? d.pago) * fxA(d) }), S = n(d.mt) * fxA(d), ea = n(d.ts) / 100;
+    const im = ea > 0 ? Math.pow(1 + ea, 1 / 12) - 1 : 0;
+    if (!(P > 0 && S > 0 && P > im * S)) return null;
+    const meses = im > 0 ? -Math.log(1 - im * S / P) / Math.log(1 + im) : S / P;
+    const anio = 1 + Math.floor(meses / 12);
+    return anio > N ? null : { anio, meses: Math.min(12, Math.max(0, meses - 12 * (anio - 1))) };
+  };
+  const finCuotaPorId = Object.fromEntries(deudasVivas.map((d) => [d && d.id, finCuotaDe(d)]).filter(([id, v]) => id != null && v));
+  // Lo que la deuda pone en el pozo de cuotas cada año (la cuota del año, con su vigencia de este año).
+  const cuotaAnualDe = (d) => montoPromedioMensual({ ...d, mensual: n(d.pg ?? d.pago) * fxA(d) }) * 12;
+  // Lo que se deja de cobrar este año de las deudas que se acaban a mitad de año (solo los meses que les quedan).
+  const ajusteFinAnio = (t) => deudasVivas.reduce((sm, d) => { const f = d && finCuotaPorId[d.id]; return f && f.anio === t && f.meses != null && !pagadasDespues.has(d.id) ? sm + Math.max(0, cuotaAnualDe(d) * (1 - f.meses / 12)) : sm; }, 0);
+  // Cuota de una deuda en el año t (para repartir la cuota del año entre las filas).
+  const cuotaDeAnio = (d, t) => { const f = finCuotaPorId[d.id]; return f && f.anio === t && f.meses != null ? cuotaAnualDe(d) * f.meses / 12 : cuotaAnualDe(d); };
   // 26-nov-2026 — Lo que queda de cada deuda se reparte entre las que SIGUEN vivas. Antes se repartía siempre sobre el total
   // del día uno: al pagar una deuda, a las demás les tocaba una parte más pequeña, se pagaban a medias y el resto quedaba en el
   // patrimonio para siempre, sin cuota. `capitalVivo` es lo que sumaban al empezar las deudas que aún no se han pagado.
@@ -710,6 +735,10 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     const v = montoPromedioMensual(g) * fxG(g); if (!(v > 0.5)) return;
     gastosHoy.push({ key: claveGasto(cat, items, idx), nombre: g.c || g.n || g.nombre || cat, cat, mensual: v, neteado: !!(g.activoId && conRentaOp.has(g.activoId)), activoId: g.activoId || null });
   }));
+  // 30-nov-2026 — cfg.gastoCambia: { clave: { desde: año del plan (2..N), mensual: pesos de hoy al mes } }. El valor de hoy no
+  // cambia; desde ese año sale el valor nuevo (con la inflación de los gastos). Un gasto neteado con su inversión no se cambia aquí.
+  const gastoCambia = cfg.gastoCambia || {};
+  const cambioGasto = (g) => { const c = g && !g.neteado && gastoCambia[g.key]; if (!c) return null; const desde = Math.round(n(c.desde)); return desde >= 2 && desde <= N && n(c.mensual) >= 0 ? { desde, mensual: n(c.mensual) } : null; };
   // 24-oct-2026 (Santiago: "uno debería poder apagar y prender rentas que ya
   // no van, gastos que ya no van"). Igual que los gastos: cada ingreso de hoy
   // sigue o se acaba desde un año (cfg.ingresosTerminan: { "i:índice": año }).
@@ -860,6 +889,16 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   fut.activos.forEach((x, k) => todos.push({ id: "futuro_" + k, nombre: x.nombre, clase: x.clase === "inmueble" ? "inmueble" : "otro", fuentesPago: x.fuentesPago, saltos: x.valorAlTerminar > 0 ? [{ t: x.entrega, valor: x.valorAlTerminar }] : [], valor: 0, crec: x.crec, entrega: x.entrega, pagos: x.pagos, usd: false, invertible: true, rentaNuevaAnual: x.rentaMensual * 12, rentaDesdeMes: 12 * (Math.max(1, x.rentaDesde) - 1) }));
   let expUSD = canasta.crecimiento > 0;
   for (let t = 1; t <= N; t++) {
+    // 30-nov-2026: las deudas que se acabaron con sus cuotas el año anterior salen del pozo: su cuota deja de salir.
+    deudasVivas.forEach((d) => {
+      const f = d && finCuotaPorId[d.id];
+      if (!f || f.anio >= t || pagadasDespues.has(d.id)) return;
+      // Codex (PR 189): lo que debía ya salió del saldo con sus cuotas (el pozo baja con la cuota de cada año); no se resta otra vez
+      // una parte del saldo, que es de las otras deudas.
+      abonosVivos -= abonado[d.id] || 0; abonado[d.id] = 0;
+      saleDeuda(d);
+      cuotaAnual = Math.max(0, cuotaAnual - cuotaAnualDe(d)); pagadasDespues.add(d.id);
+    });
     // Saca plata en orden: colchón → liquidez → líquidos existentes → renta → crecimiento.
     // 29-nov-2026 (Santiago: "no me gusta que retire o mueva fondos sin que sea una decisión que tome
     // el usuario"). El plan NUNCA retira de tus inversiones por su cuenta: si con esto no alcanza, la
@@ -1017,8 +1056,10 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     const rentaNueva = rentaPers + ingFuturo + todos.reduce((s, a) => s + (a.rentaNuevaAnual > 0 ? a.rentaNuevaAnual * fraccionAnio(a.rentaDesdeMes) * ixI(t) : 0)
       + (a.rentasExtra || []).reduce((s2, x) => s2 + x.anual * fraccionAnio(x.desdeMes) * ixI(t), 0), 0);
     const gastoFuturo = (fut.gastos || []).reduce((sm, x) => sm + (t >= x.desde && t <= x.hasta ? x.anual * ixI(t) : 0), 0)
-      - seVan.reduce((sm, g) => sm + (t >= g.desde ? g.mensual * 12 * Math.pow(1 + gGas, t - 1) : 0), 0);
-    const cuota = deuda > 0 ? Math.min(cuotaAnual, deuda) : 0;
+      - seVan.reduce((sm, g) => sm + (t >= g.desde ? g.mensual * 12 * Math.pow(1 + gGas, t - 1) : 0), 0)
+      // 30-nov-2026 (Santiago: "por ejemplo disminuye arriendo y no me deja"): un gasto que cambia de valor desde un año (pesos de hoy).
+      + gastosHoy.reduce((sm, g) => { const c = cambioGasto(g); if (!c || t < c.desde || seVan.some((v) => v.key === g.key && t >= v.desde)) return sm; const dif = c.mensual - g.mensual; return sm + dif * 12 * Math.pow(1 + gGas, t - 1); }, 0);
+    const cuota = deuda > 0 ? Math.min(Math.max(0, cuotaAnual - ajusteFinAnio(t)), deuda) : 0;
     deuda = Math.max(0, deuda - cuota);
     // Ganancia de los negocios que se repiten este año.
     let cicloFlujo = 0, cicloReinv = 0;
@@ -1180,13 +1221,14 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // trabajo con su crecimiento y la cuota de cada deuda que sigue.
     const vanG = new Set(seVan.filter((g) => t >= g.desde).map((g) => g.key));
     const propioYa = new Set(activos.filter((a) => a.propioDesde && a.propioDesde <= t).map((a) => a.id));
-    f.gastosItems = gastosHoy.filter((g) => !g.neteado || propioYa.has(g.activoId)).map((g) => ({ key: g.key, nombre: g.nombre, nota: g.cat, anual: g.mensual * 12 * Math.pow(1 + gGas, t - 1), seFue: vanG.has(g.key) }));
+    f.gastosItems = gastosHoy.filter((g) => !g.neteado || propioYa.has(g.activoId)).map((g) => { const c = cambioGasto(g), m = c && t >= c.desde ? c.mensual : g.mensual; return { key: g.key, nombre: g.nombre, nota: g.cat, anual: m * 12 * Math.pow(1 + gGas, t - 1), seFue: vanG.has(g.key), cambia: c ? c.desde : null }; });
     const vanI = new Set(ingSeVan.filter((x) => t >= x.desde).map((x) => x.key));
     f.ingresosLab = ingresosHoy.filter((x) => !x.pasivo && !vanI.has(x.key)).map((x) => ({ key: x.key, nombre: x.nombre, anual: x.mensual * 12 * Math.pow(1 + gIng, t - 1) }));
     {
       const vivas = deudasVivas.filter((d) => d && d.sim !== false && !esUnica(d) && n(d.pg ?? d.pago) > 0 && !pagadasDespues.has(d.id));
-      const totPg = vivas.reduce((s2, d) => s2 + n(d.pg ?? d.pago) * fxA(d), 0);
-      f.cuotasItems = cuota > 0.5 && totPg > 0 ? vivas.map((d) => ({ nombre: d.n || d.nombre || tx("Deuda", "Debt"), anual: cuota * n(d.pg ?? d.pago) * fxA(d) / totPg })) : [];
+      // 30-nov-2026: cada fila pesa lo que esa deuda cobra ESE año (la que se acaba a mitad de año, solo sus meses).
+      const peso = (d) => cuotaDeAnio(d, t), totPg = vivas.reduce((s2, d) => s2 + peso(d), 0);
+      f.cuotasItems = cuota > 0.5 && totPg > 0 ? vivas.map((d) => ({ nombre: d.n || d.nombre || tx("Deuda", "Debt"), anual: cuota * peso(d) / totPg })).filter((x) => x.anual > 0.5) : [];
     }
     const fr = Math.pow(1 + gIng, t - 1);
     f.porActivo = [
@@ -1345,7 +1387,8 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       // cuota (estimado con saldo, cuota y tasa). La pantalla no la muestra en los años siguientes.
       const d0 = x && x._d;
       let finCuota = null;
-      if (d0 && !u) {
+      if (d0 && !u && finCuotaPorId[id] && finCuotaPorId[id].meses == null) finCuota = 1;
+      else if (d0 && !u) {
         const P = n(d0.pg ?? d0.pago) * fxA(d0), S = saldo, ea = n(d0.ts) / 100;
         const im = ea > 0 ? Math.pow(1 + ea, 1 / 12) - 1 : 0;
         if (P > 0 && S > 0 && P > im * S) {
@@ -2156,7 +2199,7 @@ export function migrarClaves(cfg = {}, user = {}) {
   };
   const mapa = (o) => (o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [conv(k), v])) : o);
   const dec = Object.fromEntries(Object.entries(cfg.decisiones || {}).map(([id, d]) => [id, d && Array.isArray(d.seVan) ? { ...d, seVan: d.seVan.map(conv) } : d]));
-  return { ...cfg, _clavesV2: true, decisiones: dec, gastosTerminan: mapa(cfg.gastosTerminan), ingresosTerminan: mapa(cfg.ingresosTerminan), ingresoHoy: mapa(cfg.ingresoHoy), gastoHoy: mapa(cfg.gastoHoy) };
+  return { ...cfg, _clavesV2: true, decisiones: dec, gastosTerminan: mapa(cfg.gastosTerminan), ingresosTerminan: mapa(cfg.ingresosTerminan), ingresoHoy: mapa(cfg.ingresoHoy), gastoHoy: mapa(cfg.gastoHoy), gastoCambia: mapa(cfg.gastoCambia) };
 }
 
 // 25-oct-2026 (Santiago: "año 5 en 4 años… qué enredo"). Los años del plan se
