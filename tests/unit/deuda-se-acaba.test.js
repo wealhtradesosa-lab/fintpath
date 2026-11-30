@@ -42,3 +42,19 @@ describe("Una deuda que se acaba este año no sigue apareciendo los años siguie
     expect(Math.abs(cuotas(con, 3) - cuotas(sin, 3))).toBeLessThan(1e6);
   });
 });
+
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import PlanTabla from "../../src/components/PlanTabla.jsx";
+import { cuentaPorAnio } from "../../src/lib/futuro10.js";
+
+describe("En la tabla, la deuda que se acaba sale como terminada los años siguientes", () => {
+  it("el bloque de cuotas dice cuántas deudas terminas de pagar en el plan", () => {
+    const user = { ...base, deu: [hipoteca, { id: "car", n: "Carro de Mani", mt: 20e6, pg: 3e6, ts: 14, hastaMes: 6 }] };
+    const cfg = {}, r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg);
+    const h = renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta })).replace(/<!-- -->/g, "");
+    const Y = new Date().getFullYear();
+    expect(Y).toBeGreaterThan(2000);
+    expect(h).toContain("2 deudas · 2 las terminas de pagar en el plan");
+  });
+});
