@@ -63,3 +63,21 @@ describe("Lo que va a tu fondo de reserva no se anuncia como capital que pasa (C
     expect(txt).not.toMatch(/a \d{4} pasan \$/);
   });
 });
+
+// 30-nov-2026 (Santiago: "por un lado veo que me falta el año 2029 24 MM, pero abajo me dice que sobra").
+describe("Cuando al mes te falta, el paso 2 lo dice primero y explica de dónde sale", () => {
+  const u2 = { ...user, ingresos: [{ nombre: "Salario", categoria: "Salario", mensual: 20e6 }], gas: { Hogar: [{ n: "Gastos del hogar", m: 30e6 }] } };
+  const cfg = { decisiones: { or: { accion: "vende" } }, nuevas: [{ nombre: "CDT", preset: "rfLargo", monto: 1000e6, anio: 1, fuente: "venta", pctRecibe: 100 }] };
+  const r = proyectarFuturo10(u2, cfg), cuenta = cuentaPorAnio(r, cfg), g = cuenta[0];
+  const txt = plano(renderToString(createElement(PlanTabla, { user: u2, cfg, setCfg: () => {}, r, cuenta })));
+  it("título «Lo que te falta cada mes», cuánto falta y que lo cubre el capital", () => {
+    expect(g.faltaMes).toBeGreaterThan(0);
+    expect(txt).toContain(`Lo que te falta cada mes en ${Y}`);
+    expect(txt).toContain("Lo cubre tu capital disponible de");
+    expect(txt).not.toContain(`Lo que te sobra cada mes en ${Y}`);
+  });
+  it("si de lo apartado sobra, lo dice como «de lo apartado», no como sobra del mes", () => {
+    if ((g.mes || 0) > 0.5) { expect(txt).toContain("Te sobra al mes de lo apartado para vivir"); expect(txt).toContain("de lo apartado no usas"); }
+    expect(txt).toContain("+ Te sobra o − te falta en el año");
+  });
+});
