@@ -140,6 +140,9 @@ function calcMetrics(inv, deudas, trm, rentaVinculadaMes = 0, gastoVinculadoMes 
 // Inversiones que suelen tener plazo (vencen y devuelven el capital).
 const TIPOS_CON_PLAZO = ["Fondo de Inversión", "CDT", "Renta Fija", "Negocio", "Otro"];
 const MES_CORTO = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+// Qué parte de lo que rinde le llega a la persona: vacío = 100; 0 es 0 (antes `parseFloat(x) || 100` convertía el 0 en 100).
+export const parteRecibe = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? x : 100; };
+
 const In = ({ l, value, onChange, type, placeholder, options }) => (
     <div style={{ marginBottom: 12 }}>
       <label style={{ fontSize: 12, fontWeight: 600, color: T.txt3, letterSpacing: "0.06em", display: "block", marginBottom: 4 }}>{l}</label>
@@ -325,7 +328,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
   const ingresoPrincipalDe = (id) => (user?.ingresos || []).find((x) => x && x.activoId === id && x.desdePatrimonio) || null;
   // 26-oct-2026 (Santiago: "esta inversión no la tuve todo el año… arrancó en febrero y no con ese monto;
   // ¿cómo le digo al sistema que de tal mes a tal mes fue tanto?"). Tramos → 12 montos (frecuencia variable).
-  const factorTasa = (f) => (parseFloat(f.tasa) || 0) / 100 / 12 * (Math.max(0, Math.min(100, parseFloat(f.recibePct) || 100)) / 100);
+  const factorTasa = (f) => (parseFloat(f.tasa) || 0) / 100 / 12 * (Math.max(0, Math.min(100, parteRecibe(f.recibePct))) / 100);
   const montosDeTramos = (f) => {
     const out = new Array(12).fill(0);
     (f.tramos || []).forEach((t) => {
@@ -464,7 +467,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       if (form.genera === "si") {
         const esInmueble = ["Real Estate", "Local Comercial", "Bodega"].includes(form.tipo);
         const esParticipacion = form.tipo === "Acciones" || form.tipo === "Fondo de Inversión";
-        const recibe = form.modo === "tasa" ? Math.max(0, Math.min(100, parseFloat(form.recibePct) || 100)) : 100;
+        const recibe = form.modo === "tasa" ? Math.max(0, Math.min(100, parteRecibe(form.recibePct))) : 100;
         const vigencia = form.vigencia || "todo";
         const montosT = vigencia === "tramos" ? montosDeTramos(form) : null;
         const ultimoMes = montosT ? [...montosT].reverse().find((x) => x > 0) || 0 : 0;
@@ -860,12 +863,12 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                     </>
                   ) : (
                     <div style={{display:"flex",gap:8}}>
-                      <div style={{flex:1}}><In l="Tasa anual %" value={form.tasa} onChange={(v) => { const va=parseFloat(form.va)||0; const rec=Math.max(0,Math.min(100,parseFloat(form.recibePct)||100)); const newRenta=va>0&&v?Math.round(va*parseFloat(v)/100/12*rec/100):""; setForm((p) => ({ ...p, tasa: v, renta: String(newRenta), rentaOrigen: "manual", tasaLegacy: false })); }} type="number" placeholder="Ej: 21" /></div>
+                      <div style={{flex:1}}><In l="Tasa anual %" value={form.tasa} onChange={(v) => { const va=parseFloat(form.va)||0; const rec=Math.max(0,Math.min(100,parteRecibe(form.recibePct))); const newRenta=va>0&&v?Math.round(va*parseFloat(v)/100/12*rec/100):""; setForm((p) => ({ ...p, tasa: v, renta: String(newRenta), rentaOrigen: "manual", tasaLegacy: false })); }} type="number" placeholder="Ej: 21" /></div>
                       <div style={{flex:1}}><In l="Qué parte recibes (%)" value={form.recibePct ?? "100"} onChange={(v) => { const va=parseFloat(form.va)||0; const t=parseFloat(form.tasa)||0; const rec=Math.max(0,Math.min(100,parseFloat(v)||0)); setForm((p) => ({ ...p, recibePct: v, renta: va>0&&t>0?String(Math.round(va*t/100/12*rec/100)):p.renta })); }} type="number" placeholder="100" /></div>
                     </div>
                   )}
                   {(form.modo||"fijo") === "tasa" && parseFloat(form.va) > 0 && parseFloat(form.tasa) > 0 && (
-                    <div style={{fontSize:12,color:T.green,marginTop:-4,marginBottom:10}}>≈ ${Math.round(parseFloat(form.va)*parseFloat(form.tasa)/100/12*(Math.max(0,Math.min(100,parseFloat(form.recibePct)||100))/100)).toLocaleString("es-CO")} al mes{(parseFloat(form.recibePct)||100) < 100 ? " · el resto se reinvierte" : ""}</div>
+                    <div style={{fontSize:12,color:T.green,marginTop:-4,marginBottom:10}}>≈ ${Math.round(parseFloat(form.va)*parseFloat(form.tasa)/100/12*(Math.max(0,Math.min(100,parteRecibe(form.recibePct)))/100)).toLocaleString("es-CO")} al mes{(parteRecibe(form.recibePct)) < 100 ? " · el resto se reinvierte" : ""}</div>
                   )}
                   <div style={{fontSize:12,fontWeight:600,color:T.txt3,letterSpacing:"0.06em",marginBottom:6}}>¿En qué meses lo recibes?</div>
                   <div style={{display:"flex",gap:8,marginBottom:10,flexWrap:"wrap"}}>
@@ -958,7 +961,9 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                 </>)}
                 <div style={{marginTop:8}}>
                   <In l="¿Cuánto sube el valor de este activo al año? (%)" value={form.valorizacionPct} onChange={(v) => setForm((p) => ({ ...p, valorizacionPct: v }))} type="number" placeholder="Ej: 5" />
-                  <div style={{fontSize:11,color:T.txt3,marginTop:-6,lineHeight:1.5}}>Cuánto sube el valor del activo al año. No es renta: se suma aparte al proyectar tu patrimonio.</div>
+                  <div style={{fontSize:11,color:T.txt3,marginTop:-6,lineHeight:1.5}}>Es lo que crece y se queda invertido: no te llega a la cuenta. Lo que sí te llega va arriba, en «Tasa anual» y «Qué parte recibes».</div>
+                  {(() => { const sube = parseFloat(form.valorizacionPct) || 0, llega = form.genera === "si" && form.modo === "tasa" ? (parseFloat(form.tasa) || 0) * Math.max(0, Math.min(100, parteRecibe(form.recibePct))) / 100 : 0, f1 = (x) => (Math.round(x * 10) / 10).toLocaleString("es-CO");
+                    return sube > 0 || llega > 0 ? <div id="inv-rinde-total" style={{fontSize:12,color:T.txt,marginTop:4,lineHeight:1.5}}>Así queda: en total rinde <b>{f1(sube + llega)} %</b> al año: {f1(llega)} % te llega en plata y {f1(sube)} % sube de valor.{sube > 0 && llega > 0 ? " Si en realidad rinde menos en total, baja uno de los dos: no pongas el mismo rendimiento en ambos." : ""}</div> : null; })()}
                 </div>
                 {/* 14-sep-2026 (Santiago: "poner en una sola casilla todos los
                     gastos que tiene esa propiedad es poco práctico").

@@ -1387,7 +1387,12 @@ export function crecimientoDefault(a, esc, sup = supuestosF10(), rentaAnual = 0)
   const inf = esc.inflacionPct / 100;
   const clase = claseActivo(a);
   if (clase === "vehiculo") return null; // depreciación por año
-  if (clase === "inmueble") return a.valorizacionPct != null && a.valorizacionPct !== "" ? n(a.valorizacionPct) / 100 : (1 + inf) * (1 + n(sup.presets.fincaRaiz.valorizacionSpread) / 100) - 1;
+  // 29-nov-2026 (Santiago: "¿por qué se pone 11 %? si yo sé que me renta otro valor… ¿dónde pone uno lo que renta esa inversión para
+  // que tome el 22 %?"). «¿Cuánto sube el valor de este activo al año?» de Patrimonio solo se respetaba en propiedad raíz; en acciones y
+  // fondos se ignoraba y salía el supuesto de la app. Lo que la persona carga en sus datos manda, en cualquier inversión.
+  const propia = a.valorizacionPct != null && a.valorizacionPct !== "" && Number.isFinite(Number(a.valorizacionPct));
+  if (propia) return n(a.valorizacionPct) / 100;
+  if (clase === "inmueble") return (1 + inf) * (1 + n(sup.presets.fincaRaiz.valorizacionSpread) / 100) - 1;
   if (rentaAnual > 0) return inf; // el rendimiento ya lo paga como ingreso
   if (clase === "liquido") return retornoNominalPreset("rfCorto", esc, sup) / 100;
   if (clase === "acciones") return retornoNominalPreset("sp500", esc, sup) / 100;
