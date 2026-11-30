@@ -710,6 +710,10 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     const v = montoPromedioMensual(g) * fxG(g); if (!(v > 0.5)) return;
     gastosHoy.push({ key: claveGasto(cat, items, idx), nombre: g.c || g.n || g.nombre || cat, cat, mensual: v, neteado: !!(g.activoId && conRentaOp.has(g.activoId)), activoId: g.activoId || null });
   }));
+  // 30-nov-2026 — cfg.gastoCambia: { clave: { desde: año del plan (2..N), mensual: pesos de hoy al mes } }. El valor de hoy no
+  // cambia; desde ese año sale el valor nuevo (con la inflación de los gastos). Un gasto neteado con su inversión no se cambia aquí.
+  const gastoCambia = cfg.gastoCambia || {};
+  const cambioGasto = (g) => { const c = g && !g.neteado && gastoCambia[g.key]; if (!c) return null; const desde = Math.round(n(c.desde)); return desde >= 2 && desde <= N && n(c.mensual) >= 0 ? { desde, mensual: n(c.mensual) } : null; };
   // 24-oct-2026 (Santiago: "uno debería poder apagar y prender rentas que ya
   // no van, gastos que ya no van"). Igual que los gastos: cada ingreso de hoy
   // sigue o se acaba desde un año (cfg.ingresosTerminan: { "i:índice": año }).
@@ -1017,7 +1021,9 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     const rentaNueva = rentaPers + ingFuturo + todos.reduce((s, a) => s + (a.rentaNuevaAnual > 0 ? a.rentaNuevaAnual * fraccionAnio(a.rentaDesdeMes) * ixI(t) : 0)
       + (a.rentasExtra || []).reduce((s2, x) => s2 + x.anual * fraccionAnio(x.desdeMes) * ixI(t), 0), 0);
     const gastoFuturo = (fut.gastos || []).reduce((sm, x) => sm + (t >= x.desde && t <= x.hasta ? x.anual * ixI(t) : 0), 0)
-      - seVan.reduce((sm, g) => sm + (t >= g.desde ? g.mensual * 12 * Math.pow(1 + gGas, t - 1) : 0), 0);
+      - seVan.reduce((sm, g) => sm + (t >= g.desde ? g.mensual * 12 * Math.pow(1 + gGas, t - 1) : 0), 0)
+      // 30-nov-2026 (Santiago: "por ejemplo disminuye arriendo y no me deja"): un gasto que cambia de valor desde un año (pesos de hoy).
+      + gastosHoy.reduce((sm, g) => { const c = cambioGasto(g); return c && t >= c.desde && !(seVan.some((v) => v.key === g.key && t >= v.desde)) ? sm + (c.mensual - g.mensual) * 12 * Math.pow(1 + gGas, t - 1) : sm; }, 0);
     const cuota = deuda > 0 ? Math.min(cuotaAnual, deuda) : 0;
     deuda = Math.max(0, deuda - cuota);
     // Ganancia de los negocios que se repiten este año.
@@ -1180,7 +1186,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // trabajo con su crecimiento y la cuota de cada deuda que sigue.
     const vanG = new Set(seVan.filter((g) => t >= g.desde).map((g) => g.key));
     const propioYa = new Set(activos.filter((a) => a.propioDesde && a.propioDesde <= t).map((a) => a.id));
-    f.gastosItems = gastosHoy.filter((g) => !g.neteado || propioYa.has(g.activoId)).map((g) => ({ key: g.key, nombre: g.nombre, nota: g.cat, anual: g.mensual * 12 * Math.pow(1 + gGas, t - 1), seFue: vanG.has(g.key) }));
+    f.gastosItems = gastosHoy.filter((g) => !g.neteado || propioYa.has(g.activoId)).map((g) => { const c = cambioGasto(g), m = c && t >= c.desde ? c.mensual : g.mensual; return { key: g.key, nombre: g.nombre, nota: g.cat, anual: m * 12 * Math.pow(1 + gGas, t - 1), seFue: vanG.has(g.key), cambia: c ? c.desde : null }; });
     const vanI = new Set(ingSeVan.filter((x) => t >= x.desde).map((x) => x.key));
     f.ingresosLab = ingresosHoy.filter((x) => !x.pasivo && !vanI.has(x.key)).map((x) => ({ key: x.key, nombre: x.nombre, anual: x.mensual * 12 * Math.pow(1 + gIng, t - 1) }));
     {
@@ -2156,7 +2162,7 @@ export function migrarClaves(cfg = {}, user = {}) {
   };
   const mapa = (o) => (o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [conv(k), v])) : o);
   const dec = Object.fromEntries(Object.entries(cfg.decisiones || {}).map(([id, d]) => [id, d && Array.isArray(d.seVan) ? { ...d, seVan: d.seVan.map(conv) } : d]));
-  return { ...cfg, _clavesV2: true, decisiones: dec, gastosTerminan: mapa(cfg.gastosTerminan), ingresosTerminan: mapa(cfg.ingresosTerminan), ingresoHoy: mapa(cfg.ingresoHoy), gastoHoy: mapa(cfg.gastoHoy) };
+  return { ...cfg, _clavesV2: true, decisiones: dec, gastosTerminan: mapa(cfg.gastosTerminan), ingresosTerminan: mapa(cfg.ingresosTerminan), ingresoHoy: mapa(cfg.ingresoHoy), gastoHoy: mapa(cfg.gastoHoy), gastoCambia: mapa(cfg.gastoCambia) };
 }
 
 // 25-oct-2026 (Santiago: "año 5 en 4 años… qué enredo"). Los años del plan se

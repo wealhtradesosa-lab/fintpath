@@ -116,6 +116,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const [rm, setRm] = useState(null); // parte de «lo que te sobra cada mes» que se está escribiendo: { i, tipo, id, monto, nombre }
   const [verImp, setVerImp] = useState(false);
   const [vtaEd, setVtaEd] = useState(null), [vtaTxt, setVtaTxt] = useState("");
+  const [vgDesde, setVgDesde] = useState("1");
   const [edita, setEdita] = useState(null);
   const [editaR, setEditaR] = useState(null); // aporte («Invertirle más dinero») que se está editando   // 28-nov-2026 (Santiago: "lo que uno cree nuevo en las tablas… debe poder editarse, borrarse")
   const ingL = user.ingresos || [], invL = (user.inv || []).filter((a) => a && a.id), puedeDatos = !!onDatos && !demo && invL.length > 0;
@@ -311,13 +312,28 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const filaTermina = (x, campo, etq) => { const key = x.key, fin = key ? (cfg[campo] || {})[key] : null;
     const tipoF = campo === "ingresosTerminan" ? "ingreso" : "gasto", itF = key ? (tipoF === "ingreso" ? mapa.ingresos : mapa.gastos).find((q) => q.key === key) : null, abiertaI = !!itF && puedeDatos && fic && fic.tipo === tipoF && fic.id === x.id;
     const txtSub = !key ? tx("Empieza más adelante", "Starts later") : fin ? `${etq} ${AN[fin - 1]}` : tx("Toca un año para terminarlo", "Tap a year to end it");
-    // 30-nov-2026 (Santiago: "¿por qué uno no puede editar en el creador de escenarios los gastos…? solo deja terminar o eliminar").
-    // Cambiar el valor al mes en este escenario (cfg.gastoHoy / cfg.ingresoHoy, en pesos de hoy). Egresos e Ingresos no se tocan.
-    const hoyCampo = campo === "gastosTerminan" ? "gastoHoy" : "ingresoHoy", cambiado = key ? (cfg[hoyCampo] || {})[key] : null;
+    // 30-nov-2026 (Santiago: "¿por qué uno no puede editar en el creador de escenarios los gastos…? solo deja terminar o eliminar";
+    // "por ejemplo disminuye arriendo y no me deja"). Cambiar el valor al mes en este escenario, desde hoy o desde un año: desde hoy va
+    // en cfg.gastoHoy / cfg.ingresoHoy; desde un año siguiente (solo gastos) en cfg.gastoCambia. Egresos e Ingresos no se tocan.
+    const esG = campo === "gastosTerminan", hoyCampo = esG ? "gastoHoy" : "ingresoHoy", cHoy = key ? (cfg[hoyCampo] || {})[key] : null, cAn = esG && key ? (cfg.gastoCambia || {})[key] : null;
+    const abiertoV = vtaEd === "vg:" + key;
+    const guardarV = () => { const val = Math.max(0, leer(vtaTxt)), desde = Number(vgDesde) || 1;
+      pon((p) => { const h = { ...(p[hoyCampo] || {}) }, cg = { ...(p.gastoCambia || {}) }; delete h[key]; delete cg[key];
+        if (desde <= 1) h[key] = val; else cg[key] = { desde, mensual: val };
+        return esG ? { [hoyCampo]: h, gastoCambia: cg } : { [hoyCampo]: h }; });
+      setVtaEd(null); };
+    const quitarV = () => pon((p) => { const h = { ...(p[hoyCampo] || {}) }, cg = { ...(p.gastoCambia || {}) }; delete h[key]; delete cg[key]; return esG ? { [hoyCampo]: h, gastoCambia: cg } : { [hoyCampo]: h }; });
     const editarV = key && !demo ? <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{" · "}
-      {cambiado != null && vtaEd !== "vg:" + key ? <span style={{ color: C.am }}>{tx(`En este escenario: ${plata(Number(cambiado) || 0)} al mes`, `In this scenario: ${plata(Number(cambiado) || 0)}/mo`)}</span> : null}
-      {edImp("vg:" + key, cambiado != null ? Number(cambiado) : (x.v[0] || 0), (val) => pon((p) => ({ [hoyCampo]: { ...(p[hoyCampo] || {}), [key]: Math.max(0, val) } })), cambiado != null ? tx("Cambiar otra vez", "Change again") : tx("Cambiar el valor", "Change the amount"), `${tx("Cambiar el valor al mes de", "Change the monthly amount of")} ${x.nombre}`)}
-      {cambiado != null && vtaEd !== "vg:" + key ? <button type="button" style={lnk} onClick={() => pon((p) => { const o = { ...(p[hoyCampo] || {}) }; delete o[key]; return { [hoyCampo]: o }; })}>{tx(campo === "gastosTerminan" ? "Volver al valor de Egresos" : "Volver al valor de Ingresos", "Back to the original")}</button> : null}</span> : null;
+      {!abiertoV && cHoy != null ? <span style={{ color: C.am }}>{tx(`En este escenario: ${plata(Number(cHoy) || 0)} al mes desde ${AN[0]}`, `In this scenario: ${plata(Number(cHoy) || 0)}/mo from ${AN[0]}`)}</span> : null}
+      {!abiertoV && cAn ? <span style={{ color: C.am }}>{tx(`En este escenario cambia desde ${AN[(Number(cAn.desde) || 1) - 1]}`, `In this scenario it changes from ${AN[(Number(cAn.desde) || 1) - 1]}`)}</span> : null}
+      {abiertoV ? <>
+        <Txt id={"f10-vg-" + key} value={vtaTxt} on={setVtaTxt} ph="0" plataIn />
+        <span style={{ fontSize: 12, color: C.tx2 }}>{tx("al mes en pesos de hoy, desde", "a month in today's money, from")}</span>
+        {esG ? <Sel id={"f10-vg-desde-" + key} value={String(vgDesde)} on={(v) => setVgDesde(v)} ops={AN.map((a, k) => [String(k + 1), String(a)])} /> : <span style={{ fontSize: 12, color: C.tx2 }}>{AN[0]}</span>}
+        <button type="button" style={{ ...btn2, minHeight: 44 }} onClick={guardarV}>{tx("Guardar", "Save")}</button>
+        <button type="button" style={lnk} onClick={() => setVtaEd(null)}>{tx("Cancelar", "Cancel")}</button></>
+        : <button type="button" style={lnk} aria-label={`${tx("Cambiar el valor al mes de", "Change the monthly amount of")} ${x.nombre}`} onClick={() => { setVtaEd("vg:" + key); setVgDesde(cAn ? String(cAn.desde) : "1"); setVtaTxt(miles(Math.round(cHoy != null ? Number(cHoy) : (x.v[0] || 0)))); }}>{cHoy != null || cAn ? tx("Cambiar otra vez", "Change again") : tx("Cambiar el valor", "Change the amount")}</button>}
+      {!abiertoV && (cHoy != null || cAn) ? <button type="button" style={lnk} onClick={quitarV}>{tx(esG ? "Volver al valor de Egresos" : "Volver al valor de Ingresos", "Back to the original")}</button> : null}</span> : null;
     return <div key={x.id} style={{ display: "flex", flexDirection: "column", gap: 6 }}><Fila hijo nombre={itF ? nombreFic(x.nombre, tipoF, x.id) : x.nombre} sub={<>{txtSub}{editarV}{marca(itF, tipoF, x.id)}</>}
       celdas={cels(x.v, { caja: true, cada: (v, j) => ({ tag: fin === j + 1 ? tx("Termina", "Ends") : !key && j > 0 && v > 0.5 && x.v[j - 1] < 0.5 ? tx("Empieza", "Starts") : "", tagColor: C.rd, aria: `${tx("Terminar", "End")} ${x.nombre} ${tx("en", "in")} ${AN[j]}`,
         onClick: !key || j === 0 || demo ? undefined : () => pon((p) => { const o = { ...(p[campo] || {}) }; if (fin === j + 1) delete o[key]; else o[key] = j + 1; return { [campo]: o }; }) }) })} />{abiertaI ? fichaItem(tipoF, itF) : null}</div>; };

@@ -109,3 +109,17 @@ describe("Cambiar el valor de un gasto en el escenario, sin tocar Egresos", () =
     expect(user.gas.Hogar[0].m).toBe(30e6); // Egresos no se toca
   });
 });
+
+describe("Bajar un gasto desde un año (Santiago: «disminuye arriendo y no me deja»)", () => {
+  it("con cfg.gastoCambia el arriendo baja desde ese año; antes sigue igual", () => {
+    const u = { ...user, gas: { Hogar: [{ n: "Gastos del hogar", m: 30e6 }, { n: "ARRIENDO", m: 16e6 }] } };
+    const key = proyectarFuturo10(u, {}).filas[1].gastosItems.find((x) => x.nombre === "ARRIENDO").key;
+    const r0 = proyectarFuturo10(u, {}), r = proyectarFuturo10(u, { gastoCambia: { [key]: { desde: 3, mensual: 10e6 } } });
+    const arr = (rr, t) => rr.filas[t].gastosItems.find((x) => x.nombre === "ARRIENDO").anual;
+    expect(arr(r, 1)).toBeCloseTo(arr(r0, 1), 0); expect(arr(r, 2)).toBeCloseTo(arr(r0, 2), 0);
+    expect(arr(r, 3)).toBeCloseTo(arr(r0, 3) * 10 / 16, 0);
+    // el flujo de caja mejora en lo que baja el arriendo
+    expect(r.filas[3].cf - r0.filas[3].cf).toBeCloseTo(arr(r0, 3) - arr(r, 3), -3);
+    expect(r.filas[2].cf).toBeCloseTo(r0.filas[2].cf, 0);
+  });
+});
