@@ -452,6 +452,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const pasados = cuenta.filter((x) => x.porInvertir < -1).map((x) => AN[x.anio - 1]);
   const T2 = ({ children, sub }) => <div><h2 style={{ margin: 0, fontSize: 17, fontWeight: 600, color: C.tx }}>{children}</h2>{sub ? <div style={{ fontSize: 13, color: C.tx2, marginTop: 2 }}>{sub}</div> : null}</div>;
   // Casilla para escribir un valor de impuesto (el del contador, o el de otro país). Una sola abierta a la vez.
+  const repDe = (x, f) => (x.reparto || []).filter(f).reduce((t0, q) => t0 + (q.usado || 0), 0);
   const edImp = (clave, actual, guardar, etiqueta, aria) => (vtaEd === clave
     ? <><Txt id="f10-imp-venta" value={vtaTxt} on={setVtaTxt} ph="0" plataIn /><button type="button" style={{ ...btn2, minHeight: 44 }} onClick={() => { guardar(leer(vtaTxt)); setVtaEd(null); }}>{tx("Guardar", "Save")}</button><button type="button" style={lnk} onClick={() => setVtaEd(null)}>{tx("Cancelar", "Cancel")}</button></>
     : <button type="button" style={lnk} aria-label={aria} onClick={() => { setVtaEd(clave); setVtaTxt(actual > 0.5 ? miles(Math.round(actual)) : ""); }}>{etiqueta}</button>);
@@ -698,8 +699,8 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
       <Fila nombre={tx("Traes del año anterior", "Carried from the previous year")} celdas={cels(cuenta.map((x) => x.antes), { caja: true })} />
       <Fila nombre={tx("+ Te llega por ventas y retiros", "+ From sales and withdrawals")} celdas={cels(cuenta.map((x) => x.llega), { caja: true })} />
       <Fila nombre={tx("+ Te sobra en el año", "+ Surplus during the year")} sub={tx("Tu flujo de caja al mes, por 12", "Your monthly cash flow, times 12")} celdas={cels(cuenta.map((x) => x.flujo), { caja: true })} />
-      <Fila nombre={tx("− Pagos y deudas que pagas", "− Payments and debts you pay")} celdas={cels(cuenta.map((x) => x.comprometido), { caja: true })} />
-      <Fila nombre={tx("− Inviertes ese año", "− Invested that year")} celdas={cels(cuenta.map((x) => x.movido), { caja: true })} />
+      <Fila nombre={tx("− Pagos, deudas y gastos que haces", "− Payments, debts and spending")} sub={tx("Lo que pagas de tu capital, más lo que gastas o abonas de lo que te sobra al mes", "Paid from capital, plus spending or debt payments from your monthly surplus")} celdas={cels(cuenta.map((x) => (x.comprometido || 0) + repDe(x, (q) => q.tipo === "gasto" || q.tipo === "deuda")), { caja: true })} />
+      <Fila nombre={tx("− Inviertes ese año", "− Invested that year")} sub={tx("De tu capital, más lo que mandas a inversiones de lo que te sobra al mes", "From capital, plus what you send to investments from your monthly surplus")} celdas={cels(cuenta.map((x) => (x.movido || 0) + repDe(x, (q) => q.tipo === "inversion")), { caja: true })} />
       <Fila fuerte grande linea nombre={tx("= Pasa al año siguiente", "= Carries to next year")} sub={tx("Como capital disponible", "As available capital")} celdas={cels(cuenta.map((x) => x.pasa), { res: true, alto: 52 })} />
       <div style={{ marginTop: 16, paddingTop: 14, borderTop: `2px solid ${C.bd2}` }}><T2 sub={tx("Lo que valen tus inversiones menos lo que debes.", "What your investments are worth minus what you owe.")}>{tx("Lo que tienes al terminar cada año", "What you have at the end of each year")}</T2></div>
       <Bloque abierto={!!abre.val} alternar={() => setAbre((a) => ({ ...a, val: !a.val }))} nombre={tx("Tus inversiones", "Your investments")} sub={`${M.act.length} ${tx("renglones", "items")}`} totales={cels(AN.map((_, j) => M.act.reduce((s, x) => s + x.val[j], 0)), { fuerte: true })}>{M.act.map((x) => <Fila key={x.id} hijo nombre={x.nombre} celdas={cels(x.val, { caja: true })} />)}</Bloque>
