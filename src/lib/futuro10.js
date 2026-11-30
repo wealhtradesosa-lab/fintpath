@@ -1058,7 +1058,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     const gastoFuturo = (fut.gastos || []).reduce((sm, x) => sm + (t >= x.desde && t <= x.hasta ? x.anual * ixI(t) : 0), 0)
       - seVan.reduce((sm, g) => sm + (t >= g.desde ? g.mensual * 12 * Math.pow(1 + gGas, t - 1) : 0), 0)
       // 30-nov-2026 (Santiago: "por ejemplo disminuye arriendo y no me deja"): un gasto que cambia de valor desde un año (pesos de hoy).
-      + gastosHoy.reduce((sm, g) => { const c = cambioGasto(g); return c && t >= c.desde && !(seVan.some((v) => v.key === g.key && t >= v.desde)) ? sm + (c.mensual - g.mensual) * 12 * Math.pow(1 + gGas, t - 1) : sm; }, 0);
+      + gastosHoy.reduce((sm, g) => { const c = cambioGasto(g); if (!c || t < c.desde || seVan.some((v) => v.key === g.key && t >= v.desde)) return sm; const dif = c.mensual - g.mensual; return sm + dif * 12 * Math.pow(1 + gGas, t - 1); }, 0);
     const cuota = deuda > 0 ? Math.min(Math.max(0, cuotaAnual - ajusteFinAnio(t)), deuda) : 0;
     deuda = Math.max(0, deuda - cuota);
     // Ganancia de los negocios que se repiten este año.
