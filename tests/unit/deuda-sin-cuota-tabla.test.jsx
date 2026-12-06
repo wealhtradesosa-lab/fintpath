@@ -41,7 +41,7 @@ describe("Lo que viene desde la tabla", () => {
     expect(g).toBeTruthy();
     expect(g.v[1]).toBe(0);
     expect(g.v[2]).toBeGreaterThan(9e6);
-    expect(h).toContain("2 · Proyecta lo nuevo");
+    expect(h).toContain("2 · Crea lo nuevo");
   });
 });
 
@@ -54,7 +54,7 @@ describe("Proyectar lo nuevo (paso 2)", () => {
     expect(i.id).toBe("fut_0");
     expect(i.v[1]).toBe(0); expect(i.v[2]).toBeGreaterThan(20e6);
     expect(h).toContain("Nuevo en este escenario");
-    expect(h).toContain("+ Un ingreso nuevo"); expect(h).toContain("+ Un gasto nuevo"); expect(h).toContain("+ Una inversión nueva");
+    expect(h).toContain("+ Un ingreso nuevo"); expect(h).toContain("+ Un gasto nuevo"); expect(h).toContain("+ Comprar o invertir en algo nuevo");
     expect(h).not.toContain("¿Viene algo nuevo en estos años?");
   });
   it("un ingreso nuevo puede salir de una inversión y lo dice en su renglón", () => {
