@@ -476,7 +476,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
         const hasta = vigencia === "meses" ? Math.max(desde, Math.min(12, parseInt(form.hastaMes) || 12)) : 12;
         const nombre = form.ingresoNombre || `${esInmueble ? "Renta" : esParticipacion ? "Dividendos" : "Rendimiento"} — ${updated.n || "activo"}`;
         if (mensual > 0) onSyncIngreso(idActivo, {
-          nombre, activoId: idActivo, desdePatrimonio: true, owner: form.owner || "", moneda: form.rentaMoneda || "COP", sim: true, tipo: "fijo", _absorber: form._absorber || [],
+          nombre, activoId: idActivo, desdePatrimonio: true, owner: form.owner || "", moneda: form.modo === "tasa" ? (form.moneda || "COP") : (form.rentaMoneda || "COP") /* 6-dic-2026: por tasa, la renta sale del valor del activo y va en su moneda */, sim: true, tipo: "fijo", _absorber: form._absorber || [],
           categoria: esInmueble ? "Arriendo" : esParticipacion ? "Dividendos" : "Rentas de capital",
           fiscalCode: esInmueble ? "NOL_ARRIENDO_INMUEBLE" : esParticipacion ? "DIV_ART49_GRAVADOS" : "CAP_RENDIMIENTO_GENERICO",
           mensual, capital: form.modo === "tasa" ? va : undefined, tasa: form.modo === "tasa" ? tasa : undefined, tasaModo: form.modo === "tasa" ? "anual" : undefined, recibePct: form.modo === "tasa" ? recibe : undefined,
@@ -942,7 +942,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                     if (!editId) return null;
                     const fx = (m) => (String(m || "COP").toUpperCase() === "USD" ? (trm || 0) : 1);
                     const otrosOk = (user?.ingresos || []).filter((x) => x && x.activoId === editId && !x.desdePatrimonio && x.sim !== false && !(form._absorber || []).includes(x.id));
-                    const renta = (parseFloat(form.renta) || 0) * fx(form.rentaMoneda) + otrosOk.reduce((t, x) => t + montoPromedioMensual(x) * fx(x.moneda), 0);
+                    const renta = (parseFloat(form.renta) || 0) * fx(form.modo === "tasa" ? form.moneda : form.rentaMoneda) + otrosOk.reduce((t, x) => t + montoPromedioMensual(x) * fx(x.moneda), 0);
                     if (!(renta > 0)) return null;
                     const gastos = (gastoPorActivo[editId] || 0) / 12;
                     const cuotas = (deudas || []).filter((d) => d && d.sim !== false && (d.la || d.link) === editId).reduce((t, d) => t + (Number(d.pg ?? d.pago) || 0) * fx(d.moneda), 0);

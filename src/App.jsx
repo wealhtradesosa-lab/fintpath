@@ -118,6 +118,7 @@ import NavRecorrido from "./components/NavRecorrido.jsx";
 import { TRM_PROVISIONAL, usdPendienteDeTasa, NOTA_TRM_PENDIENTE, trmCierreAno, TEXTO_PENDIENTE_TASA } from "./lib/trm.js";
 import { registrarMes, resumenHistoria, etiquetaMes, fotoPatrimonio } from "./lib/historiaPatrimonio.js";
 import { migrateInvFiscalCodeTipo } from "./lib/invFiscalCode.js";
+import { repararMonedaRentasTasa } from "./lib/monedaRentas.js";
 import { migrateAportesVoluntariosV17, migrateDeclaracionesV55, migrateFiscalCodePVLegacy, migratePlanOptimizacionNamespace, migrateDeudaViviendaWizardLegacy, migrateAporteTributarioNombre, migrateInversionUnica } from "./lib/migrations";
 import { getPlansForApp, STRIPE_PRICE_IDS, planDesdePriceId, PRECIOS_COP, fmtCOP } from "./lib/plans.js";
 import DeclaracionUpload from "./components/DeclaracionUpload";
@@ -329,7 +330,7 @@ Object.keys(d.gas).forEach(cat => {
     return { ...item, fiscalCode: _deriveGasFiscalCode(cat, item.owner) };
   });
 });
-if(!d.ingresos)d.ingresos=[];if(!d.metas)d.metas=[];if(!d.ibk)d.ibk=[];if(!d.pen)d.pen={};if(!d.jurisdiction)d.jurisdiction="CO";if(d.componenteInflacionarioPct==null)d.componenteInflacionarioPct=50.88;return migrateInvFiscalCodeTipo(migratePrimaBonoAnual(migrateInversionUnica(migrateAporteTributarioNombre(migrateDeudaViviendaWizardLegacy(migratePlanOptimizacionNamespace(migrateFiscalCodePVLegacy(migrateDeclaracionesV55(migrateAportesVoluntariosV17(d)))))))))};
+if(!d.ingresos)d.ingresos=[];if(!d.metas)d.metas=[];if(!d.ibk)d.ibk=[];if(!d.pen)d.pen={};if(!d.jurisdiction)d.jurisdiction="CO";if(d.componenteInflacionarioPct==null)d.componenteInflacionarioPct=50.88;d.ingresos=repararMonedaRentasTasa(d.ingresos,d.inv);/* 6-dic-2026: renta por tasa de un activo en dólares guardada como pesos */return migrateInvFiscalCodeTipo(migratePrimaBonoAnual(migrateInversionUnica(migrateAporteTributarioNombre(migrateDeudaViviendaWizardLegacy(migratePlanOptimizacionNamespace(migrateFiscalCodePVLegacy(migrateDeclaracionesV55(migrateAportesVoluntariosV17(d)))))))))};
 
 // ═══ END-TO-END ENCRYPTION ═══
 const E2E={

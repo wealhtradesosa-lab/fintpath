@@ -3,7 +3,7 @@
 // 136%», el badge en Abundancia y abajo un cuadro que decía «¡Independencia!».
 // Todo sale ahora de UN solo nivel (metrics.js → nivelLibertad) y de los mismos
 // umbrales en plata (umbralNivel). Este módulo solo arma las frases.
-import { NIVELES, umbralNivel, fmtPctEs, calcularMetricas } from "./metrics.js";
+import { NIVELES, umbralNivel, fmtPctEs, calcularMetricas, nivelLibertad } from "./metrics.js";
 import { montoPromedioMensual, totalAnualItem, getFrecuencia, estaPagadoEnAño, getMesActual, MESES } from "./flowHelpers.js";
 
 /**
@@ -143,6 +143,22 @@ export function metricasReales(user = {}, { retencionMensual = 0, impuestoNeto =
     inv: sinUSD(user.inv), trm: tasa ?? 1, retencionMensual, impuestoNeto,
   }, { base: "mes", mes });
   return { ...met, trm: tasa, trmPendiente: tasa == null && nUSD > 0, nUSDExcluidos: nUSD };
+}
+
+/**
+ * 6-dic-2026 (Santiago: "hace unos días me mostraba en Independencia y hoy en
+ * Abundancia"; "tener la franja por mes y por año"). El nivel del mes sube y
+ * baja con los gastos de una sola vez (las vacaciones de noviembre lo bajaban).
+ * El del año es el promedio de los 12 meses: rentas promedio contra gastos e
+ * intereses promedio, cada mes medido igual que la franja del mes.
+ */
+export function metricasPromedioAño(user = {}, { retencionMensual = 0, impuestoNeto = 0, trm } = {}) {
+  const meses = Array.from({ length: 12 }, (_, i) => metricasReales(user, { retencionMensual, impuestoNeto, mes: i + 1, trm }));
+  const prom = (f) => meses.reduce((t, m) => t + (Number(f(m)) || 0), 0) / 12;
+  const ip = prom((m) => m.ip), ob = prom((m) => m.ob), fl = prom((m) => m.fl);
+  const obEsencial = prom((m) => m.obEsencial || m.ob);
+  const patrimonioNeto = meses[0]?.patrimonioNeto || 0;
+  return { ip, ob, fl, obEsencial, patrimonioNeto, nivel: nivelLibertad({ ip, ob, fl, obEsencial, patrimonioNeto }), meses };
 }
 
 /** TRM utilizable: número > 0. Si no hay, null (nunca un valor inventado). */

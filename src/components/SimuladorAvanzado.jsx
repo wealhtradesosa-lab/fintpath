@@ -5,7 +5,7 @@ import { FACTORES_ESCENARIO, gastosEscenario } from "../lib/escenarios.js";
 import { calcularMetricas, NIVELES, umbralNivel, fmtPctEs, tipoIngreso, grupoIngreso, GRUPOS_INGRESO, PREGUNTA_RENTA } from "../lib/metrics.js";
 import ConfirmarIngresos from "./ConfirmarIngresos";
 import Disclaimer from "./Disclaimer";
-import { metricasReales, impuestoBase, pistaEsenciales, etiquetaEscenario, vistaNivel, estadoNivel, llevaCheck, pctPiso, TOPE_BARRA, metaNivel, ingresosOcultos, sumaOcultos, leerConfirmados, confirmarRenta } from "../lib/nivelVista.js";
+import { metricasReales, metricasPromedioAño, impuestoBase, pistaEsenciales, etiquetaEscenario, vistaNivel, estadoNivel, llevaCheck, pctPiso, TOPE_BARRA, metaNivel, ingresosOcultos, sumaOcultos, leerConfirmados, confirmarRenta } from "../lib/nivelVista.js";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
 import { estimarImpuestoReferente, mesesDePago, saldoImpuestoAnual } from "../lib/impuestoReferente";
 import SankeyFlujo from "./SankeyFlujo";
@@ -35,7 +35,14 @@ const T = {
   bl: "#3b82f6", pr: "#3b82f6", or: "#f59e0b", gd: "#f59e0b", cy: "#94a3b8",
 };
 // El signo va ANTES del peso: un flujo negativo salía "$-35.114.710".
-const fm = (n) => { const v = Math.round(Number(n) || 0); return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("es-CO"); };
+const fmPesos = (n) => { const v = Math.round(Number(n) || 0); return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("es-CO"); };
+// 6-dic-2026 (Santiago: "puedo ingresar una inversión en pesos o dólares, pero
+// en los simuladores todo se debe ver en una sola moneda, la que uno elija").
+// Todo lo que se pinta aquí entra en PESOS y sale con el formato de la app
+// (fmt de App.jsx: respeta el botón COP/USD y el modo oculto). Los montos que
+// el usuario guardó en dólares se pasan a pesos antes de pintarlos (fxDe).
+let _fmVista = null;
+const fm = (n) => (_fmVista ? _fmVista(n) : fmPesos(n));
 
 // Vigencia de deudas (20-jul-2026): ¿la cuota aplica en este mes?
 // ═══════════════════════════════════════════════════════════════════════════
@@ -124,7 +131,8 @@ const LEVELS = NIVELES.map((n) => ({
 
 const fadeStyle = typeof document !== "undefined" ? (() => { const s = document.createElement("style"); s.textContent = "@keyframes fadeIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}"; if (!document.querySelector("[data-finpath-anim]")) { s.setAttribute("data-finpath-anim","1"); document.head.appendChild(s); } return null; })() : null;
 
-function Slider({ label, value, base, max, color, onChange, sub }) {
+function Slider({ label, value, base, max, color, onChange, sub, fx = 1 }) {
+  // fx: el slider trabaja en la moneda del dato; se muestra en pesos (y en la moneda elegida).
   // Commit 7 Tarea 3 (BUG FIX reportado): cuando base=0 (escenario tipico:
   // owner cuyo Optimizado real es \$0 porque el cap 40% Art. 336 satura
   // todas las palancas), el codigo legacy forzaba perc=100, sugiriendo
@@ -144,8 +152,8 @@ function Slider({ label, value, base, max, color, onChange, sub }) {
           {label} {sub && <span style={{ fontSize: 11, color: T.txt3 }}>{sub}</span>}
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {diff !== 0 && <span style={{ fontSize: 11, color: diff > 0 ? T.gn : T.rd, fontWeight: 600 }}>{diff > 0 ? "+" : ""}{fm(diff)}</span>}
-          <span style={{ fontSize: 12, fontWeight: 700, color }}>{fm(value)}</span>
+          {diff !== 0 && <span style={{ fontSize: 11, color: diff > 0 ? T.gn : T.rd, fontWeight: 600 }}>{diff > 0 ? "+" : ""}{fm(diff * fx)}</span>}
+          <span style={{ fontSize: 12, fontWeight: 700, color }}>{fm(value * fx)}</span>
         </div>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -158,7 +166,7 @@ function Slider({ label, value, base, max, color, onChange, sub }) {
   );
 }
 
-const fmCorto = (n) => fmtPlataEs(Math.abs(Number(n) || 0));
+const fmCorto = (n) => fm(Math.abs(Number(n) || 0)); // 6-dic-2026: en la moneda elegida
 
 // ─── FREEDOM BAR (inline, reactive) ───
 // 5-nov-2026 (Santiago: "muevo los sliders y la barra de libertad parece fija,
@@ -179,7 +187,7 @@ export function conSlider(item, nuevo, base) {
   return { ...item, montoModo: "monto", mensual: v, m: v };
 }
 
-function FreedomBarLive({ ip, ob, fl, nivel, met = null, ocultos, mesMedido, nombresIngresosOcultos = [], onNavigate, escenarioTxt = null, trmPendiente = false, pistaSeguridad = null, simulado = false, nivelRealTxt = null, real = null }) {
+export function FreedomBarLive({ ip, ob, fl, nivel, anio = null, met = null, ocultos, mesMedido, nombresIngresosOcultos = [], onNavigate, escenarioTxt = null, trmPendiente = false, pistaSeguridad = null, simulado = false, nivelRealTxt = null, real = null }) {
   const [verOcultos, setVerOcultos] = useState(false);
   const [confirmados, setConfirmados] = useState(() => leerConfirmados());
   const [expandedLvl, setExpandedLvl] = useState(null);
@@ -202,6 +210,110 @@ function FreedomBarLive({ ip, ob, fl, nivel, met = null, ocultos, mesMedido, nom
     ? (currentLevel === 1 ? Math.max(0, -(fl || 0)) : Math.max(0, (umbral(nextData) || 0) - ni))
     : 0;
 
+  const mesNom = MESES[(mesMedido || 1) - 1]?.l || "";
+  const textoMesAño = (() => {
+    if (!anio || !(anio.ob > 0) || !nivel?.nivel || !anio.nivel?.nivel) return null;
+    const nM = LEVELS[nivel.nivel - 1].name, nA = LEVELS[anio.nivel.nivel - 1].name;
+    const pM = `${fmtNumEs(pctPiso(ip, ob), 0)} %`, pA = `${fmtNumEs(pctPiso(anio.ip, anio.ob), 0)} %`;
+    const mes = mesNom.toLowerCase();
+    const pesado = (anio.meses || []).reduce((best, m, i) => (m.ob > (best?.ob ?? -1) ? { ob: m.ob, i } : best), null);
+    const mesPesado = pesado ? (MESES[pesado.i]?.l || "").toLowerCase() : "";
+    if (nivel.nivel === anio.nivel.nivel) return <>En el promedio anual también estás en <b>{nA}</b> ({pA}).</>;
+    if (nivel.nivel > anio.nivel.nivel) return <>En el promedio anual quedas en <b>{nA}</b> ({pA}). Tus gastos e intereses promedian <b>{fm(anio.ob)}/mes</b>, más que los {fm(ob)} de {mes}, porque hay meses con gastos de una sola vez{mesPesado && pesado.i !== (mesMedido || 1) - 1 ? <>: el más alto es {mesPesado}, con {fm(pesado.ob)}</> : null}. Por eso en {mes} estás en {nM} ({pM}) y en el año, en {nA}.</>;
+    return <>En el promedio anual estás en <b>{nA}</b> ({pA}). En {mes} bajas a {nM} ({pM}) porque este mes tus gastos e intereses son {fm(ob)}, más que los {fm(anio.ob)} de un mes promedio.</>;
+  })();
+  // 6-dic-2026 (Santiago: "tener la franja por mes y por año"). La misma franja
+  // de siempre, dos veces: el mes que estás viendo y el promedio del año. Cada
+  // una con sus propias cifras (rentas, gastos y nivel).
+  const franja = ({ ip: niF, ob: obF, fl: flF, nivel: nivelF, titulo, sub, variante = "mes" }) => {
+    // 6-dic-2026 (Santiago: "que se diferencien más visualmente"). El mes: sin
+    // fondo, etiqueta blanca y marca «Tú». El año: recuadro azul punteado,
+    // etiqueta azul y marca «Año».
+    const esAño = variante === "anio";
+    const AZUL = "#3b82f6";
+    const ni = niF, fl = flF;
+    const ctxF = { ob: obF, obEsencial: nivelF?.obEsencial || obF };
+    const umbral = (l) => umbralNivel(l.def, ctxF);
+    const currentLevel = nivelF?.nivel || 0;
+    const nextData = currentLevel < 5 ? LEVELS[currentLevel] : null;
+    const monthlyGap = nextData
+      ? (currentLevel === 1 ? Math.max(0, -(fl || 0)) : Math.max(0, (umbral(nextData) || 0) - ni))
+      : 0;
+    const cab = titulo ? (
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 2 }}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: T.txt2, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 14, fontWeight: 700, letterSpacing: 0.1, borderRadius: 999, padding: "6px 14px", background: esAño ? AZUL : T.txt, color: esAño ? "#fff" : "var(--fp-bg)" }}>
+            {esAño
+              ? <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" /></svg>
+              : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>}
+            {titulo}
+          </span>
+          {currentLevel > 0 ? <span style={{ fontSize: 17, fontWeight: 700, color: esAño ? AZUL : T.txt }}>{LEVELS[currentLevel - 1].name} <span style={{ fontSize: 14, color: T.txt2, fontWeight: 600 }}>{fmtNumEs(pctPiso(niF, obF), 0)} %</span></span> : null}</div>
+        {sub && <div style={{ fontSize: 12, color: T.txt2 }}>{sub}</div>}
+      </div>
+    ) : null;
+    const banda = (() => {
+        const u = (l) => (l && l.porCobertura ? umbral(l) || 0 : null);
+        const frac = (() => {
+          if (currentLevel >= 5) return 1;
+          if (currentLevel <= 0) return 0;
+          const cur = LEVELS[currentLevel - 1], nxt = LEVELS[currentLevel];
+          if (cur.porCobertura && u(nxt) > u(cur)) return Math.max(0.04, Math.min(1, (ni - u(cur)) / (u(nxt) - u(cur))));
+          if (!cur.porCobertura && nxt && nxt.porCobertura && u(nxt) > 0) return Math.max(0.04, Math.min(1, ni / u(nxt)));
+          return 0.5;
+        })();
+        const cur = currentLevel > 0 ? LEVELS[currentLevel - 1] : null;
+        const sobre = cur && cur.porCobertura ? ni - u(cur) : (currentLevel === 2 ? fl : null);
+        const verde = "#00c805";
+        const escMovil = typeof window !== "undefined" && window.innerWidth < 640; // en celular la escalera va vertical
+        return (
+          <div style={{ marginBottom: 18 }}>
+            <div style={{ display: "grid", gridTemplateColumns: escMovil ? "minmax(0, 1fr)" : "repeat(5, minmax(0, 1fr))", gap: escMovil ? 14 : 8, paddingTop: 28 }}>
+              {LEVELS.map((l, idx) => {
+                // Un color por etapa (de naranja a verde intenso): se ve dónde termina cada una.
+                const colEt = ["#ff6b35", "#f5b544", "#7ee08a", "#1fd15f", "#00a83a"][idx] || verde;
+                const lleno = l.id < currentLevel ? 1 : l.id === currentLevel ? frac : 0;
+                const actual = l.id === currentLevel, pasada = l.id < currentLevel;
+                const sig = LEVELS[idx + 1];
+                const rango = l.porCobertura
+                  ? (sig && sig.porCobertura ? `${fmCorto(u(l))} a ${fmCorto(u(sig))}` : `${fmCorto(u(l))} o más`)
+                  : l.id === 1 ? "sale más de lo que entra" : "te alcanza el mes";
+                return (
+                  <div key={l.id} onClick={() => setExpandedLvl(expandedLvl === l.id ? null : l.id)} title="Toca para ver qué significa" style={{ minWidth: 0, cursor: "pointer" }}>
+                    {/* nodo numerado + tramo */}
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, position: "relative" }}>
+                      <span style={{ width: 24, height: 24, borderRadius: 999, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700,
+                        background: pasada || actual ? colEt : "transparent", color: pasada || actual ? "#000" : colEt,
+                        border: "2px solid " + colEt }}>{pasada ? "✓" : l.id}</span>
+                      <div style={{ position: "relative", flex: 1, height: 10, borderRadius: 6, background: colEt + "26" }}>
+                        <div style={{ width: lleno * 100 + "%", height: "100%", borderRadius: 6, background: colEt, transition: "width .3s" }} />
+                        {actual && <div style={{ position: "absolute", top: -6, left: `calc(${lleno * 100}% - 2px)`, width: 4, height: 22, borderRadius: 999, background: T.txt }} />}
+                        {actual && <div style={{ position: "absolute", top: -26, left: `calc(${lleno * 100}% - 12px)`, fontSize: 11, fontWeight: 700, color: esAño ? "#fff" : "var(--fp-bg)", background: esAño ? AZUL : T.txt, borderRadius: 6, padding: "1px 6px" }}>{esAño ? "Año" : "Tú"}</div>}
+                      </div>
+                    </div>
+                    <div style={{ marginTop: 10, paddingLeft: 2 }}>
+                      <div style={{ fontSize: 13, fontWeight: actual ? 700 : 600, color: actual ? T.txt : pasada ? T.txt2 : T.txt3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.name}</div>
+                      <div style={{ fontSize: 11, color: T.txt3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.porCobertura ? "rentas de " : ""}{rango}{l.porCobertura ? " al mes" : ""}</div>
+                      {actual && <div style={{ fontSize: 12, fontWeight: 700, color: verde, marginTop: 4 }}>{sobre != null && sobre >= 0 ? `+${fmCorto(sobre)}/mes sobre la meta` : "Estás aquí"}</div>}
+                      {nextData && l.id === nextData.id && <div style={{ fontSize: 12, fontWeight: 700, color: T.txt, marginTop: 4 }}>{`te faltan ${fmCorto(monthlyGap)}/mes`}</div>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {currentLevel >= 5 && <div style={{ marginTop: 12, fontSize: 13, fontWeight: 700, color: verde }}>Llegaste al nivel más alto</div>}
+          </div>
+        );
+    })();
+    if (!titulo) return <div>{banda}</div>;
+    return (
+      <div style={esAño
+        ? { background: "rgba(59,130,246,0.07)", border: "1.5px dashed rgba(59,130,246,0.55)", borderRadius: 12, padding: "14px 16px 4px", marginBottom: 14 }
+        : { border: "1px solid " + T.border, borderRadius: 12, padding: "14px 16px 4px", marginBottom: 12 }}>
+        {cab}{banda}
+      </div>
+    );
+  };
   return (
     <div style={{ background: T.card, border: "1px solid " + T.border, borderRadius: 12, padding: 24, marginBottom: 20 }}>
       {/* Header */}
@@ -239,7 +351,10 @@ function FreedomBarLive({ ip, ob, fl, nivel, met = null, ocultos, mesMedido, nom
             ? <div style={{ fontSize: 12, color: T.txt2, marginBottom: 4 }}><b style={{ color: T.txt }}>Con los cambios que hiciste en el simulador.</b>{nivelRealTxt ? <> {nivelRealTxt}</> : null}</div>
             : <div style={{ fontSize: 11, color: T.txt3, marginBottom: 4 }}>Tu nivel real, con tus datos guardados. Mueve los sliders o elige un escenario y la barra se mueve con ellos.</div>}
           {trmPendiente && <div style={{ fontSize: 11, color: T.gd, marginBottom: 4 }}>Tus montos en dólares quedan fuera de este nivel: pendiente de tasa. Se suman cuando cargue la TRM.</div>}
-          <div style={{ fontSize: 15, fontWeight: 700, color: T.txt, lineHeight: 1.4, overflowWrap: "anywhere" }}>{vista.titular}</div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: T.txt, lineHeight: 1.4, overflowWrap: "anywhere" }}>{anio && mesNom ? vista.titular.replace(/^Estás/, `En ${mesNom.toLowerCase()} estás`) : vista.titular}</div>
+          {/* 6-dic-2026 (Santiago: "el texto debe explicar que estoy en Abundancia
+              en el mes y en el año en Independencia; solo explica uno"). */}
+          {textoMesAño && <div data-testid="nivel-mes-anio" style={{ fontSize: 13, color: T.txt, lineHeight: 1.5, marginTop: 6, overflowWrap: "anywhere" }}>{textoMesAño}</div>}
           <div style={{ fontSize: 12, color: T.txt2, marginTop: 4, overflowWrap: "anywhere" }}>
             Tus rentas (netas de los costos de cada activo): <b style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{fm(ni)}/mes</b> · Tus gastos e intereses: <b style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{fm(te)}/mes</b>
           </div>
@@ -304,59 +419,8 @@ function FreedomBarLive({ ip, ob, fl, nivel, met = null, ocultos, mesMedido, nom
           la que acabo de pasar»). Cinco tramos iguales, cada uno con su
           nombre y su meta debajo (no se montan); el tramo actual se llena
           según lo recorrido hacia el siguiente. */}
-      {(() => {
-        const u = (l) => (l && l.porCobertura ? umbral(l) || 0 : null);
-        const frac = (() => {
-          if (currentLevel >= 5) return 1;
-          if (currentLevel <= 0) return 0;
-          const cur = LEVELS[currentLevel - 1], nxt = LEVELS[currentLevel];
-          if (cur.porCobertura && u(nxt) > u(cur)) return Math.max(0.04, Math.min(1, (ni - u(cur)) / (u(nxt) - u(cur))));
-          if (!cur.porCobertura && nxt && nxt.porCobertura && u(nxt) > 0) return Math.max(0.04, Math.min(1, ni / u(nxt)));
-          return 0.5;
-        })();
-        const cur = currentLevel > 0 ? LEVELS[currentLevel - 1] : null;
-        const sobre = cur && cur.porCobertura ? ni - u(cur) : (currentLevel === 2 ? fl : null);
-        const verde = "#00c805";
-        const escMovil = typeof window !== "undefined" && window.innerWidth < 640; // en celular la escalera va vertical
-        return (
-          <div style={{ marginBottom: 18 }}>
-            <div style={{ display: "grid", gridTemplateColumns: escMovil ? "minmax(0, 1fr)" : "repeat(5, minmax(0, 1fr))", gap: escMovil ? 14 : 8, paddingTop: 28 }}>
-              {LEVELS.map((l, idx) => {
-                // Un color por etapa (de naranja a verde intenso): se ve dónde termina cada una.
-                const colEt = ["#ff6b35", "#f5b544", "#7ee08a", "#1fd15f", "#00a83a"][idx] || verde;
-                const lleno = l.id < currentLevel ? 1 : l.id === currentLevel ? frac : 0;
-                const actual = l.id === currentLevel, pasada = l.id < currentLevel;
-                const sig = LEVELS[idx + 1];
-                const rango = l.porCobertura
-                  ? (sig && sig.porCobertura ? `${fmCorto(u(l))} a ${fmCorto(u(sig))}` : `${fmCorto(u(l))} o más`)
-                  : l.id === 1 ? "sale más de lo que entra" : "te alcanza el mes";
-                return (
-                  <div key={l.id} onClick={() => setExpandedLvl(expandedLvl === l.id ? null : l.id)} title="Toca para ver qué significa" style={{ minWidth: 0, cursor: "pointer" }}>
-                    {/* nodo numerado + tramo */}
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, position: "relative" }}>
-                      <span style={{ width: 24, height: 24, borderRadius: 999, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700,
-                        background: pasada || actual ? colEt : "transparent", color: pasada || actual ? "#000" : colEt,
-                        border: "2px solid " + colEt }}>{pasada ? "✓" : l.id}</span>
-                      <div style={{ position: "relative", flex: 1, height: 10, borderRadius: 6, background: colEt + "26" }}>
-                        <div style={{ width: lleno * 100 + "%", height: "100%", borderRadius: 6, background: colEt, transition: "width .3s" }} />
-                        {actual && <div style={{ position: "absolute", top: -6, left: `calc(${lleno * 100}% - 2px)`, width: 4, height: 22, borderRadius: 999, background: T.txt }} />}
-                        {actual && <div style={{ position: "absolute", top: -26, left: `calc(${lleno * 100}% - 12px)`, fontSize: 11, fontWeight: 700, color: "var(--fp-bg)", background: T.txt, borderRadius: 6, padding: "1px 6px" }}>Tú</div>}
-                      </div>
-                    </div>
-                    <div style={{ marginTop: 10, paddingLeft: 2 }}>
-                      <div style={{ fontSize: 13, fontWeight: actual ? 700 : 600, color: actual ? T.txt : pasada ? T.txt2 : T.txt3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.name}</div>
-                      <div style={{ fontSize: 11, color: T.txt3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.porCobertura ? "rentas de " : ""}{rango}{l.porCobertura ? " al mes" : ""}</div>
-                      {actual && <div style={{ fontSize: 12, fontWeight: 700, color: verde, marginTop: 4 }}>{sobre != null && sobre >= 0 ? `+${fmCorto(sobre)}/mes sobre la meta` : "Estás aquí"}</div>}
-                      {nextData && l.id === nextData.id && <div style={{ fontSize: 12, fontWeight: 700, color: T.txt, marginTop: 4 }}>{`te faltan ${fmCorto(monthlyGap)}/mes`}</div>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {currentLevel >= 5 && <div style={{ marginTop: 12, fontSize: 13, fontWeight: 700, color: verde }}>Llegaste al nivel más alto</div>}
-          </div>
-        );
-      })()}
+      {franja({ ip, ob, fl, nivel, titulo: anio ? `${(mesMedido || 1) === new Date().getMonth() + 1 ? "Mes actual" : "Mes"} · ${MESES[(mesMedido || 1) - 1]?.l || ""}` : null, sub: anio ? "sube y baja con los gastos de una sola vez" : null })}
+      {anio && anio.ob > 0 && franja({ ...anio, variante: "anio", titulo: "Promedio anual", sub: `rentas ${fm(anio.ip)}/mes · gastos e intereses ${fm(anio.ob)}/mes${simulado ? " · con tus datos guardados" : ""}` })}
       {nivel?.deficitFlujo && currentLevel > 1 && (
         <div style={{ display: "flex", gap: 10, alignItems: "flex-start", background: T.rd + "12", border: "1px solid " + T.rd + "30", borderRadius: 12, padding: "10px 14px", marginBottom: 14 }}>
           <span style={{ fontSize: 15, lineHeight: 1.3 }}></span>
@@ -451,7 +515,7 @@ function FreedomBarLive({ ip, ob, fl, nivel, met = null, ocultos, mesMedido, nom
               fijar en "¡Abundancia!". De ahí se toma la segunda línea, que es
               la que evita repetir el porcentaje del titular de arriba. */}
           <div style={{ fontSize: 18, fontWeight: 700, color: T.gd }}>¡{currentData?.name || "Abundancia"}!</div>
-          <div style={{ fontSize: 13, color: T.txt2 }}>Estás en el último nivel{vista?.desborde ? `: ${vista.desborde} de tus gastos e intereses` : ""}.</div>
+          <div style={{ fontSize: 13, color: T.txt2 }}>{anio && mesNom ? `En ${mesNom.toLowerCase()} estás` : "Estás"} en el último nivel{vista?.desborde ? `: ${vista.desborde} de tus gastos e intereses` : ""}.</div>
         </div>
       )}
     </div>
@@ -474,6 +538,8 @@ export default function SimuladorAvanzado({ user, impuestoData, totals, fmt, onN
   // Se declara una sola vez acá: los useMemo pueden seguir usando su copia
   // local sin conflicto, y el JSX ya tiene de dónde leerla.
   const trm = tasa(user);
+  _fmVista = typeof fmt === "function" ? fmt : null;
+  const fxDe = (moneda) => (moneda === "USD" ? trm : 1);
 
   const [simVals, setSimVals] = useState({});
   // Per-owner toggle: { "<ti>": true/false } keyed by tax detail index.
@@ -1129,6 +1195,10 @@ export default function SimuladorAvanzado({ user, impuestoData, totals, fmt, onN
   const metReal = useMemo(() => metricasReales(user, {
     retencionMensual: baseT.retencionMensual, impuestoNeto: baseT.impuestoNeto, mes: mesVisualizado, trm: trmReal,
   }), [user, baseT, mesVisualizado, trmReal]);
+  // 6-dic-2026: el nivel del promedio del año, para la segunda franja.
+  const metAño = useMemo(() => metricasPromedioAño(user, {
+    retencionMensual: baseT.retencionMensual, impuestoNeto: baseT.impuestoNeto, trm: trmReal,
+  }), [user, baseT, trmReal]);
 
   // ── 14-sep-2026 · Gráfica del año: lo real + el escenario ────────────────
   // Santiago: "es una sola gráfica, se puede mostrar el actual de lo que va del
@@ -1560,10 +1630,11 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
           muevo los sliders y eso no se mueve"). Reemplaza la decisión del 24-oct:
           con cambios, la barra muestra el escenario y el nivel real queda escrito
           como referencia; sin cambios, es el nivel real. */}
-      <ConfirmarIngresos ingresos={user.ingresos} fmt={fm} onMarcar={onMarcarRenta} />
+      <ConfirmarIngresos ingresos={user.ingresos} fmt={fmPesos} /* 6-dic-2026 (Codex, PR 191): aquí cada monto va en su moneda con «USD» al lado; no se convierte */ onMarcar={onMarcarRenta} />
       <FreedomBarLive ip={(simT.sinCambios ? metReal : simT.metMes).ip} ob={(simT.sinCambios ? metReal : simT.metMes).ob}
         fl={(simT.sinCambios ? metReal : simT.metMes).fl} nivel={(simT.sinCambios ? metReal : simT.metMes).nivel}
         met={simT.sinCambios ? metReal : simT.metMes}
+        anio={metAño}
         ocultos={metReal.ocultos} mesMedido={metReal.mesMedido}
         simulado={!simT.sinCambios}
         real={{ ip: metReal.ip, ob: metReal.ob, fl: metReal.fl }}
@@ -2045,8 +2116,8 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                               <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:6}}>
                                 <div style={{background:"rgba(var(--fp-ink),0.03)",borderRadius:8,padding:"6px 10px"}}>
                                   <div style={{fontSize:11,color:T.txt3}}>Capital invertido</div>
-                                  <div style={{fontSize:14,fontWeight:700}}>{fm(simCap)}</div>
-                                  {capDiff!==0&&<div style={{fontSize:11,color:capDiff>0?T.gn:T.rd,fontWeight:600}}>{capDiff>0?"+":""}{fm(capDiff)}</div>}
+                                  <div style={{fontSize:14,fontWeight:700}}>{fm(simCap * fxDe(ing.moneda))}</div>
+                                  {capDiff!==0&&<div style={{fontSize:11,color:capDiff>0?T.gn:T.rd,fontWeight:600}}>{capDiff>0?"+":""}{fm(capDiff * fxDe(ing.moneda))}</div>}
                                 </div>
                                 <div style={{background:"rgba(var(--fp-ink),0.03)",borderRadius:8,padding:"6px 10px"}}>
                                   <div style={{fontSize:11,color:T.txt3}}>Renta mensual ({fmtTasaEs(simTasa)} anual)</div>
@@ -2064,7 +2135,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                               </div>
                               {modo==="capital" ? (
                                 <Slider label="Capital invertido" value={simCap} base={baseCap}
-                                  max={Math.max(Math.round(baseCap*2),1000)} color={T.gn}
+                                  max={Math.max(Math.round(baseCap*2),1000)} color={T.gn} fx={fxDe(ing.moneda)}
                                   onChange={(v)=>{setVal("ingcap_"+safeIdx,v);setVal("ing_"+safeIdx,rentaDesdeCapital(v));}}
                                   sub={`la renta sigue al capital a ${fmtTasaEs(baseTasa)} anual`} />
                               ) : (
@@ -2119,7 +2190,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                                 <span style={{ fontSize: 11, color: T.gn, fontWeight: 700, background: T.gn + "15", padding: "2px 8px", borderRadius: 10 }}>
                                   Pagado{esSuMes ? " este mes" : ` · ${mesPagoL}`}
                                 </span>
-                                <span style={{ fontSize: 12, fontWeight: 700, color: esSuMes ? T.txt : T.txt3, fontFamily: "monospace", textDecoration: esSuMes ? "none" : "line-through" }}>{fm(montoPeriodoG)}</span>
+                                <span style={{ fontSize: 12, fontWeight: 700, color: esSuMes ? T.txt : T.txt3, fontFamily: "monospace", textDecoration: esSuMes ? "none" : "line-through" }}>{fm(montoPeriodoG * fxDe(g.moneda))}</span>
                               </span>
                             </div>
                           );
@@ -2136,7 +2207,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                               <span style={{ display: "flex", alignItems: "baseline", gap: 8, flexShrink: 0 }}>
                                 <span style={{ fontSize: 11, color: T.txt3, fontWeight: 600 }}>{razon || "$0 este mes"}</span>
                                 {!esVigencia && montoPeriodoG > 0 && (
-                                  <span style={{ fontSize: 12, fontWeight: 600, color: T.txt3, fontFamily: "monospace" }}>{fm(montoPeriodoG)}</span>
+                                  <span style={{ fontSize: 12, fontWeight: 600, color: T.txt3, fontFamily: "monospace" }}>{fm(montoPeriodoG * fxDe(g.moneda))}</span>
                                 )}
                               </span>
                             </div>
@@ -2147,7 +2218,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                           return (
                             <div key={key} style={{ marginBottom: 4, background: T.rd + "08", padding: "8px 12px", borderRadius: 8, borderLeft: "3px solid " + T.rd, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                               <span style={{ fontSize: 12, color: T.txt2, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.c||g.cat} <span style={{ fontSize: 11, color: T.txt3 }}>variable · se ajusta mes a mes en Egresos</span></span>
-                              <span style={{ fontSize: 12, fontWeight: 700, color: T.rd, flexShrink: 0 }}>{fm(baseMesG)}</span>
+                              <span style={{ fontSize: 12, fontWeight: 700, color: T.rd, flexShrink: 0 }}>{fm(baseMesG * fxDe(g.moneda))}</span>
                             </div>
                           );
                         }
@@ -2158,7 +2229,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                         const fLabel = freqG !== "mensual" ? (FRECUENCIAS.find(f => f.v === freqG)?.l || freqG) : null;
                         const subG = fLabel ? `${g.cat} · ${fLabel} — cae este mes` : g.cat;
                         return <Slider key={key} label={g.c||g.cat} value={valorMesG} base={baseMesG}
-                          max={Math.max(baseMesG*3,500)} color={T.rd}
+                          max={Math.max(baseMesG*3,500)} color={T.rd} fx={fxDe(g.moneda)}
                           onChange={(v)=>setVal(key, Math.round(estructural * (v / baseMesG)))}
                           sub={subG} />;
                       })}
@@ -2190,7 +2261,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                                 <span style={{ fontSize: 11, color: terminada ? T.gn : T.txt3, fontWeight: 700, background: terminada ? T.gn + "15" : "transparent", padding: terminada ? "2px 8px" : 0, borderRadius: 10 }}>
                                   {terminada ? `Terminada · última cuota ${mesRefL}` : `empieza en ${mesRefL}`}
                                 </span>
-                                <span style={{ fontSize: 12, fontWeight: 600, color: T.txt3, fontFamily: "monospace", textDecoration: terminada ? "line-through" : "none" }}>{fm(cuota)}/mes</span>
+                                <span style={{ fontSize: 12, fontWeight: 600, color: T.txt3, fontFamily: "monospace", textDecoration: terminada ? "line-through" : "none" }}>{fm(cuota * fxDe(d.moneda))}/mes</span>
                               </span>
                             </div>
                           );
@@ -2198,11 +2269,11 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                         return (
                           <div key={"d_"+idx} style={{marginBottom:6}}>
                             <Slider label={d.nombre||d.n||""} value={simCuota} base={cuota}
-                              max={Math.max(cuota*3,500)} color={T.pr}
+                              max={Math.max(cuota*3,500)} color={T.pr} fx={fxDe(d.moneda)}
                               onChange={(v)=>setVal("debt_"+safeDebtIdx,v)} sub="" />
                             <div style={{display:"flex",gap:8,paddingLeft:4,fontSize:11,color:T.txt3}}>
-                              <span>Saldo: {fm(saldo)}</span>
-                              <span>Cuota: {fm(simCuota)}/mes</span>
+                              <span>Saldo: {fm(saldo * fxDe(d.moneda))}</span>
+                              <span>Cuota: {fm(simCuota * fxDe(d.moneda))}/mes</span>
                             </div>
                           </div>
                         );
@@ -2500,7 +2571,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                 <ChartGradients/>
                 <CartesianGrid {...gridProps} />
                 <XAxis dataKey="m" {...axisProps} />
-                <YAxis {...axisProps} width={104} tickFormatter={(v) => fmtPlataEs(v).replace(/ /g, "\u00A0")} />
+                <YAxis {...axisProps} width={104} tickFormatter={(v) => fm(v).replace(/ /g, "\u00A0")} />
                 {/* 14-sep-2026 — Tercera pasada sobre lo mismo (Santiago:
                     "por eso explique mejor"). El encabezado del tooltip decía
                     solo "DIC", y al lado una cifra: se lee como el dato DE
