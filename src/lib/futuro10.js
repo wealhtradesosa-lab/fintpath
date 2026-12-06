@@ -694,6 +694,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   // le queda (según sus cuotas), la terminas de pagar y su cuota deja de salir desde el año siguiente.
   const mesReparto = leerMesReparto(cfg.mesReparto, N), repartoUsado = {}, abonado = {}, finAbono = {};
   let abonosVivos = 0;
+  const abonosCapital = [];
   function abonar(id, v, t) {
     if (pagadasDespues.has(id)) return 0;
     const d = deudasVivas.find((x) => x && x.id === id && !esUnica(x)); if (!d) return 0;
@@ -977,6 +978,15 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       deuda = Math.max(0, deuda - pago - ab); cuotaAnual = Math.max(0, cuotaAnual - n(d.pg ?? d.pago) * fxA(d) * 12); pagadasDespues.add(x.id);
       x.pagadoEnAnio = pago;
       alertas.push({ tipo: "pago_deuda", anio: t, texto: tx(`En ${anioCal(t)} pagas ${x.nombre} (${mmTxt(pago)}) y su cuota deja de salir.`, `In ${anioCal(t)} you pay off ${x.nombre} (${mmTxt(pago)}) and its payment stops.`) });
+    });
+    // 6-dic-2026 (Santiago: "pagar una deuda no necesariamente es completa: puede ser un abono, un parcial"). Abono de una sola vez con
+    // la plata de ese año: cfg.abonosDeuda = { id: { año: pesos de hoy } }. Baja lo que debes; si cubre lo que le queda, la terminas.
+    Object.entries(cfg.abonosDeuda || {}).forEach(([id, porAnio]) => {
+      const m = n((porAnio || {})[t]); if (!(m > 0.5)) return;
+      const pedido = m * ix(t), usa = abonar(id, pedido, t);
+      if (usa > 0.5) retirar(usa);
+      const d = deudasVivas.find((x) => x && x.id === id);
+      abonosCapital.push({ id, nombre: d ? d.n || d.nombre || tx("Deuda", "Debt") : tx("Deuda", "Debt"), anio: t, monto: usa, pedido, montoHoy: m, termina: !!finAbono[id] && finAbono[id] === t });
     });
     // 23-nov-2026 (Santiago: "invierto todo en una renta fija por 2 años y en dos
     // años retiro una parte y la paso a otra inversión; el modelo no me deja").
@@ -1401,6 +1411,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // su monto total y su año).
     nuevasDetalle: [...nuevas.filter((x) => x.clase !== "ciclo" && !x.apartadoDe).map((x) => ({ id: x.id, nombre: x.nombre, monto: x.montoTotal ?? x.montoInicial ?? 0, anio: x.anioInicio || 1, rendPct: ((x.crec || 0) + (x.rentaPct || 0)) * 100, pagaRenta: (x.rentaPct || 0) > 0 || (x.rentaNuevaAnual || 0) > 0, fuente: x.fuente, pr: !!x.propiedadRaiz })), ...personalizadas.map((c) => ({ id: c.id, nombre: c.nombre, monto: c.monto, anio: c.anio, rendPct: c.rendNom * 100, pagaRenta: c.pagaRenta ?? ((c.pctRecibe || 0) > 0), fuente: "liquidez" }))],
     futuros: fut,
+    abonosCapital,
     rentasDuplicadas: duplicadas,
     modificados: activos.filter((a) => modInfo[a.id]).map((a) => ({ id: a.id, ...modInfo[a.id] })),
     deudas: deudas.map(({ id, nombre, saldo, activoId, porVenta, ventaAnio, pagaAnio, ligadaEnPlan, pagar, pagado }) => {
@@ -2485,6 +2496,7 @@ export function cuentaPorAnio(r, cfg = {}, fotos = null) {
     (r.deudas || []).filter((d) => d.pagaAnio === anio && n(d.pagoEnAnio) > 0.5).forEach((d) => compromisos.push({ nombre: d.pagaEnPlan ? tx(`Pagas ${d.nombre}`, `Pay off ${d.nombre}`) : tx(`${d.nombre}: se paga este año`, `${d.nombre}: due this year`), monto: d.pagoEnAnio, tipo: "A" }));
     usos.filter((u) => (u.anio || 1) === anio && u.prDesde != null && u.prDesde < anio).forEach((u) => compromisos.push({ nombre: tx(`Cuota de ${u.nombre} (compra de ${anioCal(u.prDesde)})`, `${u.nombre} installment (bought in ${anioCal(u.prDesde)})`), monto: enAnio(u), montoHoy: n(u.monto), tipo: "C" }));
     (r.pagosFuturos || []).filter((p) => p.anio === anio && enAnio(p) - (p.deFuentes || 0) > 0.5).forEach((p) => compromisos.push({ nombre: tx(`Pago de ${p.nombre}`, `Payment for ${p.nombre}`), monto: enAnio(p) - (p.deFuentes || 0), montoHoy: n(p.monto), tipo: "F", idx: p.idx, k: p.k, nota: p.deFuentes > 0.5 ? tx(`El resto sale de ${p.fuentesTxt}.`, `The rest comes from ${p.fuentesTxt}.`) : null }));
+    (r.abonosCapital || []).filter((x) => x.anio === anio && x.monto > 0.5).forEach((x) => compromisos.push({ nombre: x.termina ? tx(`Abonas a ${x.nombre} y la terminas de pagar`, `Extra payment to ${x.nombre}: paid off`) : tx(`Abonas a ${x.nombre}`, `Extra payment to ${x.nombre}`), monto: x.monto, tipo: "A", abono: x.id, nota: x.monto < x.pedido - 0.5 ? tx("Solo le quedaba eso por pagar.", "That's all that was left to pay.") : null }));
     if (n(f.impuestoVenta) > 0.5) compromisos.push({ nombre: tx(`Impuesto por lo que vendiste en ${anioCal(anio - 1)}`, `Tax on what you sold in ${anioCal(anio - 1)}`), monto: n(f.impuestoVenta), tipo: "I" });
     const comprometido = suma(compromisos);
     // Tus movidas del año. «Plata nueva de afuera» (y hoy, «de mis cuentas») no sale de esta cuenta.
