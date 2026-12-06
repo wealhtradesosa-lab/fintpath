@@ -1445,6 +1445,9 @@ export function crecimientoDefault(a, esc, sup = supuestosF10(), rentaAnual = 0)
   if (propia) return n(a.valorizacionPct) / 100;
   if (clase === "inmueble") return (1 + inf) * (1 + n(sup.presets.fincaRaiz.valorizacionSpread) / 100) - 1;
   if (rentaAnual > 0) return inf; // el rendimiento ya lo paga como ingreso
+  // 6-dic-2026 (Santiago: "IBKR genera rentabilidad, ¿cómo marco la diferencia entre que ingresa o se reinvierte?"). Si en Patrimonio
+  // tiene su rentabilidad («Tasa anual %») y no te paga nada (recibes 0 %), esa rentabilidad se queda adentro: el valor crece a esa tasa.
+  if (n(a.tasa) > 0) return n(a.tasa) / 100;
   if (clase === "liquido") return retornoNominalPreset("rfCorto", esc, sup) / 100;
   if (clase === "acciones") return retornoNominalPreset("sp500", esc, sup) / 100;
   return (1 + inf) * (1 + n(sup.otrosRealSpread) / 100) - 1;
