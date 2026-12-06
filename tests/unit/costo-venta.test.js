@@ -31,3 +31,17 @@ describe("ganancia ocasional en el año de la venta", () => {
     expect(h).toMatch(/se paga en \d{4}/);
   });
 });
+
+import { impuestosPorAnio } from "../../src/lib/impuestosFuturo.js";
+describe("impuesto por ventas escrito por la persona", () => {
+  it("manda sobre el sugerido y deja el sugerido a la vista; sin él vuelve al sugerido", () => {
+    const u = { trm: 4200, inflacionPct: 4, inv: [{ id: "pm", n: "Puerto Madero", tp: "Real Estate", va: 9000e6, vc: 4000e6 }], ingresos: [{ nombre: "Salario", categoria: "Salario", mensual: 40e6 }], gas: { Hogar: [{ n: "Gastos", m: 15e6 }] }, deu: [] };
+    const cfg = { decisiones: { pm: { accion: "vende" } } }, r = proyectarFuturo10(u, cfg), r0 = proyectarFuturo10(u, {});
+    const est = () => ({ detalle: [] });
+    const a = impuestosPorAnio(u, r, r0, { estimar: est, cfg });
+    const b = impuestosPorAnio(u, r, r0, { estimar: est, cfg: { ...cfg, impuestoVentasAnio: { 2: 350e6 } } });
+    expect(a.porAnioVentas[2]).toBeGreaterThan(0);
+    expect(b.porAnioVentas[2]).toBe(350e6);
+    expect(b.detalle[1].ventasManual).toBe(true); expect(b.detalle[1].pagaVentasCalc).toBe(a.porAnioVentas[2]);
+  });
+});
