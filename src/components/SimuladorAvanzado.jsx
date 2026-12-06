@@ -5,7 +5,7 @@ import { FACTORES_ESCENARIO, gastosEscenario } from "../lib/escenarios.js";
 import { calcularMetricas, NIVELES, umbralNivel, fmtPctEs, tipoIngreso, grupoIngreso, GRUPOS_INGRESO, PREGUNTA_RENTA } from "../lib/metrics.js";
 import ConfirmarIngresos from "./ConfirmarIngresos";
 import Disclaimer from "./Disclaimer";
-import { metricasReales, impuestoBase, pistaEsenciales, etiquetaEscenario, vistaNivel, estadoNivel, llevaCheck, pctPiso, TOPE_BARRA, metaNivel, ingresosOcultos, sumaOcultos, leerConfirmados, confirmarRenta } from "../lib/nivelVista.js";
+import { metricasReales, metricasPromedioAño, impuestoBase, pistaEsenciales, etiquetaEscenario, vistaNivel, estadoNivel, llevaCheck, pctPiso, TOPE_BARRA, metaNivel, ingresosOcultos, sumaOcultos, leerConfirmados, confirmarRenta } from "../lib/nivelVista.js";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
 import { estimarImpuestoReferente, mesesDePago, saldoImpuestoAnual } from "../lib/impuestoReferente";
 import SankeyFlujo from "./SankeyFlujo";
@@ -187,7 +187,7 @@ export function conSlider(item, nuevo, base) {
   return { ...item, montoModo: "monto", mensual: v, m: v };
 }
 
-function FreedomBarLive({ ip, ob, fl, nivel, met = null, ocultos, mesMedido, nombresIngresosOcultos = [], onNavigate, escenarioTxt = null, trmPendiente = false, pistaSeguridad = null, simulado = false, nivelRealTxt = null, real = null }) {
+function FreedomBarLive({ ip, ob, fl, nivel, anio = null, met = null, ocultos, mesMedido, nombresIngresosOcultos = [], onNavigate, escenarioTxt = null, trmPendiente = false, pistaSeguridad = null, simulado = false, nivelRealTxt = null, real = null }) {
   const [verOcultos, setVerOcultos] = useState(false);
   const [confirmados, setConfirmados] = useState(() => leerConfirmados());
   const [expandedLvl, setExpandedLvl] = useState(null);
@@ -210,6 +210,79 @@ function FreedomBarLive({ ip, ob, fl, nivel, met = null, ocultos, mesMedido, nom
     ? (currentLevel === 1 ? Math.max(0, -(fl || 0)) : Math.max(0, (umbral(nextData) || 0) - ni))
     : 0;
 
+  // 6-dic-2026 (Santiago: "tener la franja por mes y por año"). La misma franja
+  // de siempre, dos veces: el mes que estás viendo y el promedio del año. Cada
+  // una con sus propias cifras (rentas, gastos y nivel).
+  const franja = ({ ip: niF, ob: obF, fl: flF, nivel: nivelF, titulo, sub }) => {
+    const ni = niF, fl = flF;
+    const ctxF = { ob: obF, obEsencial: nivelF?.obEsencial || obF };
+    const umbral = (l) => umbralNivel(l.def, ctxF);
+    const currentLevel = nivelF?.nivel || 0;
+    const nextData = currentLevel < 5 ? LEVELS[currentLevel] : null;
+    const monthlyGap = nextData
+      ? (currentLevel === 1 ? Math.max(0, -(fl || 0)) : Math.max(0, (umbral(nextData) || 0) - ni))
+      : 0;
+    const cab = titulo ? (
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap", marginBottom: 2 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, letterSpacing: 0.4 }}>{titulo}{currentLevel > 0 ? <> · <span style={{ color: T.txt }}>{LEVELS[currentLevel - 1].name}</span> <span style={{ color: T.txt3, fontWeight: 600 }}>({fmtNumEs(pctPiso(niF, obF), 0)} %)</span></> : null}</div>
+        {sub && <div style={{ fontSize: 11, color: T.txt3 }}>{sub}</div>}
+      </div>
+    ) : null;
+    const banda = (() => {
+        const u = (l) => (l && l.porCobertura ? umbral(l) || 0 : null);
+        const frac = (() => {
+          if (currentLevel >= 5) return 1;
+          if (currentLevel <= 0) return 0;
+          const cur = LEVELS[currentLevel - 1], nxt = LEVELS[currentLevel];
+          if (cur.porCobertura && u(nxt) > u(cur)) return Math.max(0.04, Math.min(1, (ni - u(cur)) / (u(nxt) - u(cur))));
+          if (!cur.porCobertura && nxt && nxt.porCobertura && u(nxt) > 0) return Math.max(0.04, Math.min(1, ni / u(nxt)));
+          return 0.5;
+        })();
+        const cur = currentLevel > 0 ? LEVELS[currentLevel - 1] : null;
+        const sobre = cur && cur.porCobertura ? ni - u(cur) : (currentLevel === 2 ? fl : null);
+        const verde = "#00c805";
+        const escMovil = typeof window !== "undefined" && window.innerWidth < 640; // en celular la escalera va vertical
+        return (
+          <div style={{ marginBottom: 18 }}>
+            <div style={{ display: "grid", gridTemplateColumns: escMovil ? "minmax(0, 1fr)" : "repeat(5, minmax(0, 1fr))", gap: escMovil ? 14 : 8, paddingTop: 28 }}>
+              {LEVELS.map((l, idx) => {
+                // Un color por etapa (de naranja a verde intenso): se ve dónde termina cada una.
+                const colEt = ["#ff6b35", "#f5b544", "#7ee08a", "#1fd15f", "#00a83a"][idx] || verde;
+                const lleno = l.id < currentLevel ? 1 : l.id === currentLevel ? frac : 0;
+                const actual = l.id === currentLevel, pasada = l.id < currentLevel;
+                const sig = LEVELS[idx + 1];
+                const rango = l.porCobertura
+                  ? (sig && sig.porCobertura ? `${fmCorto(u(l))} a ${fmCorto(u(sig))}` : `${fmCorto(u(l))} o más`)
+                  : l.id === 1 ? "sale más de lo que entra" : "te alcanza el mes";
+                return (
+                  <div key={l.id} onClick={() => setExpandedLvl(expandedLvl === l.id ? null : l.id)} title="Toca para ver qué significa" style={{ minWidth: 0, cursor: "pointer" }}>
+                    {/* nodo numerado + tramo */}
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, position: "relative" }}>
+                      <span style={{ width: 24, height: 24, borderRadius: 999, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700,
+                        background: pasada || actual ? colEt : "transparent", color: pasada || actual ? "#000" : colEt,
+                        border: "2px solid " + colEt }}>{pasada ? "✓" : l.id}</span>
+                      <div style={{ position: "relative", flex: 1, height: 10, borderRadius: 6, background: colEt + "26" }}>
+                        <div style={{ width: lleno * 100 + "%", height: "100%", borderRadius: 6, background: colEt, transition: "width .3s" }} />
+                        {actual && <div style={{ position: "absolute", top: -6, left: `calc(${lleno * 100}% - 2px)`, width: 4, height: 22, borderRadius: 999, background: T.txt }} />}
+                        {actual && <div style={{ position: "absolute", top: -26, left: `calc(${lleno * 100}% - 12px)`, fontSize: 11, fontWeight: 700, color: "var(--fp-bg)", background: T.txt, borderRadius: 6, padding: "1px 6px" }}>Tú</div>}
+                      </div>
+                    </div>
+                    <div style={{ marginTop: 10, paddingLeft: 2 }}>
+                      <div style={{ fontSize: 13, fontWeight: actual ? 700 : 600, color: actual ? T.txt : pasada ? T.txt2 : T.txt3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.name}</div>
+                      <div style={{ fontSize: 11, color: T.txt3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.porCobertura ? "rentas de " : ""}{rango}{l.porCobertura ? " al mes" : ""}</div>
+                      {actual && <div style={{ fontSize: 12, fontWeight: 700, color: verde, marginTop: 4 }}>{sobre != null && sobre >= 0 ? `+${fmCorto(sobre)}/mes sobre la meta` : "Estás aquí"}</div>}
+                      {nextData && l.id === nextData.id && <div style={{ fontSize: 12, fontWeight: 700, color: T.txt, marginTop: 4 }}>{`te faltan ${fmCorto(monthlyGap)}/mes`}</div>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {currentLevel >= 5 && <div style={{ marginTop: 12, fontSize: 13, fontWeight: 700, color: verde }}>Llegaste al nivel más alto</div>}
+          </div>
+        );
+    })();
+    return <div>{cab}{banda}</div>;
+  };
   return (
     <div style={{ background: T.card, border: "1px solid " + T.border, borderRadius: 12, padding: 24, marginBottom: 20 }}>
       {/* Header */}
@@ -312,59 +385,8 @@ function FreedomBarLive({ ip, ob, fl, nivel, met = null, ocultos, mesMedido, nom
           la que acabo de pasar»). Cinco tramos iguales, cada uno con su
           nombre y su meta debajo (no se montan); el tramo actual se llena
           según lo recorrido hacia el siguiente. */}
-      {(() => {
-        const u = (l) => (l && l.porCobertura ? umbral(l) || 0 : null);
-        const frac = (() => {
-          if (currentLevel >= 5) return 1;
-          if (currentLevel <= 0) return 0;
-          const cur = LEVELS[currentLevel - 1], nxt = LEVELS[currentLevel];
-          if (cur.porCobertura && u(nxt) > u(cur)) return Math.max(0.04, Math.min(1, (ni - u(cur)) / (u(nxt) - u(cur))));
-          if (!cur.porCobertura && nxt && nxt.porCobertura && u(nxt) > 0) return Math.max(0.04, Math.min(1, ni / u(nxt)));
-          return 0.5;
-        })();
-        const cur = currentLevel > 0 ? LEVELS[currentLevel - 1] : null;
-        const sobre = cur && cur.porCobertura ? ni - u(cur) : (currentLevel === 2 ? fl : null);
-        const verde = "#00c805";
-        const escMovil = typeof window !== "undefined" && window.innerWidth < 640; // en celular la escalera va vertical
-        return (
-          <div style={{ marginBottom: 18 }}>
-            <div style={{ display: "grid", gridTemplateColumns: escMovil ? "minmax(0, 1fr)" : "repeat(5, minmax(0, 1fr))", gap: escMovil ? 14 : 8, paddingTop: 28 }}>
-              {LEVELS.map((l, idx) => {
-                // Un color por etapa (de naranja a verde intenso): se ve dónde termina cada una.
-                const colEt = ["#ff6b35", "#f5b544", "#7ee08a", "#1fd15f", "#00a83a"][idx] || verde;
-                const lleno = l.id < currentLevel ? 1 : l.id === currentLevel ? frac : 0;
-                const actual = l.id === currentLevel, pasada = l.id < currentLevel;
-                const sig = LEVELS[idx + 1];
-                const rango = l.porCobertura
-                  ? (sig && sig.porCobertura ? `${fmCorto(u(l))} a ${fmCorto(u(sig))}` : `${fmCorto(u(l))} o más`)
-                  : l.id === 1 ? "sale más de lo que entra" : "te alcanza el mes";
-                return (
-                  <div key={l.id} onClick={() => setExpandedLvl(expandedLvl === l.id ? null : l.id)} title="Toca para ver qué significa" style={{ minWidth: 0, cursor: "pointer" }}>
-                    {/* nodo numerado + tramo */}
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, position: "relative" }}>
-                      <span style={{ width: 24, height: 24, borderRadius: 999, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 700,
-                        background: pasada || actual ? colEt : "transparent", color: pasada || actual ? "#000" : colEt,
-                        border: "2px solid " + colEt }}>{pasada ? "✓" : l.id}</span>
-                      <div style={{ position: "relative", flex: 1, height: 10, borderRadius: 6, background: colEt + "26" }}>
-                        <div style={{ width: lleno * 100 + "%", height: "100%", borderRadius: 6, background: colEt, transition: "width .3s" }} />
-                        {actual && <div style={{ position: "absolute", top: -6, left: `calc(${lleno * 100}% - 2px)`, width: 4, height: 22, borderRadius: 999, background: T.txt }} />}
-                        {actual && <div style={{ position: "absolute", top: -26, left: `calc(${lleno * 100}% - 12px)`, fontSize: 11, fontWeight: 700, color: "var(--fp-bg)", background: T.txt, borderRadius: 6, padding: "1px 6px" }}>Tú</div>}
-                      </div>
-                    </div>
-                    <div style={{ marginTop: 10, paddingLeft: 2 }}>
-                      <div style={{ fontSize: 13, fontWeight: actual ? 700 : 600, color: actual ? T.txt : pasada ? T.txt2 : T.txt3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.name}</div>
-                      <div style={{ fontSize: 11, color: T.txt3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l.porCobertura ? "rentas de " : ""}{rango}{l.porCobertura ? " al mes" : ""}</div>
-                      {actual && <div style={{ fontSize: 12, fontWeight: 700, color: verde, marginTop: 4 }}>{sobre != null && sobre >= 0 ? `+${fmCorto(sobre)}/mes sobre la meta` : "Estás aquí"}</div>}
-                      {nextData && l.id === nextData.id && <div style={{ fontSize: 12, fontWeight: 700, color: T.txt, marginTop: 4 }}>{`te faltan ${fmCorto(monthlyGap)}/mes`}</div>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {currentLevel >= 5 && <div style={{ marginTop: 12, fontSize: 13, fontWeight: 700, color: verde }}>Llegaste al nivel más alto</div>}
-          </div>
-        );
-      })()}
+      {franja({ ip, ob, fl, nivel, titulo: anio ? `ESTE MES · ${(MESES[(mesMedido || 1) - 1]?.l || "").toUpperCase()}` : null, sub: anio ? "sube y baja con los gastos de una sola vez" : null })}
+      {anio && anio.ob > 0 && franja({ ...anio, titulo: `TU AÑO · PROMEDIO ${new Date().getFullYear()}`, sub: `rentas ${fm(anio.ip)}/mes · gastos e intereses ${fm(anio.ob)}/mes${simulado ? " · con tus datos guardados" : ""}` })}
       {nivel?.deficitFlujo && currentLevel > 1 && (
         <div style={{ display: "flex", gap: 10, alignItems: "flex-start", background: T.rd + "12", border: "1px solid " + T.rd + "30", borderRadius: 12, padding: "10px 14px", marginBottom: 14 }}>
           <span style={{ fontSize: 15, lineHeight: 1.3 }}></span>
@@ -1139,6 +1161,10 @@ export default function SimuladorAvanzado({ user, impuestoData, totals, fmt, onN
   const metReal = useMemo(() => metricasReales(user, {
     retencionMensual: baseT.retencionMensual, impuestoNeto: baseT.impuestoNeto, mes: mesVisualizado, trm: trmReal,
   }), [user, baseT, mesVisualizado, trmReal]);
+  // 6-dic-2026: el nivel del promedio del año, para la segunda franja.
+  const metAño = useMemo(() => metricasPromedioAño(user, {
+    retencionMensual: baseT.retencionMensual, impuestoNeto: baseT.impuestoNeto, trm: trmReal,
+  }), [user, baseT, trmReal]);
 
   // ── 14-sep-2026 · Gráfica del año: lo real + el escenario ────────────────
   // Santiago: "es una sola gráfica, se puede mostrar el actual de lo que va del
@@ -1574,6 +1600,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
       <FreedomBarLive ip={(simT.sinCambios ? metReal : simT.metMes).ip} ob={(simT.sinCambios ? metReal : simT.metMes).ob}
         fl={(simT.sinCambios ? metReal : simT.metMes).fl} nivel={(simT.sinCambios ? metReal : simT.metMes).nivel}
         met={simT.sinCambios ? metReal : simT.metMes}
+        anio={metAño}
         ocultos={metReal.ocultos} mesMedido={metReal.mesMedido}
         simulado={!simT.sinCambios}
         real={{ ip: metReal.ip, ob: metReal.ob, fl: metReal.fl }}
