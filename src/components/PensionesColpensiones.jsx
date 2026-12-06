@@ -5,6 +5,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, AreaCh
 import PageHeader from "./PageHeader.jsx";
 import { ChartGradients, ChartTooltip, axisProps, gridProps, CHART, sinCorte, MARGEN_EJE } from "../lib/chartTheme.jsx";
 import Disclaimer from "./Disclaimer.jsx";
+import { INFLACION_DEFAULT_PCT } from "../lib/metrics.js";
 import EscenariosPension from "./infografia/EscenariosPension.jsx";
 import RecuperacionCotizar from "./infografia/RecuperacionCotizar.jsx";
 import HallazgosPension from "./infografia/HallazgosPension.jsx";
@@ -435,11 +436,16 @@ export default function PensionesColpensiones({ trm, owners = [], pensiones = {}
               <Cd glow={T.blue} style={{ padding: 28, textAlign: "center" }}>
                 <div style={{ fontSize: 12, color: T.txt3, letterSpacing: "0.1em" }}>Tu Pensión Mensual Neta</div>
                 <div style={{ fontSize: 48, fontWeight: 700, color: T.blue, letterSpacing: "-0.04em", marginTop: 8 }}>{fCOP(colp.pensionFinal)}</div>
-                <div style={{ fontSize: 12, color: T.txt3, marginTop: 2 }}>Si paras de cotizar hoy</div>
+                <div style={{ fontSize: 12, color: T.txt3, marginTop: 2 }}>Si paras de cotizar hoy · en pesos de hoy ({new Date().getFullYear()})</div>
                 {aniosFaltantes > 0 && <div style={{ borderTop: "1px solid " + T.border, marginTop: 12, paddingTop: 12 }}>
                   <div style={{ fontSize: 12, color: T.txt3 }}>Al jubilarte ({edad + aniosFaltantes} años)</div>
                   <div style={{ fontSize: 36, fontWeight: 700, color: T.green, letterSpacing: "-0.04em", marginTop: 4 }}>{fCOP(colpJub.pensionFinal)}</div>
                   <div style={{ fontSize: 12, color: T.txt2, marginTop: 2 }}>Tasa: {pc(colpJub.tasaTotal)} • {colpJub.semanasTotales.toLocaleString("es-CO")} semanas</div>
+                  {/* 6-dic-2026 (Santiago: "dice que recibiré 24 MM: ¿es plata de hoy o del futuro? importante tener eso claro"; "seamos claros
+                      con esa información para que el usuario no se confunda"). La mesada se calcula con el salario mínimo de hoy: pesos de hoy. */}
+                  <div id="pension-pesos-hoy" style={{ fontSize: 12.5, color: T.txt2, marginTop: 8, lineHeight: 1.5, textAlign: "left", border: "1px solid " + T.border, borderRadius: 8, padding: "8px 10px" }}>
+                    <strong style={{ color: T.txt }}>Esta cifra está en pesos de hoy.</strong> Es lo que esa mesada compraría hoy, en {new Date().getFullYear()}. Como la pensión sube cada año con la inflación, en {new Date().getFullYear() + aniosFaltantes} serían unos <strong style={{ color: T.txt }}>{fCOP(colpJub.pensionFinal * Math.pow(1 + INFLACION_DEFAULT_PCT / 100, aniosFaltantes))}</strong> al mes con los precios de ese año (si la inflación es de {INFLACION_DEFAULT_PCT} % al año). Las dos cifras compran lo mismo. Si la llevas a Mi futuro, escríbela en pesos de hoy.
+                  </div>
                 </div>}
                 <div style={{ fontSize: 14, color: T.txt3, marginTop: 8 }}>≈ {fUSD(colp.pensionFinal, trm)}</div>
                 <div style={{ fontSize: 13, color: T.txt2, marginTop: 8 }}>Tasa de reemplazo: <strong style={{ color: T.blue }}>{pc(colp.tasaTotal)}</strong></div>

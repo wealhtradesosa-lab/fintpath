@@ -63,3 +63,16 @@ describe("Proyectar lo nuevo (paso 2)", () => {
     expect(h).toContain("sale de Local Macarena");
   });
 });
+
+describe("Pesos de hoy o precios de cada año", () => {
+  const cfg = { futuros: { ingresos: [{ nombre: "Pensión Ana", mensual: 24e6, desde: 6 }], activos: [], gastos: [] } };
+  const pinta = (enHoyInicial) => { const user = { ...base, deu: [] }, r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg); return renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true, enHoyInicial })).replace(/<!-- -->/g, ""); };
+  it("con los precios de cada año la pensión se ve más alta; en pesos de hoy, cerca de lo que escribiste", () => {
+    const r = proyectarFuturo10({ ...base, deu: [] }, cfg), i = filasDelPlan(r).ing.find((x) => x.nombre === "Pensión Ana"), M = filasDelPlan(r);
+    expect(i.v[5]).toBeGreaterThan(24e6 * 1.1);
+    expect(Math.abs(i.v[5] / M.defl[5] - 24e6) / 24e6).toBeLessThan(0.06);
+    expect(pinta(false)).toContain("Estás viendo la plata que de verdad te llega cada año");
+    expect(pinta(true)).toContain("Estás viendo todo en pesos de hoy");
+    expect(pinta(true)).toContain("$24.000.000 al mes en pesos de hoy");
+  });
+});
