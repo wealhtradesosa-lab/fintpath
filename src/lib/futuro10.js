@@ -478,6 +478,14 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   const personalizadas = [];
   const prCiclos = [], prQueda = [];
   (cfg.nuevas || []).forEach((x, k) => {
+    // 6-dic-2026 (Santiago: "con el flujo mensual debería tener la opción de ahorrar o crear una inversión nueva"). Una inversión
+    // nueva que arranca sin plata (alMes) y se alimenta cada mes con lo que sobra (cfg.mesReparto): nace en su año con valor 0.
+    if (x && x.alMes && !(n(x.monto) > 0) && x.preset !== "fincaRaiz") {
+      const esP = x.preset !== "custom" && sup.presets[x.preset];
+      const c = esP ? { nombre: x.nombre || nombreSup(sup.presets[x.preset]), monto: 0, anio: Math.min(N, Math.max(1, Math.round(n(x.anio)) || 1)), rendNom: vacio(x.rendimientoNomPct) ? rNom(x.preset) : n(x.rendimientoNomPct) / 100, usd: !!sup.presets[x.preset].usd, pctRecibe: Math.min(100, Math.max(0, n(x.pctRecibe))) } : { ...leerPersonalizada(x, esc, sup), monto: 0 };
+      personalizadas.push({ ...c, id: "nueva_" + k, alMes: true });
+      return;
+    }
     if (x.preset === "custom") {
       const c = leerPersonalizada(x, esc, sup);
       if (c.monto <= 0) return;
@@ -1437,6 +1445,9 @@ export function crecimientoDefault(a, esc, sup = supuestosF10(), rentaAnual = 0)
   if (propia) return n(a.valorizacionPct) / 100;
   if (clase === "inmueble") return (1 + inf) * (1 + n(sup.presets.fincaRaiz.valorizacionSpread) / 100) - 1;
   if (rentaAnual > 0) return inf; // el rendimiento ya lo paga como ingreso
+  // 6-dic-2026 (Santiago: "IBKR genera rentabilidad, ¿cómo marco la diferencia entre que ingresa o se reinvierte?"). Si en Patrimonio
+  // tiene su rentabilidad («Tasa anual %») y no te paga nada (recibes 0 %), esa rentabilidad se queda adentro: el valor crece a esa tasa.
+  if (n(a.tasa) > 0) return n(a.tasa) / 100;
   if (clase === "liquido") return retornoNominalPreset("rfCorto", esc, sup) / 100;
   if (clase === "acciones") return retornoNominalPreset("sp500", esc, sup) / 100;
   return (1 + inf) * (1 + n(sup.otrosRealSpread) / 100) - 1;
@@ -2465,7 +2476,7 @@ export function cuentaPorAnio(r, cfg = {}, fotos = null) {
     if (anio === 1 && bd.obrasPedido > 0.5) movidas.push({ nombre: tx("Obras en lo que ya tienes", "Build-outs on what you own"), monto: bd.obrasPedido, tipo: "B", cuenta: true });
     // 24-nov-2026 (Santiago: "estoy en 2026, no veo una inversión nueva y me sale que tengo una creada"). Una inversión nueva o un aporte
     // de este año que quedó sin monto también se ve, para completarlo o quitarlo: antes quedaba escondido.
-    (cfg.nuevas || []).forEach((x, k) => { if (!x || x.preset === "_fuera" || (x.preset === "fincaRaiz" && x.pr) || Math.max(1, Math.round(n(x.anio)) || 1) !== anio || n(x.monto) > 0.5 || movidas.some((m) => m.ref === "n" + k)) return; movidas.push({ nombre: x.nombre || tx("Inversión nueva", "New investment"), monto: 0, montoHoy: 0, tipo: "C", fuente: x.fuente || "venta", cuenta: true, ref: "n" + k, sinMonto: true }); });
+    (cfg.nuevas || []).forEach((x, k) => { if (!x || x.alMes || x.preset === "_fuera" || (x.preset === "fincaRaiz" && x.pr) || Math.max(1, Math.round(n(x.anio)) || 1) !== anio || n(x.monto) > 0.5 || movidas.some((m) => m.ref === "n" + k)) return; movidas.push({ nombre: x.nombre || tx("Inversión nueva", "New investment"), monto: 0, montoHoy: 0, tipo: "C", fuente: x.fuente || "venta", cuenta: true, ref: "n" + k, sinMonto: true }); });
     (cfg.reinversiones || []).forEach((x, k) => { if (!x || Math.max(1, Math.round(n(x.anio)) || 1) !== anio || n(x.monto) > 0.5 || movidas.some((m) => m.ref === "r" + k)) return; const a = ((r.activos || []).find((y) => y.id === x.activoId) || (r.nuevasDetalle || []).find((y) => y.id === x.activoId) || {}); movidas.push({ nombre: a.nombre || tx("Inversión", "Investment"), monto: 0, montoHoy: 0, tipo: "B", fuente: x.fuente || "venta", cuenta: true, ref: "r" + k, sinMonto: true }); });
     const movido = suma(movidas.filter((m) => m.cuenta));
     // La cuenta, en dos partes (24-nov-2026, Santiago: "este año tienes de capital disponible 900 MM,
