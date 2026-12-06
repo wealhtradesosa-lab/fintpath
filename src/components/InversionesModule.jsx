@@ -424,7 +424,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       tipo: form.tipo || "Other",
       va,
       vc: Math.abs(parseFloat(form.vc)) || 0,
-      costoFiscal: Math.abs(parseFloat(form.costoFiscal)) > 0 ? Math.abs(parseFloat(form.costoFiscal)) : undefined,
+      costoFiscal: String(form.costoFiscal ?? "").trim() !== "" && Number.isFinite(parseFloat(form.costoFiscal)) ? Math.abs(parseFloat(form.costoFiscal)) : undefined,
       moneda: form.moneda || "COP",
       tasa,
       // Origen de la renta: manual (el usuario escribió el %) | derivada (arriendo×12÷valor). Desde el 28-nov-2026 las dos son brutas: los gastos conectados se restan siempre.

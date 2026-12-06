@@ -11,4 +11,8 @@ describe("costo para el impuesto por vender", () => {
     const v = ventasDelAnio({ inv: [{ ...user.inv[0], costoFiscal: 6000e6 }] }, r, 1, { costoVenta: { pm: 8000e6 } })[0];
     expect(v.ganancia).toBe(1000e6); expect(v.costoEscrito).toBe(true);
   });
+  it("un 0 escrito vale como costo cero (escenario y Patrimonio)", () => {
+    expect(ventasDelAnio(user, r, 1, { costoVenta: { pm: 0 } })[0].ganancia).toBe(9000e6);
+    expect(ventasDelAnio({ inv: [{ ...user.inv[0], costoFiscal: 0 }] }, r, 1, {})[0].ganancia).toBe(9000e6);
+  });
 });

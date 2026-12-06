@@ -112,9 +112,11 @@ export function ventasDelAnio(user, r, t, cfg = {}) {
     if (esLiquido(a)) return { ...v, sinGanancia: true, impuesto: 0 };
     // 6-dic-2026 (Santiago: "debería poderse editar, poniendo cómo está registrado el bien… si esos valores no se pusieron en Patrimonio").
     // Lo que te costó para el impuesto: el que escribas en el escenario (pesos), si no el costo fiscal de Patrimonio, si no el de compra.
-    const cE = (cfg.costoVenta || {})[v.id], escrito = cE != null && cE !== "" && Number.isFinite(Number(cE)) && Number(cE) > 0;
-    const costo = escrito ? Number(cE) : n(a.costoFiscal ?? a.vc ?? a.valor_compra ?? a.costo) * (a.moneda === "USD" ? n(user.trm) || 1 : 1);
-    if (!(costo > 0.5)) return { ...v, falta: true, impuesto: 0 };
+    const cE = (cfg.costoVenta || {})[v.id], escrito = cE != null && cE !== "" && Number.isFinite(Number(cE)) && Number(cE) >= 0;
+    // Un 0 escrito a propósito (aquí o en Patrimonio) vale: es un costo cero, no un costo que falta.
+    const cfDecl = a.costoFiscal != null && a.costoFiscal !== "" && Number.isFinite(Number(a.costoFiscal)) && Number(a.costoFiscal) >= 0;
+    const costo = escrito ? Number(cE) : n(cfDecl ? a.costoFiscal : (a.vc ?? a.valor_compra ?? a.costo)) * (a.moneda === "USD" ? n(user.trm) || 1 : 1);
+    if (!escrito && !cfDecl && !(costo > 0.5)) return { ...v, falta: true, impuesto: 0 };
     const ganancia = Math.max(0, v.venta - costo);
     return { ...v, costo, costoEscrito: escrito, ganancia, impuesto: ganancia * TARIFA_GO, tarifaPct: TARIFA_GO * 100 };
   }).filter(Boolean).map((v) => {
