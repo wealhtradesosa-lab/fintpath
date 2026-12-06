@@ -210,6 +210,18 @@ export function FreedomBarLive({ ip, ob, fl, nivel, anio = null, met = null, ocu
     ? (currentLevel === 1 ? Math.max(0, -(fl || 0)) : Math.max(0, (umbral(nextData) || 0) - ni))
     : 0;
 
+  const mesNom = MESES[(mesMedido || 1) - 1]?.l || "";
+  const textoMesAño = (() => {
+    if (!anio || !(anio.ob > 0) || !nivel?.nivel || !anio.nivel?.nivel) return null;
+    const nM = LEVELS[nivel.nivel - 1].name, nA = LEVELS[anio.nivel.nivel - 1].name;
+    const pM = `${fmtNumEs(pctPiso(ip, ob), 0)} %`, pA = `${fmtNumEs(pctPiso(anio.ip, anio.ob), 0)} %`;
+    const mes = mesNom.toLowerCase();
+    const pesado = (anio.meses || []).reduce((best, m, i) => (m.ob > (best?.ob ?? -1) ? { ob: m.ob, i } : best), null);
+    const mesPesado = pesado ? (MESES[pesado.i]?.l || "").toLowerCase() : "";
+    if (nivel.nivel === anio.nivel.nivel) return <>En el promedio anual también estás en <b>{nA}</b> ({pA}).</>;
+    if (nivel.nivel > anio.nivel.nivel) return <>En el promedio anual quedas en <b>{nA}</b> ({pA}). Tus gastos e intereses promedian <b>{fm(anio.ob)}/mes</b>, más que los {fm(ob)} de {mes}, porque hay meses con gastos de una sola vez{mesPesado && pesado.i !== (mesMedido || 1) - 1 ? <>: el más alto es {mesPesado}, con {fm(pesado.ob)}</> : null}. Por eso en {mes} estás en {nM} ({pM}) y en el año, en {nA}.</>;
+    return <>En el promedio anual estás en <b>{nA}</b> ({pA}). En {mes} bajas a {nM} ({pM}) porque este mes tus gastos e intereses son {fm(ob)}, más que los {fm(anio.ob)} de un mes promedio.</>;
+  })();
   // 6-dic-2026 (Santiago: "tener la franja por mes y por año"). La misma franja
   // de siempre, dos veces: el mes que estás viendo y el promedio del año. Cada
   // una con sus propias cifras (rentas, gastos y nivel).
@@ -339,7 +351,10 @@ export function FreedomBarLive({ ip, ob, fl, nivel, anio = null, met = null, ocu
             ? <div style={{ fontSize: 12, color: T.txt2, marginBottom: 4 }}><b style={{ color: T.txt }}>Con los cambios que hiciste en el simulador.</b>{nivelRealTxt ? <> {nivelRealTxt}</> : null}</div>
             : <div style={{ fontSize: 11, color: T.txt3, marginBottom: 4 }}>Tu nivel real, con tus datos guardados. Mueve los sliders o elige un escenario y la barra se mueve con ellos.</div>}
           {trmPendiente && <div style={{ fontSize: 11, color: T.gd, marginBottom: 4 }}>Tus montos en dólares quedan fuera de este nivel: pendiente de tasa. Se suman cuando cargue la TRM.</div>}
-          <div style={{ fontSize: 15, fontWeight: 700, color: T.txt, lineHeight: 1.4, overflowWrap: "anywhere" }}>{vista.titular}</div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: T.txt, lineHeight: 1.4, overflowWrap: "anywhere" }}>{anio && mesNom ? vista.titular.replace(/^Estás/, `En ${mesNom.toLowerCase()} estás`) : vista.titular}</div>
+          {/* 6-dic-2026 (Santiago: "el texto debe explicar que estoy en Abundancia
+              en el mes y en el año en Independencia; solo explica uno"). */}
+          {textoMesAño && <div data-testid="nivel-mes-anio" style={{ fontSize: 13, color: T.txt, lineHeight: 1.5, marginTop: 6, overflowWrap: "anywhere" }}>{textoMesAño}</div>}
           <div style={{ fontSize: 12, color: T.txt2, marginTop: 4, overflowWrap: "anywhere" }}>
             Tus rentas (netas de los costos de cada activo): <b style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{fm(ni)}/mes</b> · Tus gastos e intereses: <b style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{fm(te)}/mes</b>
           </div>
@@ -500,7 +515,7 @@ export function FreedomBarLive({ ip, ob, fl, nivel, anio = null, met = null, ocu
               fijar en "¡Abundancia!". De ahí se toma la segunda línea, que es
               la que evita repetir el porcentaje del titular de arriba. */}
           <div style={{ fontSize: 18, fontWeight: 700, color: T.gd }}>¡{currentData?.name || "Abundancia"}!</div>
-          <div style={{ fontSize: 13, color: T.txt2 }}>Estás en el último nivel{vista?.desborde ? `: ${vista.desborde} de tus gastos e intereses` : ""}.</div>
+          <div style={{ fontSize: 13, color: T.txt2 }}>{anio && mesNom ? `En ${mesNom.toLowerCase()} estás` : "Estás"} en el último nivel{vista?.desborde ? `: ${vista.desborde} de tus gastos e intereses` : ""}.</div>
         </div>
       )}
     </div>
