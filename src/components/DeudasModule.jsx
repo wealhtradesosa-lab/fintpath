@@ -881,7 +881,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
                   <div style={{ fontSize: 12, color: T.txt3, marginBottom: 6, fontWeight: 600 }}>{tx("¿Cuándo lo pagas?", "When do you pay it?")}</div>
                   <select value={form.pagoUnicoAnio || ""} onChange={(e) => setForm((p) => ({ ...p, pagoUnicoAnio: e.target.value ? Number(e.target.value) : "" }))}
                     style={{ width: "100%", background: T.bg2 || T.bg3, border: "1px solid " + T.border, color: T.txt, padding: "10px 12px", borderRadius: 8, fontSize: 13 }}>
-                    <option value="">{tx("Cuando venda algo (lo eliges en Mi futuro a 10 años)", "When I sell something (you choose it in My 10-year future)")}</option>
+                    <option value="">{tx("Todavía no sé (en Mi futuro a 10 años no sale de tu plata hasta que elijas el año o una venta)", "Not sure yet (My 10-year future won't deduct it until you pick a year or a sale)")}</option>
                     {Array.from({ length: 11 }, (_, k) => new Date().getFullYear() + k).map((y) => <option key={y} value={y}>{tx("En", "In")} {y}</option>)}
                   </select>
                   <div style={{ fontSize: 12, color: T.txt3, marginTop: 6, lineHeight: 1.5 }}>{tx("No hay cuota ni intereses: el saldo se resta de tu patrimonio hasta que lo pagas. En Mi futuro a 10 años puedes pagarlo con la venta de un activo (Tu plata → Pagar deudas).", "No payment and no interest: the balance is subtracted from your net worth until you pay it. In My 10-year future you can pay it with the sale of an asset (Your money → Pay off debts).")}</div>
@@ -889,6 +889,12 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
               ) : <>
               <In l={tx("Cuota/mes ($)", "Payment/mo ($)")} value={form.pg} onChange={(v) => setForm((p) => ({ ...p, pg: v, cuotaManual: true }))} type="number" placeholder="0" />
               <In l={esUS() ? tx("Tasa anual % (APR)", "Annual rate % (APR)") : tx("Tasa anual % (E.A.)", "Annual rate % (effective)")} value={form.ts} onChange={(v) => setForm((p) => ({ ...p, ts: v }))} type="number" placeholder={esUS() ? tx("Ej: 22.99", "e.g. 22.99") : tx("Ej: 22,99", "e.g. 22.99")} />
+              {/* 6-dic-2026 (Santiago: el saldo de un local que se paga cuando lo entregan). Un saldo sin cuota con este tipo nunca sale
+                  de la plata en Mi futuro: se sugiere «Un solo pago» con su año. */}
+              {Number(form.mt) > 0 && !(Number(form.pg) > 0) ? <div style={{ gridColumn: "1/-1", fontSize: 12.5, color: T.txt2, lineHeight: 1.5, background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.35)", borderRadius: 8, padding: "8px 12px" }}>
+                {tx("¿No tiene cuota? Si la pagas de una vez (por ejemplo, cuando te entregan lo que compraste), elige «Un solo pago, sin intereses» y di en qué año: así Mi futuro la descuenta ese año.", "No installment? If you pay it all at once (e.g. on delivery), choose \"One payment, no interest\" and pick the year so My future deducts it that year.")}{" "}
+                <button type="button" onClick={() => setForm((p) => ({ ...p, tipoInteres: "sin_interes" }))} style={{ background: "none", border: "none", padding: 0, color: T.green, cursor: "pointer", fontSize: 12.5, fontWeight: 600 }}>{tx("Cambiar a un solo pago", "Switch to one payment")}</button>
+              </div> : null}
               </>}
             {/* 26-jul-2026 (Santiago cargó 13,7 y quedó 137 por el bug de la
                 coma, ya corregido). Una tasa de tres cifras casi siempre es un
