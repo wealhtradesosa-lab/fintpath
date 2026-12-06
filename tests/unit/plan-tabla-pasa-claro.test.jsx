@@ -20,7 +20,7 @@ const valorDe = (txt, etiqueta) => { const i = txt.indexOf(etiqueta); expect(i).
 describe("Paso 2: con qué pasas al año siguiente, sumado a la vista", () => {
   const cfg = { decisiones: { or: { accion: "vende" } }, mesReparto: { 1: [{ tipo: "inversion", id: "ib", mensual: 10e6 }, { tipo: "gasto", nombre: "Viajes", mensual: 5e6 }] } };
   const r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg), g = cuenta[0];
-  const txt = plano(renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta })));
+  const txt = plano(renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true })));
 
   it("hay un bloque «Con qué pasas a» el año siguiente, después del bloque del mes", () => {
     expect(txt).toContain(`Con qué pasas a ${Y + 1}`);
@@ -50,7 +50,7 @@ describe("Lo que va a tu fondo de reserva no se anuncia como capital que pasa (C
   it("con lo del mes a la reserva, la nota lo dice y no promete que pasa", () => {
     const cfg = { decisiones: { or: { accion: "vende" } }, mesAReserva: { 1: true } };
     const r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg);
-    const txt = plano(renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta })));
+    const txt = plano(renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true })));
     expect(txt).toContain("En los 12 meses son");
     expect(txt).toContain("van a tu fondo de reserva");
     expect(txt).not.toMatch(/Eso pasa a \d{4}/);
@@ -58,7 +58,7 @@ describe("Lo que va a tu fondo de reserva no se anuncia como capital que pasa (C
   it("ya no promete una cifra exacta si inviertes lo por usar (la inversión cambia lo que te sobra)", () => {
     const cfg = { decisiones: { or: { accion: "vende" } } };
     const r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg);
-    const txt = plano(renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta })));
+    const txt = plano(renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true })));
     expect(txt).toContain("esa parte ya no pasa a");
     expect(txt).not.toMatch(/a \d{4} pasan \$/);
   });
@@ -69,7 +69,7 @@ describe("Cuando al mes te falta, el paso 2 lo dice primero y explica de dónde 
   const u2 = { ...user, ingresos: [{ nombre: "Salario", categoria: "Salario", mensual: 20e6 }], gas: { Hogar: [{ n: "Gastos del hogar", m: 30e6 }] } };
   const cfg = { decisiones: { or: { accion: "vende" } }, nuevas: [{ nombre: "CDT", preset: "rfLargo", monto: 1000e6, anio: 1, fuente: "venta", pctRecibe: 100 }] };
   const r = proyectarFuturo10(u2, cfg), cuenta = cuentaPorAnio(r, cfg), g = cuenta[0];
-  const txt = plano(renderToString(createElement(PlanTabla, { user: u2, cfg, setCfg: () => {}, r, cuenta })));
+  const txt = plano(renderToString(createElement(PlanTabla, { user: u2, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true })));
   it("título «Lo que te falta cada mes», cuánto falta y que lo cubre el capital", () => {
     expect(g.faltaMes).toBeGreaterThan(0);
     expect(txt).toContain(`Lo que te falta cada mes en ${Y}`);
@@ -86,7 +86,7 @@ describe("Cuando al mes te falta, el paso 2 lo dice primero y explica de dónde 
 describe("«Así queda tu año»: la radiografía del año arriba del paso 2", () => {
   const cfg = { decisiones: { or: { accion: "vende" } }, mesReparto: { 1: [{ tipo: "inversion", id: "ib", mensual: 10e6 }] } };
   const r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg), g = cuenta[0];
-  const txt = plano(renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta })));
+  const txt = plano(renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true })));
   it("sale antes del capital y dice el mes, lo que pasa y el patrimonio", () => {
     expect(txt).toContain(`Así queda tu ${Y}`);
     expect(txt.indexOf(`Así queda tu ${Y}`)).toBeLessThan(txt.indexOf(`Tu capital disponible de ${Y}`));

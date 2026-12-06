@@ -52,9 +52,9 @@ describe("PlanTabla: lo que se ve", () => {
   it("abre con la tabla primero, los tres pasos y sin formulario cuando no hay capital", () => {
     const h = pinta({});
     expect(h).toContain("Tu plan en una pantalla");
-    expect(h.indexOf("1 · Revisa tu tabla")).toBeLessThan(h.indexOf("2 · Reparte tu capital disponible"));
-    expect(h.indexOf("2 · Reparte tu capital disponible")).toBeLessThan(h.indexOf("3 · Mira cómo queda cada año"));
-    expect(h).toContain(`En ${Y} no tienes capital disponible para repartir`);
+    expect(h.indexOf("1 · Revisa tu tabla")).toBeLessThan(h.indexOf("2 · ¿Qué haces con tu plata de"));
+    expect(h.indexOf("2 · ¿Qué haces con tu plata de")).toBeLessThan(h.indexOf("3 · Mira cómo queda cada año"));
+    expect(h).toContain("De ventas te quedan");
     expect(h).not.toContain("¿Qué haces con esa plata?");
     expect(h).toContain("= Flujo de caja al mes");
     expect(h).toContain("en pesos de hoy"); expect(h).toContain("Con los precios de");
