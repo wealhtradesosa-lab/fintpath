@@ -1570,7 +1570,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
           muevo los sliders y eso no se mueve"). Reemplaza la decisión del 24-oct:
           con cambios, la barra muestra el escenario y el nivel real queda escrito
           como referencia; sin cambios, es el nivel real. */}
-      <ConfirmarIngresos ingresos={user.ingresos} fmt={fm} onMarcar={onMarcarRenta} />
+      <ConfirmarIngresos ingresos={user.ingresos} fmt={fmPesos} /* 6-dic-2026 (Codex, PR 191): aquí cada monto va en su moneda con «USD» al lado; no se convierte */ onMarcar={onMarcarRenta} />
       <FreedomBarLive ip={(simT.sinCambios ? metReal : simT.metMes).ip} ob={(simT.sinCambios ? metReal : simT.metMes).ob}
         fl={(simT.sinCambios ? metReal : simT.metMes).fl} nivel={(simT.sinCambios ? metReal : simT.metMes).nivel}
         met={simT.sinCambios ? metReal : simT.metMes}
