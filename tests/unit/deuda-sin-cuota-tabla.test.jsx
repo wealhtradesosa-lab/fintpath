@@ -60,7 +60,7 @@ describe("Proyectar lo nuevo (paso 2)", () => {
   it("un ingreso nuevo puede salir de una inversión y lo dice en su renglón", () => {
     const cfg = { futuros: { ingresos: [{ nombre: "Arriendo local", mensual: 5e6, desde: 3, activoId: "lo" }], activos: [], gastos: [] } };
     const { h } = html2({ ...base, deu: [] }, cfg);
-    expect(h).toContain("sale de Local Macarena");
+    expect(h).toContain("unido a Local Macarena");
   });
 });
 
