@@ -35,7 +35,14 @@ const T = {
   bl: "#3b82f6", pr: "#3b82f6", or: "#f59e0b", gd: "#f59e0b", cy: "#94a3b8",
 };
 // El signo va ANTES del peso: un flujo negativo salía "$-35.114.710".
-const fm = (n) => { const v = Math.round(Number(n) || 0); return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("es-CO"); };
+const fmPesos = (n) => { const v = Math.round(Number(n) || 0); return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("es-CO"); };
+// 6-dic-2026 (Santiago: "puedo ingresar una inversión en pesos o dólares, pero
+// en los simuladores todo se debe ver en una sola moneda, la que uno elija").
+// Todo lo que se pinta aquí entra en PESOS y sale con el formato de la app
+// (fmt de App.jsx: respeta el botón COP/USD y el modo oculto). Los montos que
+// el usuario guardó en dólares se pasan a pesos antes de pintarlos (fxDe).
+let _fmVista = null;
+const fm = (n) => (_fmVista ? _fmVista(n) : fmPesos(n));
 
 // Vigencia de deudas (20-jul-2026): ¿la cuota aplica en este mes?
 // ═══════════════════════════════════════════════════════════════════════════
@@ -124,7 +131,8 @@ const LEVELS = NIVELES.map((n) => ({
 
 const fadeStyle = typeof document !== "undefined" ? (() => { const s = document.createElement("style"); s.textContent = "@keyframes fadeIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}"; if (!document.querySelector("[data-finpath-anim]")) { s.setAttribute("data-finpath-anim","1"); document.head.appendChild(s); } return null; })() : null;
 
-function Slider({ label, value, base, max, color, onChange, sub }) {
+function Slider({ label, value, base, max, color, onChange, sub, fx = 1 }) {
+  // fx: el slider trabaja en la moneda del dato; se muestra en pesos (y en la moneda elegida).
   // Commit 7 Tarea 3 (BUG FIX reportado): cuando base=0 (escenario tipico:
   // owner cuyo Optimizado real es \$0 porque el cap 40% Art. 336 satura
   // todas las palancas), el codigo legacy forzaba perc=100, sugiriendo
@@ -144,8 +152,8 @@ function Slider({ label, value, base, max, color, onChange, sub }) {
           {label} {sub && <span style={{ fontSize: 11, color: T.txt3 }}>{sub}</span>}
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {diff !== 0 && <span style={{ fontSize: 11, color: diff > 0 ? T.gn : T.rd, fontWeight: 600 }}>{diff > 0 ? "+" : ""}{fm(diff)}</span>}
-          <span style={{ fontSize: 12, fontWeight: 700, color }}>{fm(value)}</span>
+          {diff !== 0 && <span style={{ fontSize: 11, color: diff > 0 ? T.gn : T.rd, fontWeight: 600 }}>{diff > 0 ? "+" : ""}{fm(diff * fx)}</span>}
+          <span style={{ fontSize: 12, fontWeight: 700, color }}>{fm(value * fx)}</span>
         </div>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -158,7 +166,7 @@ function Slider({ label, value, base, max, color, onChange, sub }) {
   );
 }
 
-const fmCorto = (n) => fmtPlataEs(Math.abs(Number(n) || 0));
+const fmCorto = (n) => fm(Math.abs(Number(n) || 0)); // 6-dic-2026: en la moneda elegida
 
 // ─── FREEDOM BAR (inline, reactive) ───
 // 5-nov-2026 (Santiago: "muevo los sliders y la barra de libertad parece fija,
@@ -474,6 +482,8 @@ export default function SimuladorAvanzado({ user, impuestoData, totals, fmt, onN
   // Se declara una sola vez acá: los useMemo pueden seguir usando su copia
   // local sin conflicto, y el JSX ya tiene de dónde leerla.
   const trm = tasa(user);
+  _fmVista = typeof fmt === "function" ? fmt : null;
+  const fxDe = (moneda) => (moneda === "USD" ? trm : 1);
 
   const [simVals, setSimVals] = useState({});
   // Per-owner toggle: { "<ti>": true/false } keyed by tax detail index.
@@ -2045,8 +2055,8 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                               <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:6}}>
                                 <div style={{background:"rgba(var(--fp-ink),0.03)",borderRadius:8,padding:"6px 10px"}}>
                                   <div style={{fontSize:11,color:T.txt3}}>Capital invertido</div>
-                                  <div style={{fontSize:14,fontWeight:700}}>{fm(simCap)}</div>
-                                  {capDiff!==0&&<div style={{fontSize:11,color:capDiff>0?T.gn:T.rd,fontWeight:600}}>{capDiff>0?"+":""}{fm(capDiff)}</div>}
+                                  <div style={{fontSize:14,fontWeight:700}}>{fm(simCap * fxDe(ing.moneda))}</div>
+                                  {capDiff!==0&&<div style={{fontSize:11,color:capDiff>0?T.gn:T.rd,fontWeight:600}}>{capDiff>0?"+":""}{fm(capDiff * fxDe(ing.moneda))}</div>}
                                 </div>
                                 <div style={{background:"rgba(var(--fp-ink),0.03)",borderRadius:8,padding:"6px 10px"}}>
                                   <div style={{fontSize:11,color:T.txt3}}>Renta mensual ({fmtTasaEs(simTasa)} anual)</div>
@@ -2064,7 +2074,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                               </div>
                               {modo==="capital" ? (
                                 <Slider label="Capital invertido" value={simCap} base={baseCap}
-                                  max={Math.max(Math.round(baseCap*2),1000)} color={T.gn}
+                                  max={Math.max(Math.round(baseCap*2),1000)} color={T.gn} fx={fxDe(ing.moneda)}
                                   onChange={(v)=>{setVal("ingcap_"+safeIdx,v);setVal("ing_"+safeIdx,rentaDesdeCapital(v));}}
                                   sub={`la renta sigue al capital a ${fmtTasaEs(baseTasa)} anual`} />
                               ) : (
@@ -2119,7 +2129,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                                 <span style={{ fontSize: 11, color: T.gn, fontWeight: 700, background: T.gn + "15", padding: "2px 8px", borderRadius: 10 }}>
                                   Pagado{esSuMes ? " este mes" : ` · ${mesPagoL}`}
                                 </span>
-                                <span style={{ fontSize: 12, fontWeight: 700, color: esSuMes ? T.txt : T.txt3, fontFamily: "monospace", textDecoration: esSuMes ? "none" : "line-through" }}>{fm(montoPeriodoG)}</span>
+                                <span style={{ fontSize: 12, fontWeight: 700, color: esSuMes ? T.txt : T.txt3, fontFamily: "monospace", textDecoration: esSuMes ? "none" : "line-through" }}>{fm(montoPeriodoG * fxDe(g.moneda))}</span>
                               </span>
                             </div>
                           );
@@ -2136,7 +2146,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                               <span style={{ display: "flex", alignItems: "baseline", gap: 8, flexShrink: 0 }}>
                                 <span style={{ fontSize: 11, color: T.txt3, fontWeight: 600 }}>{razon || "$0 este mes"}</span>
                                 {!esVigencia && montoPeriodoG > 0 && (
-                                  <span style={{ fontSize: 12, fontWeight: 600, color: T.txt3, fontFamily: "monospace" }}>{fm(montoPeriodoG)}</span>
+                                  <span style={{ fontSize: 12, fontWeight: 600, color: T.txt3, fontFamily: "monospace" }}>{fm(montoPeriodoG * fxDe(g.moneda))}</span>
                                 )}
                               </span>
                             </div>
@@ -2147,7 +2157,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                           return (
                             <div key={key} style={{ marginBottom: 4, background: T.rd + "08", padding: "8px 12px", borderRadius: 8, borderLeft: "3px solid " + T.rd, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                               <span style={{ fontSize: 12, color: T.txt2, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.c||g.cat} <span style={{ fontSize: 11, color: T.txt3 }}>variable · se ajusta mes a mes en Egresos</span></span>
-                              <span style={{ fontSize: 12, fontWeight: 700, color: T.rd, flexShrink: 0 }}>{fm(baseMesG)}</span>
+                              <span style={{ fontSize: 12, fontWeight: 700, color: T.rd, flexShrink: 0 }}>{fm(baseMesG * fxDe(g.moneda))}</span>
                             </div>
                           );
                         }
@@ -2158,7 +2168,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                         const fLabel = freqG !== "mensual" ? (FRECUENCIAS.find(f => f.v === freqG)?.l || freqG) : null;
                         const subG = fLabel ? `${g.cat} · ${fLabel} — cae este mes` : g.cat;
                         return <Slider key={key} label={g.c||g.cat} value={valorMesG} base={baseMesG}
-                          max={Math.max(baseMesG*3,500)} color={T.rd}
+                          max={Math.max(baseMesG*3,500)} color={T.rd} fx={fxDe(g.moneda)}
                           onChange={(v)=>setVal(key, Math.round(estructural * (v / baseMesG)))}
                           sub={subG} />;
                       })}
@@ -2190,7 +2200,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                                 <span style={{ fontSize: 11, color: terminada ? T.gn : T.txt3, fontWeight: 700, background: terminada ? T.gn + "15" : "transparent", padding: terminada ? "2px 8px" : 0, borderRadius: 10 }}>
                                   {terminada ? `Terminada · última cuota ${mesRefL}` : `empieza en ${mesRefL}`}
                                 </span>
-                                <span style={{ fontSize: 12, fontWeight: 600, color: T.txt3, fontFamily: "monospace", textDecoration: terminada ? "line-through" : "none" }}>{fm(cuota)}/mes</span>
+                                <span style={{ fontSize: 12, fontWeight: 600, color: T.txt3, fontFamily: "monospace", textDecoration: terminada ? "line-through" : "none" }}>{fm(cuota * fxDe(d.moneda))}/mes</span>
                               </span>
                             </div>
                           );
@@ -2198,11 +2208,11 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                         return (
                           <div key={"d_"+idx} style={{marginBottom:6}}>
                             <Slider label={d.nombre||d.n||""} value={simCuota} base={cuota}
-                              max={Math.max(cuota*3,500)} color={T.pr}
+                              max={Math.max(cuota*3,500)} color={T.pr} fx={fxDe(d.moneda)}
                               onChange={(v)=>setVal("debt_"+safeDebtIdx,v)} sub="" />
                             <div style={{display:"flex",gap:8,paddingLeft:4,fontSize:11,color:T.txt3}}>
-                              <span>Saldo: {fm(saldo)}</span>
-                              <span>Cuota: {fm(simCuota)}/mes</span>
+                              <span>Saldo: {fm(saldo * fxDe(d.moneda))}</span>
+                              <span>Cuota: {fm(simCuota * fxDe(d.moneda))}/mes</span>
                             </div>
                           </div>
                         );
@@ -2500,7 +2510,7 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
                 <ChartGradients/>
                 <CartesianGrid {...gridProps} />
                 <XAxis dataKey="m" {...axisProps} />
-                <YAxis {...axisProps} width={104} tickFormatter={(v) => fmtPlataEs(v).replace(/ /g, "\u00A0")} />
+                <YAxis {...axisProps} width={104} tickFormatter={(v) => fm(v).replace(/ /g, "\u00A0")} />
                 {/* 14-sep-2026 — Tercera pasada sobre lo mismo (Santiago:
                     "por eso explique mejor"). El encabezado del tooltip decía
                     solo "DIC", y al lado una cifra: se lee como el dato DE
