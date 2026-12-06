@@ -32,3 +32,15 @@ describe("Deuda sin cuota en la tabla de Mi futuro", () => {
     expect(h).not.toContain("no tiene cuota ni año de pago");
   });
 });
+
+describe("Lo que viene desde la tabla", () => {
+  it("un gasto futuro del escenario sale en el bloque de gastos desde su año", () => {
+    const cfg = { futuros: { ingresos: [], activos: [], gastos: [{ nombre: "Universidad de Emilio", anual: 120e6, desde: 3, anios: 4 }] } };
+    const { r, h } = html({ ...base, deu: [] }, cfg);
+    const g = filasDelPlan(r).gas.find((x) => /Universidad de Emilio/.test(x.nombre));
+    expect(g).toBeTruthy();
+    expect(g.v[1]).toBe(0);
+    expect(g.v[2]).toBeGreaterThan(9e6);
+    expect(h).toContain("¿Viene algo nuevo en estos años?");
+  });
+});

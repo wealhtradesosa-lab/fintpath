@@ -71,7 +71,7 @@ describe("PlanTabla: lo que se ve", () => {
   });
   it("lo ya creado sale numerado y la fila nueva va marcada", () => {
     const h = pinta({ decisiones: { or: { accion: "vende" } }, nuevas: [{ nombre: "Bodega", preset: "rfLargo", monto: 300e6, anio: 1, fuente: "venta", pctRecibe: 100 }] });
-    expect(h).toContain(`Ya repartiste en ${Y}:`);
+    expect(h).toContain(`Qué haces con ella en ${Y}:`);
     expect(h).toContain("Inversión nueva: Bodega");
     expect(h).toContain("Parte 2: te quedan");
     expect(h).toContain(`Nueva · ${Y}`);
