@@ -841,6 +841,17 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
             <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
             {/* 6-dic-2026 (Santiago: "el 437 y el 600 deberían estar con la misma jerarquía para ver fácilmente qué se hizo con la plata").
                 Primero la plata del año; luego, en una sola lista numerada, lo que haces con ella: pagos de deuda en rojo, inversiones en amarillo. */}
+            {/* 6-dic-2026 (Santiago, viendo vender Puerto Madero y Rapicredit en 2028: "¿y la ganancia ocasional de estas ventas?"). El impuesto de lo
+                que vendes un año va en la declaración de ese año y se paga al siguiente: se dice aquí, en el año de la venta, con cuánto y cuándo. */}
+            {(() => { const dI = imp && imp.detalle ? imp.detalle[sel] : null, vs = (dI && dI.ventas) || []; if (!vs.length) return null;
+              const tot = dI.impuestoVentas || 0, sinCosto = vs.filter((v) => v.falta), liq = vs.filter((v) => v.sinGanancia);
+              return <div id="f10-go-venta" role="note" style={{ fontSize: 13, lineHeight: 1.5, color: C.tx, border: `1px dashed ${C.rd}`, borderRadius: 8, padding: "8px 10px" }}>
+                <b>{tx("Ganancia ocasional de estas ventas:", "Capital gains tax on these sales:")}</b>{" "}
+                {tot > 0.5 ? tx(`unos ${plata(tot)}. No sale en ${y}: va en tu declaración de ${y} y se paga en ${y + 1}, por eso lo ves en ${y + 1} como «Impuesto por lo que vendiste en ${y}».`, `about ${plata(tot)}, paid in ${y + 1}.`) : tx(`con tus datos da $0.`, `$0 with your data.`)}
+                {liq.length ? <div>{tx(`${liq.map((v) => v.nombre).join(", ")}: es plata que ya tenías (una cuenta o un fondo), no deja ganancia ocasional.`, `${liq.map((v) => v.nombre).join(", ")}: cash you already had, no gain.`)}</div> : null}
+                {sinCosto.length ? <div style={{ color: C.am }}>{tx(`${sinCosto.map((v) => v.nombre).join(", ")}: no tiene lo que te costó en Patrimonio, así que no se calcula. Escríbelo en «Ver venta por venta».`, `${sinCosto.map((v) => v.nombre).join(", ")}: no cost recorded.`)}</div> : null}
+                <div style={{ color: C.tx2 }}>{tx("Es una estimación con tus datos; el valor real lo calcula tu contador.", "An estimate; your accountant computes the real value.")} {sel + 1 < N ? <button type="button" style={lnk} onClick={() => elegirAnio(sel + 1)}>{tx(`Ver ${y + 1}`, `See ${y + 1}`)}</button> : null}</div>
+              </div>; })()}
             {(g.compromisos || []).length || movidas.length ? <>
               <Linea fuerte a={tx(`= Tu plata de ${y}`, `= Your ${y} money`)} b={plata(usable + (g.comprometido || 0))} />
               <div style={{ fontSize: 12.5, color: C.tx, fontWeight: 700, marginTop: 6 }}>{tx(`Qué haces con ella en ${y}:`, `What you do with it in ${y}:`)}</div></> : null}
