@@ -187,7 +187,7 @@ export function conSlider(item, nuevo, base) {
   return { ...item, montoModo: "monto", mensual: v, m: v };
 }
 
-function FreedomBarLive({ ip, ob, fl, nivel, anio = null, met = null, ocultos, mesMedido, nombresIngresosOcultos = [], onNavigate, escenarioTxt = null, trmPendiente = false, pistaSeguridad = null, simulado = false, nivelRealTxt = null, real = null }) {
+export function FreedomBarLive({ ip, ob, fl, nivel, anio = null, met = null, ocultos, mesMedido, nombresIngresosOcultos = [], onNavigate, escenarioTxt = null, trmPendiente = false, pistaSeguridad = null, simulado = false, nivelRealTxt = null, real = null }) {
   const [verOcultos, setVerOcultos] = useState(false);
   const [confirmados, setConfirmados] = useState(() => leerConfirmados());
   const [expandedLvl, setExpandedLvl] = useState(null);
@@ -213,7 +213,12 @@ function FreedomBarLive({ ip, ob, fl, nivel, anio = null, met = null, ocultos, m
   // 6-dic-2026 (Santiago: "tener la franja por mes y por año"). La misma franja
   // de siempre, dos veces: el mes que estás viendo y el promedio del año. Cada
   // una con sus propias cifras (rentas, gastos y nivel).
-  const franja = ({ ip: niF, ob: obF, fl: flF, nivel: nivelF, titulo, sub }) => {
+  const franja = ({ ip: niF, ob: obF, fl: flF, nivel: nivelF, titulo, sub, variante = "mes" }) => {
+    // 6-dic-2026 (Santiago: "que se diferencien más visualmente"). El mes: sin
+    // fondo, etiqueta blanca y marca «Tú». El año: recuadro azul punteado,
+    // etiqueta azul y marca «Año».
+    const esAño = variante === "anio";
+    const AZUL = "#3b82f6";
     const ni = niF, fl = flF;
     const ctxF = { ob: obF, obEsencial: nivelF?.obEsencial || obF };
     const umbral = (l) => umbralNivel(l.def, ctxF);
@@ -223,9 +228,16 @@ function FreedomBarLive({ ip, ob, fl, nivel, anio = null, met = null, ocultos, m
       ? (currentLevel === 1 ? Math.max(0, -(fl || 0)) : Math.max(0, (umbral(nextData) || 0) - ni))
       : 0;
     const cab = titulo ? (
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, flexWrap: "wrap", marginBottom: 2 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, letterSpacing: 0.4 }}>{titulo}{currentLevel > 0 ? <> · <span style={{ color: T.txt }}>{LEVELS[currentLevel - 1].name}</span> <span style={{ color: T.txt3, fontWeight: 600 }}>({fmtNumEs(pctPiso(niF, obF), 0)} %)</span></> : null}</div>
-        {sub && <div style={{ fontSize: 11, color: T.txt3 }}>{sub}</div>}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 2 }}>
+        <div style={{ fontSize: 13, fontWeight: 700, color: T.txt2, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 14, fontWeight: 700, letterSpacing: 0.1, borderRadius: 999, padding: "6px 14px", background: esAño ? AZUL : T.txt, color: esAño ? "#fff" : "var(--fp-bg)" }}>
+            {esAño
+              ? <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" /></svg>
+              : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>}
+            {titulo}
+          </span>
+          {currentLevel > 0 ? <span style={{ fontSize: 17, fontWeight: 700, color: esAño ? AZUL : T.txt }}>{LEVELS[currentLevel - 1].name} <span style={{ fontSize: 14, color: T.txt2, fontWeight: 600 }}>{fmtNumEs(pctPiso(niF, obF), 0)} %</span></span> : null}</div>
+        {sub && <div style={{ fontSize: 12, color: T.txt2 }}>{sub}</div>}
       </div>
     ) : null;
     const banda = (() => {
@@ -264,7 +276,7 @@ function FreedomBarLive({ ip, ob, fl, nivel, anio = null, met = null, ocultos, m
                       <div style={{ position: "relative", flex: 1, height: 10, borderRadius: 6, background: colEt + "26" }}>
                         <div style={{ width: lleno * 100 + "%", height: "100%", borderRadius: 6, background: colEt, transition: "width .3s" }} />
                         {actual && <div style={{ position: "absolute", top: -6, left: `calc(${lleno * 100}% - 2px)`, width: 4, height: 22, borderRadius: 999, background: T.txt }} />}
-                        {actual && <div style={{ position: "absolute", top: -26, left: `calc(${lleno * 100}% - 12px)`, fontSize: 11, fontWeight: 700, color: "var(--fp-bg)", background: T.txt, borderRadius: 6, padding: "1px 6px" }}>Tú</div>}
+                        {actual && <div style={{ position: "absolute", top: -26, left: `calc(${lleno * 100}% - 12px)`, fontSize: 11, fontWeight: 700, color: esAño ? "#fff" : "var(--fp-bg)", background: esAño ? AZUL : T.txt, borderRadius: 6, padding: "1px 6px" }}>{esAño ? "Año" : "Tú"}</div>}
                       </div>
                     </div>
                     <div style={{ marginTop: 10, paddingLeft: 2 }}>
@@ -281,7 +293,14 @@ function FreedomBarLive({ ip, ob, fl, nivel, anio = null, met = null, ocultos, m
           </div>
         );
     })();
-    return <div>{cab}{banda}</div>;
+    if (!titulo) return <div>{banda}</div>;
+    return (
+      <div style={esAño
+        ? { background: "rgba(59,130,246,0.07)", border: "1.5px dashed rgba(59,130,246,0.55)", borderRadius: 12, padding: "14px 16px 4px", marginBottom: 14 }
+        : { border: "1px solid " + T.border, borderRadius: 12, padding: "14px 16px 4px", marginBottom: 12 }}>
+        {cab}{banda}
+      </div>
+    );
   };
   return (
     <div style={{ background: T.card, border: "1px solid " + T.border, borderRadius: 12, padding: 24, marginBottom: 20 }}>
@@ -385,8 +404,8 @@ function FreedomBarLive({ ip, ob, fl, nivel, anio = null, met = null, ocultos, m
           la que acabo de pasar»). Cinco tramos iguales, cada uno con su
           nombre y su meta debajo (no se montan); el tramo actual se llena
           según lo recorrido hacia el siguiente. */}
-      {franja({ ip, ob, fl, nivel, titulo: anio ? `ESTE MES · ${(MESES[(mesMedido || 1) - 1]?.l || "").toUpperCase()}` : null, sub: anio ? "sube y baja con los gastos de una sola vez" : null })}
-      {anio && anio.ob > 0 && franja({ ...anio, titulo: `TU AÑO · PROMEDIO ${new Date().getFullYear()}`, sub: `rentas ${fm(anio.ip)}/mes · gastos e intereses ${fm(anio.ob)}/mes${simulado ? " · con tus datos guardados" : ""}` })}
+      {franja({ ip, ob, fl, nivel, titulo: anio ? `${(mesMedido || 1) === new Date().getMonth() + 1 ? "Mes actual" : "Mes"} · ${MESES[(mesMedido || 1) - 1]?.l || ""}` : null, sub: anio ? "sube y baja con los gastos de una sola vez" : null })}
+      {anio && anio.ob > 0 && franja({ ...anio, variante: "anio", titulo: "Promedio anual", sub: `rentas ${fm(anio.ip)}/mes · gastos e intereses ${fm(anio.ob)}/mes${simulado ? " · con tus datos guardados" : ""}` })}
       {nivel?.deficitFlujo && currentLevel > 1 && (
         <div style={{ display: "flex", gap: 10, alignItems: "flex-start", background: T.rd + "12", border: "1px solid " + T.rd + "30", borderRadius: 12, padding: "10px 14px", marginBottom: 14 }}>
           <span style={{ fontSize: 15, lineHeight: 1.3 }}></span>
