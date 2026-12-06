@@ -868,12 +868,23 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   let liqAgotadaAnio = null;
   // ── Lo que viene: ingresos y activos que empiezan más adelante ──────────
   // 6-dic-2026: lo que en tus páginas de Ingresos y Gastos empieza en un año futuro («¿Desde qué año?») entra aquí, en su año.
+  // Codex (PR 194): fuera del horizonte no entra; la fecha de fin usa la misma regla que lo de hoy (anioPlanFin: un fin en el
+  // primer semestre no cuenta ese año); y lo ligado a un activo que el escenario vende se va con la venta.
   const anioHoyF = new Date().getFullYear(), sinAnios = (x) => ({ ...x, desdeAnio: undefined, hastaAnio: undefined });
-  const futDatos = { ingresos: [], gastos: [] };
-  (user.ingresos || []).forEach((x) => { if (!x || x.sim === false || !empiezaDespues(x, anioHoyF)) return; const d = Number(x.desdeAnio) - anioHoyF + 1, h = Number(x.hastaAnio || x.finAnio) || 0;
-    futDatos.ingresos.push({ nombre: x.nombre || tx("Ingreso", "Income"), mensual: montoPromedioMensual(sinAnios(x)) * fxG(x), desde: d, ...(h ? { hasta: h - anioHoyF + 1 } : {}), deDatos: true }); });
-  Object.entries(user.gastos || user.gas || {}).forEach(([cat, items]) => (items || []).forEach((g) => { if (!g || g.sim === false || !empiezaDespues(g, anioHoyF)) return; const d = Number(g.desdeAnio) - anioHoyF + 1, h = Number(g.hastaAnio || g.finAnio) || 0;
-    futDatos.gastos.push({ nombre: g.c || g.n || g.nombre || cat, anual: montoPromedioMensual(sinAnios(g)) * 12 * fxG(g), desde: d, ...(h ? { anios: h - Number(g.desdeAnio) + 1 } : {}), deDatos: true }); }));
+  const futDatos = { ingresos: [], gastos: [] }, decF = cfg.decisiones || {};
+  const periodo = (x, key) => {
+    const d = Math.round(n(x.desdeAnio)) - anioHoyF + 1; if (!(d >= 1 && d <= N)) return null;
+    if (fuera.has(key) || (x.activoId && vendidosIds.has(x.activoId))) return null;
+    let ultimo = N;
+    const pf = anioPlanFin(x, N); if (pf != null) ultimo = Math.min(ultimo, pf - 1);
+    const h = Math.round(n(x.hastaAnio)) || 0; if (h > 0) ultimo = Math.min(ultimo, h - anioHoyF + 1);
+    const dv = x.activoId ? decF[x.activoId] : null; if (dv && dv.accion === "termina" && n(dv.desde) > 0) ultimo = Math.min(ultimo, Math.round(n(dv.desde)) - 1);
+    return ultimo >= d ? { d, ultimo } : null;
+  };
+  (user.ingresos || []).forEach((x, k) => { if (!x || x.sim === false || !empiezaDespues(x, anioHoyF)) return; const p = periodo(x, claveIngreso(user.ingresos, k)); if (!p) return;
+    futDatos.ingresos.push({ nombre: x.nombre || tx("Ingreso", "Income"), mensual: montoPromedioMensual(sinAnios(x)) * fxG(x), desde: p.d, ...(p.ultimo < N ? { hasta: p.ultimo } : {}), deDatos: true }); });
+  Object.entries(user.gastos || user.gas || {}).forEach(([cat, items]) => (items || []).forEach((g, idx) => { if (!g || g.sim === false || !empiezaDespues(g, anioHoyF)) return; const p = periodo(g, claveGasto(cat, items, idx)); if (!p) return;
+    futDatos.gastos.push({ nombre: g.c || g.n || g.nombre || cat, anual: montoPromedioMensual(sinAnios(g)) * 12 * fxG(g), desde: p.d, ...(p.ultimo < N ? { anios: p.ultimo - p.d + 1 } : {}), deDatos: true }); }));
   const fut = leerFuturos({ ...(cfg.futuros || {}), ingresos: [...((cfg.futuros || {}).ingresos || []), ...futDatos.ingresos], gastos: [...((cfg.futuros || {}).gastos || []), ...futDatos.gastos] }, esc, sup);
   // 19-nov-2026: la renta de un activo puesta dos veces (ingreso futuro
   // vinculado + renta en «Invertir en lo que ya tienes») se cuenta una vez.

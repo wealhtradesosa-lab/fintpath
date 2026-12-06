@@ -21,3 +21,20 @@ describe("¿Desde qué año?", () => {
     expect(g(6)).toBeGreaterThan(0); expect(g(7)).toBe(0);
   });
 });
+
+describe("¿Desde qué año? — bordes (Codex, PR 194)", () => {
+  const base = { trm: 4200, inflacionPct: 4, inv: [{ id: "cu", n: "Cuenta", tp: "Cash", va: 300e6 }, { id: "ca", n: "Casa", tp: "Real Estate", va: 900e6 }], ingresos: [{ nombre: "Salario", categoria: "Salario", mensual: 40e6 }] };
+  const g = (r, t, nom) => ((r.filas[t].gastosFut || []).find((x) => x.nombre === nom) || {}).anual || 0;
+  it("fuera del horizonte no entra", () => {
+    const r = proyectarFuturo10({ ...base, gas: { E: [{ c: "Lejos", m: 1e6, desdeAnio: Y + 10 }] } }, {});
+    for (let t = 1; t <= 10; t++) expect(g(r, t, "Lejos")).toBe(0);
+  });
+  it("un fin en enero no cuenta ese año", () => {
+    const r = proyectarFuturo10({ ...base, gas: { E: [{ c: "Corto", m: 1e6, desdeAnio: Y + 1, finAnio: Y + 2, finMes: 1 }] } }, {});
+    expect(g(r, 2, "Corto")).toBeGreaterThan(0); expect(g(r, 3, "Corto")).toBe(0);
+  });
+  it("ligado a un activo que se vende hoy no entra", () => {
+    const r = proyectarFuturo10({ ...base, gas: { E: [{ c: "Mantenimiento casa", m: 1e6, desdeAnio: Y + 2, activoId: "ca" }] } }, { decisiones: { ca: { accion: "vende" } } });
+    for (let t = 1; t <= 10; t++) expect(g(r, t, "Mantenimiento casa")).toBe(0);
+  });
+});
