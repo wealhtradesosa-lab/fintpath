@@ -112,6 +112,9 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   // en dos renglones porque su ingreso estaba suelto). Desde la tabla se liga un ingreso a su inversión. Esto sí cambia los datos.
   const [fic, setFic] = useState(null); // { tipo: "ing" | "inv", id }
   const [hecho, setHecho] = useState("");
+  // 6-dic-2026 (Santiago: "le di vender a Casa Orlando y me lleva abajo a un formulario grande"). Vender o retirar ya no salta al
+  // paso 2: la venta queda marcada en su renglón, con una nota de cuánto llega a tu capital de ese año. Se reparte cuando quieras.
+  const [notaVenta, setNotaVenta] = useState(null); // { id, j, tipo: "venta" | "retiro" }
   const [verSobra, setVerSobra] = useState(false);
   const [rm, setRm] = useState(null); // parte de «lo que te sobra cada mes» que se está escribiendo: { i, tipo, id, monto, nombre }
   const [verImp, setVerImp] = useState(false);
@@ -372,18 +375,25 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
         celdas={cels(x.v, { caja: true, cada: (v, j) => ({ ...(noPaga || esRei ? valeDe(x, j) : { vale: 0 }), monto: esHoy && vt === j + 1 ? 0 : Number(rt[j + 1]) > 0.5 ? Number(rt[j + 1]) * (((cuenta[j]) || {}).factorHoy || 1) : apA(j + 1) > 0.5 ? apA(j + 1) : 0, tag: esHoy && vt === j + 1 ? tx("Vendes", "Sold") : Number(rt[j + 1]) > 0.5 ? tx("Retiras", "Withdraw") : apA(j + 1) > 0.5 ? tx("Le inviertes", "You invest") : tr[j + 1] != null ? (esRei ? tx("Recibes", "Receive") : tx("Cambia", "Changes")) : an === j + 1 ? tx("Nueva", "New") : "", tagColor: (tr[j + 1] != null || Number(rt[j + 1]) > 0.5 || apA(j + 1) > 0.5 || an === j + 1) && !(esHoy && vt === j + 1) ? C.am : C.gn, aria: esHoy ? `${tx("Abrir opciones de", "Open options for")} ${x.nombre} ${tx("en", "in")} ${AN[j]}` : undefined,
           onClick: !esHoy || demo ? undefined : () => { setAct(act && act.id === x.id && act.j === j ? null : { id: x.id, j }); up({ rentaNueva: tr[j + 1] != null ? miles(Math.round(tr[j + 1] * ixA(j))) : "", retiro: Number(rt[j + 1]) > 0.5 ? miles(Math.round(rt[j + 1] * ((cuenta[j] || {}).factorHoy || 1))) : "", invMonto: apA(j + 1) > 0.5 ? miles(Math.round(apA(j + 1))) : "", invRenta: "", invDesde: "", invHasta: "" }); } }) })} />
       {fic && fic.tipo === "inv" && fic.id === x.id && puedeDatos ? fichaInversion(x) : null}
-      {abierta ? opciones({ x, j: act.j, vt, tr, rt, esRei, apA }) : null}</div>; };
+      {abierta ? opciones({ x, j: act.j, vt, tr, rt, esRei, apA }) : null}
+      {notaVenta && notaVenta.id === x.id && !abierta ? (() => { const jn = notaVenta.j, cj = cuenta[jn] || {}, l = (cj.llegan || []).find((q) => q && q.id === x.id), yv = AN[jn];
+        return <div role="status" style={{ margin: "0 0 4px 14px", maxWidth: 1060, border: `1px solid ${C.gn}`, borderRadius: 10, padding: "10px 14px", background: "rgba(0,200,5,0.06)", display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
+          <span style={{ fontSize: 14, color: C.tx, lineHeight: 1.5 }}>{notaVenta.tipo === "retiro" ? tx(`Retiras de ${x.nombre} en ${yv}.`, `You withdraw from ${x.nombre} in ${yv}.`) : tx(`Vendes ${x.nombre} en ${yv}.`, `You sell ${x.nombre} in ${yv}.`)} {l && l.monto > 0.5 ? tx(`Te llegan ${plata(l.monto)} a tu capital disponible de ${yv}.`, `${plata(l.monto)} goes to your ${yv} available capital.`) : tx(`Lo que recibes queda en tu capital disponible de ${yv}.`, `What you get goes to your ${yv} available capital.`)} {tx("Puedes seguir vendiendo; al final repartes la plata de cada año en el paso 2.", "Keep selling if you want; at the end, allocate each year's money in step 2.")}</span>
+          <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" style={btn2} onClick={() => { setNotaVenta(null); elegirAnio(jn); irA("f10-capital"); }}>{tx(`Repartir la plata de ${yv}`, `Allocate ${yv} money`)}</button>
+            <button type="button" style={lnk} onClick={() => setNotaVenta(null)}>{tx("Seguir en la tabla", "Stay in the table")}</button></span>
+        </div>; })() : null}</div>; };
 
   function opciones({ x, j, vt, tr, rt = {}, esRei, apA = () => 0 }) {
     const yy = AN[j], vendida = vt === j + 1, ya = vt && vt <= j + 1, cap = (cuenta[j] || {}).porInvertir || 0;
     const vender = () => { pon((p) => { const o = { ...(p.decisiones || {}) }; if (vendida) delete o[x.id]; else o[x.id] = j === 0 ? { accion: "vende" } : { accion: "termina", desde: j + 1 }; return { decisiones: o }; }); setAct(null);
-      if (!vendida) { setSel(j); up({ monto: "", montoT: false, tipo: "nueva" }); setAviso({ ok: true, txt: tx(`Vendes ${x.nombre} en ${yy}. Aquí decides qué haces con esa plata.`, `You sell ${x.nombre} in ${yy}. Decide here what to do with that money.`) }); irA("f10-capital"); } };
+      setNotaVenta(vendida ? null : { id: x.id, j, tipo: "venta" }); };
     const tramo = (val) => { pon((p) => { const o = { ...(p.rentasAnio || {}) }, q = { ...(o[x.id] || {}) }; if (val == null) delete q[j + 1]; else q[j + 1] = val / ixA(j); o[x.id] = q; return { rentasAnio: o }; }); setAct(null); };
     // 26-nov-2026 (Santiago: "¿y si uno quiere disponer de esa renta en algún año o hacer un retiro?"). En una inversión que se
     // reinvierte: recibir plata de ella cada mes desde un año, o retirar una parte en un año. Las dos salen de la inversión.
     const facJ = (cuenta[j] || {}).factorHoy || 1, hayRet = Number(rt[j + 1]) > 0.5, rindeMes = (x.cr[j] || 0) / 12 + (x.v[j] || 0), valeJ = x.val[j] || 0;
     const retirar = (val) => { pon((p) => { const o = { ...(p.retirosActivos || {}) }, q = { ...(o[x.id] || {}) }; if (val == null) delete q[j + 1]; else q[j + 1] = val / facJ; o[x.id] = q; return { retirosActivos: o }; }); setAct(null);
-      if (val != null) { setSel(j); up({ monto: "", montoT: false, tipo: "nueva" }); setAviso({ ok: true, txt: tx(`Retiras ${plata(val)} de ${x.nombre} en ${yy}. Aquí decides qué haces con esa plata.`, `You withdraw ${plata(val)} from ${x.nombre} in ${yy}. Decide here what to do with that money.`) }); irA("f10-capital"); } };
+      setNotaVenta(val != null ? { id: x.id, j, tipo: "retiro" } : null); };
     const opB = esRei
       ? <Op letra="B" titulo={tx(`Recibir plata de ella cada mes`, `Get money from it every month`)} txt={ya ? tx("No aplica: ya está vendida ese año.", "N/A: it's already sold that year.") : tx(`Hoy lo que rinde se queda invertido. Escribe cuánto quieres recibir al mes desde ${yy}: entra a «Flujo de caja al mes» y sale de la inversión, que crecerá más despacio. En ${yy} rinde cerca de ${plata(rindeMes)} al mes; si recibes más que eso, la inversión se va gastando.`, `Today its return stays invested. Enter how much you want monthly from ${yy}: it goes to "Left each month" and comes out of the investment, which will grow more slowly. In ${yy} it earns about ${plata(rindeMes)} a month; if you take more, the investment shrinks.`)}>
           {ya ? null : <><Campo etiqueta={tx(`Desde ${yy} recibes al mes`, `From ${yy} you receive monthly`)}><Txt id="f10-renta-nueva" value={f.rentaNueva} on={(v) => up({ rentaNueva: v })} ph={tx("Ej.: 5.000.000", "E.g. 5,000,000")} w="100%" plataIn /></Campo>
