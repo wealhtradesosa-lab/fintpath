@@ -361,6 +361,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       pctTerreno: inv.pctTerreno != null ? String(inv.pctTerreno) : "",
       va: String(getVArw(inv) || ""),
       vc: String(getVCrw(inv) || ""),
+      costoFiscal: inv.costoFiscal != null ? String(inv.costoFiscal) : "",
       tasa: String(inv.tasa || ""),
       plazo: Number(inv.venceAnio) > 0 ? "si" : "no", venceAnio: inv.venceAnio ? String(inv.venceAnio) : "", venceMes: inv.venceMes ? String(inv.venceMes) : "",
       valorizacionPct: inv.valorizacionPct != null ? String(inv.valorizacionPct) : "",
@@ -423,6 +424,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       tipo: form.tipo || "Other",
       va,
       vc: Math.abs(parseFloat(form.vc)) || 0,
+      costoFiscal: String(form.costoFiscal ?? "").trim() !== "" && Number.isFinite(parseFloat(form.costoFiscal)) ? Math.abs(parseFloat(form.costoFiscal)) : undefined,
       moneda: form.moneda || "COP",
       tasa,
       // Origen de la renta: manual (el usuario escribió el %) | derivada (arriendo×12÷valor). Desde el 28-nov-2026 las dos son brutas: los gastos conectados se restan siempre.
@@ -800,6 +802,9 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
               <In l="¿En qué moneda está el valor?" value={form.moneda || "COP"} onChange={(v) => setForm((p) => ({ ...p, moneda: v }))} options={[{v:"COP",l:"COP (pesos)"},{v:"USD",l:"USD (se convierte a la TRM)"}]} />
               <In l="¿Cuánto vale hoy?" value={form.va} onChange={(v) => setForm((p) => ({ ...p, va: v }))} type="number" placeholder="0" />
               <In l="¿Cuánto te costó?" value={form.vc} onChange={(v) => setForm((p) => ({ ...p, vc: v }))} type="number" placeholder="0" />
+              {/* 6-dic-2026 (Santiago: "al poner un activo poder poner valor de compra, valor registrado en la declaración y posible valor de venta,
+                  para estimar siempre la ganancia ocasional"). El costo fiscal (opcional) es el que usa el impuesto por vender; si no está, el de compra. */}
+              <In l="Costo fiscal: como está en tu declaración (opcional)" value={form.costoFiscal ?? ""} onChange={(v) => setForm((p) => ({ ...p, costoFiscal: v }))} type="number" placeholder="Si lo dejas vacío, se usa lo que te costó" />
               {/* ALERTA ANTI-TYPO (20-jul-2026, Santiago): Puerto Madero quedó
                   con valor $11.7M vs costo $4.5B → ganancia -$4.5B por ceros
                   faltantes. Si el valor actual es <10% del costo, avisamos. */}

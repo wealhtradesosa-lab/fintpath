@@ -35,10 +35,10 @@ export function mapaConexiones(user = {}, cfg = {}) {
   const ingL = user.ingresos || [], ingresos = [];
   ingL.forEach((i, k) => {
     if (!i || i.sim === false) return;
-    const key = claveIngreso(ingL, k), activoId = i.activoId && existe.has(i.activoId) ? i.activoId : null, sugiere = activoId ? null : una(sugIng[key]);
+    const key = claveIngreso(ingL, k), activoId = i.activoId && existe.has(i.activoId) ? i.activoId : null, sugiere = activoId || i.sinActivo ? null : una(sugIng[key]);
     const pareceDeActivo = !esLaboral(i) && (ING_DE_ACTIVO.test(sinT(`${i.categoria || ""} ${i.nombre || ""}`)) || /^(CAP_|DIV_|NOL_ARRIENDO_)/.test(String(i.fiscalCode || "")));
     const x = { k, key, nombre: i.nombre || i.categoria || "", mensual: montoPromedioMensual(i) * fx(i), activoId, sugiere, desdePatrimonio: !!i.desdePatrimonio,
-      estado: activoId ? "conectado" : !esLaboral(i) && (sugiere || pareceDeActivo) ? "revisar" : "libre" };
+      sinActivo: !!i.sinActivo, estado: activoId ? "conectado" : i.sinActivo ? "libre" : !esLaboral(i) && (sugiere || pareceDeActivo) ? "revisar" : "libre" };
     ingresos.push(x);
     if (activoId) activos[activoId].ingresos.push(x); else if (sugiere) activos[sugiere].sugeridos.push({ tipo: "ingreso", ...x });
   });
@@ -46,9 +46,9 @@ export function mapaConexiones(user = {}, cfg = {}) {
   const gastos = [];
   Object.entries(user.gastos || user.gas || {}).forEach(([cat, items]) => (items || []).forEach((g, idx) => {
     if (!g || g.sim === false) return;
-    const key = claveGasto(cat, items, idx), nombre = g.c || g.n || g.nombre || cat, activoId = g.activoId && existe.has(g.activoId) ? g.activoId : null, sugiere = activoId ? null : una(sugGas[key]);
+    const key = claveGasto(cat, items, idx), nombre = g.c || g.n || g.nombre || cat, activoId = g.activoId && existe.has(g.activoId) ? g.activoId : null, sugiere = activoId || g.sinActivo ? null : una(sugGas[key]);
     const x = { cat, idx, key, nombre, mensual: montoPromedioMensual(g) * fx(g), activoId, sugiere,
-      estado: activoId ? "conectado" : sugiere || GAS_DE_ACTIVO.test(sinT(nombre)) ? "revisar" : "libre" };
+      sinActivo: !!g.sinActivo, estado: activoId ? "conectado" : g.sinActivo ? "libre" : sugiere || GAS_DE_ACTIVO.test(sinT(nombre)) ? "revisar" : "libre" };
     gastos.push(x);
     if (activoId) activos[activoId].gastos.push(x); else if (sugiere) activos[sugiere].sugeridos.push({ tipo: "gasto", ...x });
   }));
@@ -57,9 +57,9 @@ export function mapaConexiones(user = {}, cfg = {}) {
   (user.deu || []).forEach((d, k) => {
     if (!d || d.sim === false) return;
     const nombre = d.n || d.nombre || "", de = deudaActivo(d, cfg), activoId = de && existe.has(de) ? de : null;
-    const sg = activoId ? null : sugerirActivoDeDeuda(nombre, inv), sugiere = sg ? (typeof sg === "string" ? sg : sg.id) || null : null;
+    const sg = activoId || d.sinActivo ? null : sugerirActivoDeDeuda(nombre, inv), sugiere = sg ? (typeof sg === "string" ? sg : sg.id) || null : null;
     const x = { k, id: d.id, nombre, saldo: (Number(d.mt ?? d.saldo) || 0) * fx(d), cuota: (Number(d.pg ?? d.pago) || 0) * fx(d), activoId, sugiere: sugiere && existe.has(sugiere) ? sugiere : null,
-      estado: activoId ? "conectado" : (sugiere && existe.has(sugiere)) || DEU_DE_ACTIVO.test(sinT(nombre + " " + (d.tp || d.tipo || ""))) ? "revisar" : "libre" };
+      sinActivo: !!d.sinActivo, estado: activoId ? "conectado" : d.sinActivo ? "libre" : (sugiere && existe.has(sugiere)) || DEU_DE_ACTIVO.test(sinT(nombre + " " + (d.tp || d.tipo || ""))) ? "revisar" : "libre" };
     deudas.push(x);
     if (activoId) activos[activoId].deudas.push(x); else if (x.sugiere) activos[x.sugiere].sugeridos.push({ tipo: "deuda", ...x });
   });
