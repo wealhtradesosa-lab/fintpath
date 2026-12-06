@@ -41,6 +41,25 @@ describe("Lo que viene desde la tabla", () => {
     expect(g).toBeTruthy();
     expect(g.v[1]).toBe(0);
     expect(g.v[2]).toBeGreaterThan(9e6);
-    expect(h).toContain("¿Viene algo nuevo en estos años?");
+    expect(h).toContain("2 · Proyecta lo nuevo");
+  });
+});
+
+describe("Proyectar lo nuevo (paso 2)", () => {
+  const html2 = (user, cfg) => { const r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg); return { r, h: renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true })).replace(/<!-- -->/g, "") }; };
+  it("lo creado en el escenario es un renglón de la tabla, marcado y con Cambiar / Eliminar", () => {
+    const cfg = { futuros: { ingresos: [{ nombre: "Pensión Ana", mensual: 24e6, desde: 3 }], activos: [], gastos: [{ nombre: "Universidad de Emilio", anual: 120e6, desde: 3, anios: 4 }] } };
+    const { r, h } = html2({ ...base, deu: [] }, cfg);
+    const i = filasDelPlan(r).ing.find((x) => x.nombre === "Pensión Ana");
+    expect(i.id).toBe("fut_0");
+    expect(i.v[1]).toBe(0); expect(i.v[2]).toBeGreaterThan(20e6);
+    expect(h).toContain("Nuevo en este escenario");
+    expect(h).toContain("+ Un ingreso nuevo"); expect(h).toContain("+ Un gasto nuevo"); expect(h).toContain("+ Una inversión nueva");
+    expect(h).not.toContain("¿Viene algo nuevo en estos años?");
+  });
+  it("un ingreso nuevo puede salir de una inversión y lo dice en su renglón", () => {
+    const cfg = { futuros: { ingresos: [{ nombre: "Arriendo local", mensual: 5e6, desde: 3, activoId: "lo" }], activos: [], gastos: [] } };
+    const { h } = html2({ ...base, deu: [] }, cfg);
+    expect(h).toContain("sale de Local Macarena");
   });
 });

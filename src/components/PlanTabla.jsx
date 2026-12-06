@@ -99,7 +99,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const M = useMemo(() => filasDelPlan(r), [r]);
   const N = M.N, AN = useMemo(() => Array.from({ length: N }, (_, j) => anioCal(j + 1)), [N]);
   const [sel, setSel] = useState(Math.max(0, (Number(anioInicial) || 1) - 1));
-  const [abre, setAbre] = useState({ ing: false, inv: true, rei: true, bie: true, gas: undefined, deu: undefined, val: false }); // gas sin decidir: se abre solo si hay gastos que vienen // deu sin decidir: se abre solo si hay una deuda sin cuota ni año de pago
+  const [abre, setAbre] = useState({ ing: undefined, inv: true, rei: true, bie: true, gas: undefined, deu: undefined, val: false }); // gas sin decidir: se abre solo si hay gastos que vienen // deu sin decidir: se abre solo si hay una deuda sin cuota ni año de pago
   const [act, setAct] = useState(null); // { id, j }: la inversión y el año que se están cambiando
   const [f, setF] = useState(FORM0);
   const [aviso, setAviso] = useState(null); // { ok, txt }
@@ -125,8 +125,10 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   // 6-dic-2026 (Santiago: "¿por qué no veo en gastos las pensiones y la universidad de mis hijos? ¿dónde se crean esos gastos futuros?").
   // En la tabla no había dónde crear lo que viene. Ahora, arriba de los bloques: «+ Un gasto que viene» y «+ Un ingreso que viene».
   const [lqv, setLqv] = useState(null);
+  const [lqvErr, setLqvErr] = useState("");
   // 6-dic-2026 (Santiago: "agregué gastos e ingresos proyectados y no se ven en la tabla"): estaban, pero con el bloque cerrado. Si hay
   // gastos que vienen, el bloque Gastos se abre solo; al agregar uno, se abre su bloque.
+  const hayIngFut = ((cfg.futuros || {}).ingresos || []).some((x) => x && Number(x.mensual) > 0);
   const hayGastoFut = ((cfg.futuros || {}).gastos || []).some((x) => x && Number(x.anual) > 0); // { tipo: "gasto" | "ingreso", nombre, mensual, desde, hasta } // "capital" | "mes" | null (se escoge sola)
   const [verCuenta, setVerCuenta] = useState(!!cuentaAbierta || !!todoAbierto); // { id, j, tipo: "venta" | "retiro" }
   const [verSobra, setVerSobra] = useState(false);
@@ -333,9 +335,55 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   // ── Paso 1: las filas ──
   const cels = (vals, o = {}) => soloSel(vals.map((v, j) => <Celda key={j} v={v} sel={j === sel} {...o} {...(o.cada ? o.cada(v, j) : {})} />));
   const suma = (rows) => AN.map((_, j) => rows.reduce((s, x) => s + x.v[j], 0));
+  // 6-dic-2026 (Santiago: "en la creación de gastos o ingresos futuros eso no está bien desarrollado"; "hice esto y solo creó una lista";
+  // "debería poder crear un ingreso nuevo, un gasto nuevo desde cero que no esté asociado a nada, como sí puede estar asociado a un activo
+  // que empieza a rentar"). Ya no hay una lista aparte: se crea dentro del bloque Ingresos o Gastos, queda como un renglón más de la tabla
+  // con su año de inicio y fin, y se edita o elimina desde ese renglón. Un ingreso puede venir de una inversión (se va si la vendes).
+  const fuIng = (cfg.futuros || {}).ingresos || [], fuGas = (cfg.futuros || {}).gastos || [];
+  const activosLqv = (r.activos || []).filter((a) => a && a.id && a.nombre && !String(a.id).startsWith("c_"));
+  const nombreActivo = (id) => (activosLqv.find((a) => a.id === id) || (r.vendidos || []).find((a) => a && a.id === id) || {}).nombre || "";
+  const futDeFila = (x, campo) => { const esI = campo === "ingresosTerminan", m = String(x.id).match(esI ? /^fut_(\d+)$/ : /^gfut_(\d+)_/); if (!m) return null;
+    const k = Number(m[1]), lista = esI ? fuIng : fuGas, o = lista[k]; return k < lista.length && o ? { k, o, esI } : { deDatos: true, esI }; };
+  const quitarFut = (tipo, k) => pon((p) => { const f0 = { ingresos: [], activos: [], gastos: [], ...(p.futuros || {}) }; return { futuros: { ...f0, [tipo]: (f0[tipo] || []).filter((_, z) => z !== k) } }; });
+  const editarFut = (esI, k, o) => setLqv(esI ? { tipo: "ingreso", k, nombre: o.nombre || "", mensual: miles(Math.round(Number(o.mensual) || 0)), desde: String(Math.round(Number(o.desde)) || 1), hasta: o.hasta ? String(Math.round(Number(o.hasta))) : "", activoId: o.activoId || "" }
+    : { tipo: "gasto", k, nombre: o.nombre || "", mensual: miles(Math.round((Number(o.anual) || 0) / 12)), desde: String(Math.round(Number(o.desde)) || 1), hasta: o.anios ? String((Math.round(Number(o.desde)) || 1) + Math.round(Number(o.anios)) - 1) : "" });
+  const guardarFut = () => { if (!lqv) return; const m = leer(lqv.mensual), d = Number(lqv.desde) || 1, h0 = lqv.hasta === "" || lqv.hasta == null ? null : Number(lqv.hasta), h = h0 && h0 >= d ? h0 : null, nom = String(lqv.nombre || "").trim();
+    if (!(m > 0) || !nom) { setLqvErr(!nom ? tx("Escribe un nombre.", "Enter a name.") : tx("Escribe cuánto es al mes.", "Enter the monthly amount.")); return; }
+    const esG = lqv.tipo === "gasto", k = lqv.k;
+    pon((p) => { const f0 = { ingresos: [], activos: [], gastos: [], ...(p.futuros || {}) }, campo = esG ? "gastos" : "ingresos", lista = [...(f0[campo] || [])], prev = k != null ? lista[k] || {} : {};
+      let nuevo;
+      if (esG) { nuevo = { ...prev, nombre: nom, anual: m * 12, desde: d }; delete nuevo.anios; if (h) nuevo.anios = h - d + 1; }
+      else { nuevo = { ...prev, nombre: nom, mensual: m, desde: d }; delete nuevo.hasta; if (h) nuevo.hasta = h; if (lqv.activoId) nuevo.activoId = lqv.activoId; else delete nuevo.activoId; }
+      if (k != null && k < lista.length) lista[k] = nuevo; else lista.push(nuevo);
+      return { futuros: { ...f0, [campo]: lista } }; });
+    setAbre((a) => ({ ...a, [esG ? "gas" : "ing"]: true })); irA("f10-tabla");
+    const cuando = `${d <= 1 ? tx("desde hoy", "from today") : tx(`desde ${AN[d - 1]}`, `from ${AN[d - 1]}`)}${h ? tx(` hasta ${AN[h - 1]}`, ` until ${AN[h - 1]}`) : ""}`;
+    setHecho(tx(`Listo: «${nom}» ${esG ? "sale" : "entra"} ${cuando}. Es un renglón más del bloque ${esG ? "Gastos" : "Ingresos"} y cuenta en el resultado de cada año.`, `Done: "${nom}" ${cuando}. It's now a row in ${esG ? "Expenses" : "Income"}.`)); setLqv(null); setLqvErr(""); };
+  const formFut = (tipo) => { const esG = tipo === "gasto", abierto = lqv && lqv.tipo === tipo;
+    if (demo) return null;
+    if (!abierto) return null;
+    const editando = lqv.k != null;
+    return <div id={"f10-nuevo-" + tipo} style={{ border: `2px solid ${esG ? C.rd : C.gn}`, borderRadius: 12, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ fontSize: 15, fontWeight: 700, color: C.tx }}>{editando ? (esG ? tx("Cambiar este gasto", "Edit this expense") : tx("Cambiar este ingreso", "Edit this income")) : esG ? tx("Un gasto nuevo en este escenario", "A new expense in this scenario") : tx("Un ingreso nuevo en este escenario", "New income in this scenario")}</div>
+      <div style={{ fontSize: 13, color: C.tx2, lineHeight: 1.5 }}>{esG ? tx("Ej.: la universidad de un hijo, un carro, un arriendo. Escoge el año en que empieza y, si tiene, en el que termina. Solo cambia este escenario: tu página Gastos no se toca.", "E.g. college, a car, rent. Pick the start year and, if any, the end year. Only this scenario changes.") : tx("Ej.: una pensión, un trabajo nuevo, un arriendo que empieza. Puede no venir de nada en particular o de una de tus inversiones (si la vendes en el escenario, ese ingreso se va con ella). Solo cambia este escenario: tu página Ingresos no se toca.", "E.g. a pension, a new job, new rent. It can come from nothing in particular or from one of your investments. Only this scenario changes.")}</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
+        <Campo etiqueta={esG ? tx("¿Qué gasto?", "Which expense?") : tx("¿Qué ingreso?", "Which income?")}><Txt id="f10-lqv-nombre" value={lqv.nombre} on={(v) => setLqv((p) => ({ ...p, nombre: v }))} ph={esG ? tx("Ej.: Universidad de Emilio", "E.g. College") : tx("Ej.: Pensión", "E.g. Pension")} /></Campo>
+        <Campo etiqueta={tx("¿Cuánto al mes? (pesos de hoy)", "How much a month? (today's money)")}><Txt id="f10-lqv-mensual" value={lqv.mensual} on={(v) => setLqv((p) => ({ ...p, mensual: v }))} ph="0" plataIn /></Campo>
+        <Campo etiqueta={tx("Empieza en", "Starts in")}><Sel id="f10-lqv-desde" value={String(lqv.desde || 1)} on={(v) => setLqv((p) => ({ ...p, desde: v, hasta: p.hasta && Number(p.hasta) < Number(v) ? "" : p.hasta }))} ops={AN.map((a, q) => [String(q + 1), q === 0 ? tx(`${a} (hoy)`, `${a} (now)`) : String(a)])} /></Campo>
+        <Campo etiqueta={tx("Termina en", "Ends in")}><Sel id="f10-lqv-hasta" value={lqv.hasta == null ? "" : String(lqv.hasta)} on={(v) => setLqv((p) => ({ ...p, hasta: v }))} ops={[["", tx("Sigue siempre", "Never ends")], ...AN.map((a, q) => [String(q + 1), String(a)]).filter((_, q) => q + 1 >= (Number(lqv.desde) || 1))]} /></Campo>
+        {!esG ? <Campo etiqueta={tx("¿De dónde sale?", "Where does it come from?")}><Sel id="f10-lqv-activo" value={lqv.activoId || ""} on={(v) => setLqv((p) => ({ ...p, activoId: v }))} ops={[["", tx("De nada en particular", "Nothing in particular")], ...activosLqv.map((a) => [a.id, tx(`De ${a.nombre}`, `From ${a.nombre}`)])]} /></Campo> : null}
+      </div>
+      {lqvErr ? <div role="alert" style={{ fontSize: 13, color: C.rd }}>{lqvErr}</div> : null}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+        <button type="button" style={btn1} onClick={guardarFut}>{editando ? tx("Guardar cambios", "Save changes") : esG ? tx("Agregar el gasto", "Add the expense") : tx("Agregar el ingreso", "Add the income")}</button>
+        <button type="button" style={lnk} onClick={() => { setLqv(null); setLqvErr(""); }}>{tx("Cancelar", "Cancel")}</button></div>
+    </div>; };
   const filaTermina = (x, campo, etq) => { const key = x.key, fin = key ? (cfg[campo] || {})[key] : null;
     const tipoF = campo === "ingresosTerminan" ? "ingreso" : "gasto", itF = key ? (tipoF === "ingreso" ? mapa.ingresos : mapa.gastos).find((q) => q.key === key) : null, abiertaI = !!itF && puedeDatos && fic && fic.tipo === tipoF && fic.id === x.id;
-    const txtSub = !key ? tx("Empieza más adelante", "Starts later") : fin ? `${etq} ${AN[fin - 1]}` : tx("Toca un año para terminarlo", "Tap a year to end it");
+    const fu = !key ? futDeFila(x, campo) : null, rangoFu = (d, h) => (h ? tx(`de ${AN[d - 1] || ""} a ${AN[h - 1] || ""}`, `${AN[d - 1] || ""}–${AN[h - 1] || ""}`) : tx(`desde ${AN[d - 1] || ""}`, `from ${AN[d - 1] || ""}`));
+    const txtSub = !key ? (fu && fu.o ? <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><b style={{ color: C.am }}>{tx("Nuevo en este escenario", "New in this scenario")}</b>{" · "}{fu.esI ? rangoFu(Math.round(Number(fu.o.desde)) || 1, fu.o.hasta ? Math.round(Number(fu.o.hasta)) : null) : rangoFu(Math.round(Number(fu.o.desde)) || 1, fu.o.anios ? (Math.round(Number(fu.o.desde)) || 1) + Math.round(Number(fu.o.anios)) - 1 : null)}{fu.esI && fu.o.activoId && nombreActivo(fu.o.activoId) ? tx(` · sale de ${nombreActivo(fu.o.activoId)}`, ` · from ${nombreActivo(fu.o.activoId)}`) : ""}
+        {demo ? null : <><button type="button" style={lnk} onClick={() => { setLqvErr(""); editarFut(fu.esI, fu.k, fu.o); irA("f10-proyecta"); }}>{tx("Cambiar", "Edit")}</button><button type="button" style={lnk} onClick={() => quitarFut(fu.esI ? "ingresos" : "gastos", fu.k)}>{tx("Eliminar", "Delete")}</button></>}</span>
+      : fu && fu.deDatos ? tx(`Empieza más adelante · viene de tu página ${fu.esI ? "Ingresos" : "Gastos"} (ahí lo cambias)`, `Starts later · from your ${fu.esI ? "Income" : "Expenses"} page`) : tx("Empieza más adelante", "Starts later")) : fin ? `${etq} ${AN[fin - 1]}` : tx("Toca un año para terminarlo", "Tap a year to end it");
     // 30-nov-2026 (Santiago: "¿por qué uno no puede editar en el creador de escenarios los gastos…? solo deja terminar o eliminar";
     // "por ejemplo disminuye arriendo y no me deja"). Cambiar el valor al mes en este escenario, desde hoy o desde un año: desde hoy va
     // en cfg.gastoHoy / cfg.ingresoHoy; desde un año siguiente (solo gastos) en cfg.gastoCambia. Egresos e Ingresos no se tocan.
@@ -519,7 +567,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   return <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 16, justifyContent: "space-between", alignItems: "flex-start" }}>
       <div style={{ flex: "1 1 520px", minWidth: 0 }}><h2 style={{ margin: 0, fontSize: 22, fontWeight: 600, color: C.tx }}>{tx("Tu plan en una pantalla", "Your plan on one screen")}</h2>
-        <div style={{ fontSize: 14, color: C.tx2, lineHeight: 1.5, marginTop: 6, maxWidth: 760 }}>{tx("Aquí está todo lo que tienes cargado, año por año. Sigue estos tres pasos. Nada de esto cambia tus páginas: solo arma este escenario.", "Everything you've entered, year by year. Follow these three steps. None of this changes your pages: it only builds this scenario.")}</div></div>
+        <div style={{ fontSize: 14, color: C.tx2, lineHeight: 1.5, marginTop: 6, maxWidth: 760 }}>{tx("Aquí está todo lo que tienes cargado, año por año. Sigue estos cuatro pasos. Nada de esto cambia tus páginas: solo arma este escenario.", "Everything you've entered, year by year. Follow these three steps. None of this changes your pages: it only builds this scenario.")}</div></div>
       {onVerPasos ? <button type="button" style={lnk} onClick={onVerPasos}>{tx("Ver el detalle paso a paso", "See the step-by-step detail")}</button> : null}
     </div>
 
@@ -541,45 +589,23 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     </div>
 
     <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: 12 }}>
-      {[[tx("Revisa tu tabla", "Review your table"), tx("Mira tus ingresos, inversiones, gastos y deudas. Toca un año en una inversión para venderla o liquidarla, cambiar lo que te paga o invertirle más dinero.", "Look at your income, investments, expenses and debts. Tap a year on an investment to sell it, change what it pays or invest more in it.")], [tx("Reparte tu capital disponible", "Allocate your available capital"), tx("Si vendes o liquidas algo, esa plata queda disponible ese año. Decide: inversión nueva, invertirle más a otra o pagar una deuda.", "When you sell something, that money is available that year. Decide: new investment, add to another, or pay a debt.")], [tx("Mira cómo queda cada año", "See how each year ends up"), tx("Abajo ves el capital que pasa de un año a otro y tu patrimonio. Arriba, si te alcanza cada mes.", "Below: the capital carried from year to year and your net worth. Above: whether each month is covered.")]].map(([a, b], i) =>
+      {[[tx("Revisa y organiza lo que tienes", "Review and organize what you have"), tx("Tus ingresos, inversiones, gastos y deudas de hoy. Toca un año para vender o liquidar una inversión, cambiar lo que te paga o terminar un gasto.", "Your income, investments, expenses and debts today. Tap a year to sell, change what it pays or end an expense.")],
+        [tx("Proyecta lo nuevo", "Project what's new"), tx("Lo que va a llegar o empezar: un ingreso nuevo (una pensión), un gasto nuevo (la universidad) o una inversión nueva. Queda en la tabla.", "What will come: new income, a new expense or a new investment. It lands in the table.")],
+        [tx("Reparte tu plata de cada año", "Allocate each year's money"), tx("Lo que vendes y lo que te sobra cada mes: inversión nueva, invertirle más a otra, pagar una deuda o guardarlo.", "What you sell and your monthly surplus: new investment, add to another, pay a debt or save it.")],
+        [tx("Mira cómo queda cada año", "See how each year ends up"), tx("Abajo ves el capital que pasa de un año a otro y tu patrimonio. Arriba, si te alcanza cada mes.", "Below: capital carried from year to year and your net worth. Above: whether each month is covered.")]].map(([a, b], i) =>
         <li key={i} style={{ ...tarjeta, flex: "1 1 260px", minWidth: 0, display: "flex", gap: 12, alignItems: "flex-start", padding: "14px 16px" }}><span aria-hidden="true" style={{ flex: "none", width: 28, height: 28, borderRadius: 999, background: C.gn, color: "#000", fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center" }}>{i + 1}</span>
           <span><span style={{ fontSize: 14, fontWeight: 600, display: "block", color: C.tx }}>{a}</span><span style={{ fontSize: 13, color: C.tx2, lineHeight: 1.45, display: "block", marginTop: 2 }}>{b}</span></span></li>)}
     </ol>
 
     <section style={tarjeta} id="f10-tabla"><div style={{ overflowX: "auto" }}><div style={cajaTabla}>
       <Anios />
-      <T2 sub={tx("Promedio al mes de cada año. Abre cada categoría con la flecha.", "Monthly average for each year. Open each category with the arrow.")}>{tx("1 · Revisa tu tabla: ¿tus ingresos de cada mes cubren tus egresos?", "1 · Review your table: does your monthly income cover your spending?")}</T2>
+      <T2 sub={tx("Promedio al mes de cada año. Abre cada categoría con la flecha.", "Monthly average for each year. Open each category with the arrow.")}>{tx("1 · Revisa y organiza lo que tienes: ¿tus ingresos de cada mes cubren tus egresos?", "1 · Review and organize what you have: does your monthly income cover your spending?")}</T2>
       {!demo && pila.current.length ? <div style={{ position: "sticky", top: 6, zIndex: 3, display: "flex", justifyContent: "flex-end" }}><button type="button" id="f10-deshacer" style={{ ...btn2, background: C.bg }} onClick={deshacer}>{tx("↩ Deshacer el último cambio", "↩ Undo the last change")}</button></div> : null}
       {!demo && cfgLimpio && heredado > 0 ? <div id="f10-limpio" style={{ display: "flex", flexDirection: "column", gap: 8, border: `1px solid ${C.bd2}`, borderRadius: 10, padding: 12 }}>
         <div style={{ fontSize: 13, color: C.tx, lineHeight: 1.5 }}>{tx(`Este escenario ya tiene ${heredado} ${heredado === 1 ? "decisión guardada" : "decisiones guardadas"}: ventas, aportes, pagos o reglas. Las ves en la tabla. Si prefieres armarlo de nuevo solo con lo que tienes hoy:`, `This scenario already has ${heredado} saved decision(s): sales, contributions, payoffs or rules. You can see them in the table. If you would rather rebuild it from what you have today:`)}</div>
         {botonLimpio()}</div> : null}
       {hecho ? <div role="status" id="f10-hecho" style={{ fontSize: 13, lineHeight: 1.5, color: C.gn }}>{hecho}</div> : null}
-      {(() => { const fu = cfg.futuros || {}, gs = (fu.gastos || []).map((x, k) => ({ x, k })).filter((q) => q.x && Number(q.x.anual) > 0), is = (fu.ingresos || []).map((x, k) => ({ x, k })).filter((q) => q.x && Number(q.x.mensual) > 0 && !q.x.activoId);
-        const quitar = (tipo, k) => pon((p) => { const f0 = { ingresos: [], activos: [], gastos: [], ...(p.futuros || {}) }; return { futuros: { ...f0, [tipo]: (f0[tipo] || []).map((q, z) => (z === k ? null : q)).filter(Boolean) } }; });
-        const guardar = () => { const m = leer(lqv.mensual), d = Number(lqv.desde) || 1, h = lqv.hasta === "" || lqv.hasta == null ? null : Number(lqv.hasta); if (!(m > 0) || !String(lqv.nombre || "").trim()) return;
-          pon((p) => { const f0 = { ingresos: [], activos: [], gastos: [], ...(p.futuros || {}) };
-            if (lqv.tipo === "gasto") return { futuros: { ...f0, gastos: [...(f0.gastos || []), { nombre: lqv.nombre.trim(), anual: m * 12, desde: d, ...(h ? { anios: h - d + 1 } : {}) }] } };
-            return { futuros: { ...f0, ingresos: [...(f0.ingresos || []), { nombre: lqv.nombre.trim(), mensual: m, desde: d, ...(h ? { hasta: h } : {}) }] } }; });
-          setAbre((a) => ({ ...a, [lqv.tipo === "gasto" ? "gas" : "ing"]: true }));
-          setHecho(lqv.tipo === "gasto" ? tx(`Listo: «${lqv.nombre.trim()}» sale desde ${AN[d - 1]}${h ? ` hasta ${AN[h - 1]}` : ""}. Lo ves en el bloque Gastos.`, `Done: "${lqv.nombre.trim()}" added to Expenses.`) : tx(`Listo: «${lqv.nombre.trim()}» entra desde ${AN[d - 1]}${h ? ` hasta ${AN[h - 1]}` : ""}. Lo ves en el bloque Ingresos.`, `Done: "${lqv.nombre.trim()}" added to Income.`)); setLqv(null); };
-        const fila = (txt, onQ) => <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", fontSize: 13.5, color: C.tx, border: `1px solid ${C.bd}`, borderRadius: 8, padding: "6px 10px" }}><span>{txt}</span>{demo ? null : <button type="button" style={lnk} onClick={onQ}>{tx("Eliminar", "Delete")}</button>}</div>;
-        const rango = (d, h) => h ? tx(`de ${AN[d - 1] || ""} a ${AN[h - 1] || ""}`, `${AN[d - 1] || ""}–${AN[h - 1] || ""}`) : tx(`desde ${AN[d - 1] || ""}`, `from ${AN[d - 1] || ""}`);
-        return <div id="f10-lo-que-viene-tabla" style={{ border: `1px solid ${C.bd}`, borderRadius: 12, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: C.tx }}>{tx("¿Viene algo nuevo en estos años?", "Anything new coming in these years?")}</div>
-          <div style={{ fontSize: 13, color: C.tx2, lineHeight: 1.5 }}>{tx("Gastos que van a empezar (colegio o universidad de los hijos, un carro, un arriendo) o ingresos que van a llegar (una pensión, un arriendo nuevo). Escríbelos aquí y caen en su año en la tabla.", "Expenses that will start or income that will arrive. Add them here and they land in their year.")}</div>
-          {gs.map(({ x, k }) => <div key={"g" + k}>{fila(<><b style={{ color: C.rd }}>{tx("Gasto", "Expense")}</b> · {x.nombre} · {plata(Number(x.anual) / 12)} {tx("al mes", "a month")} · {rango(Math.round(Number(x.desde)) || 1, x.anios ? (Math.round(Number(x.desde)) || 1) + Math.round(Number(x.anios)) - 1 : null)}</>, () => quitar("gastos", k))}</div>)}
-          {is.map(({ x, k }) => <div key={"i" + k}>{fila(<><b style={{ color: C.gn }}>{tx("Ingreso", "Income")}</b> · {x.nombre} · {plata(Number(x.mensual))} {tx("al mes", "a month")} · {rango(Math.round(Number(x.desde)) || 1, x.hasta ? Math.round(Number(x.hasta)) : null)}</>, () => quitar("ingresos", k))}</div>)}
-          {demo ? null : lqv ? <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
-            <Campo etiqueta={lqv.tipo === "gasto" ? tx("¿Qué gasto?", "Which expense?") : tx("¿Qué ingreso?", "Which income?")}><Txt id="f10-lqv-nombre" value={lqv.nombre} on={(v) => setLqv((p) => ({ ...p, nombre: v }))} ph={lqv.tipo === "gasto" ? tx("Ej.: Universidad de Emilio", "E.g. College") : tx("Ej.: Pensión", "E.g. Pension")} /></Campo>
-            <Campo etiqueta={tx("¿Cuánto al mes? (pesos de hoy)", "How much a month? (today's money)")}><Txt id="f10-lqv-mensual" value={lqv.mensual} on={(v) => setLqv((p) => ({ ...p, mensual: v }))} ph="0" plataIn /></Campo>
-            <Campo etiqueta={tx("Desde", "From")}><Sel id="f10-lqv-desde" value={String(lqv.desde || 1)} on={(v) => setLqv((p) => ({ ...p, desde: v }))} ops={AN.map((a, q) => [String(q + 1), String(a)])} /></Campo>
-            <Campo etiqueta={tx("Hasta", "Until")}><Sel id="f10-lqv-hasta" value={lqv.hasta == null ? "" : String(lqv.hasta)} on={(v) => setLqv((p) => ({ ...p, hasta: v }))} ops={[["", tx("Sin fecha de fin", "No end date")], ...AN.map((a, q) => [String(q + 1), String(a)]).filter((_, q) => q + 1 >= (Number(lqv.desde) || 1))]} /></Campo>
-            <button type="button" style={btn1} onClick={guardar}>{tx("Agregar", "Add")}</button><button type="button" style={lnk} onClick={() => setLqv(null)}>{tx("Cancelar", "Cancel")}</button></div>
-            : <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              <button type="button" style={{ ...btn2, borderColor: C.rd, color: C.tx }} onClick={() => setLqv({ tipo: "gasto", nombre: "", mensual: "", desde: "1", hasta: "" })}>{tx("+ Un gasto que viene", "+ An upcoming expense")}</button>
-              <button type="button" style={{ ...btn2, borderColor: C.gn, color: C.tx }} onClick={() => setLqv({ tipo: "ingreso", nombre: "", mensual: "", desde: "1", hasta: "" })}>{tx("+ Un ingreso que viene", "+ Upcoming income")}</button></div>}
-        </div>; })()}
-      <Bloque abierto={!!abre.ing} alternar={() => setAbre((a) => ({ ...a, ing: !a.ing }))} nombre={tx("Ingresos", "Income")} sub={`${M.ing.length} ${M.ing.length === 1 ? tx("ingreso", "income") : tx("ingresos", "incomes")} · ${tx("salarios, honorarios y lo que no viene de una inversión", "salaries, fees and anything not from an investment")}`} totales={cels(suma(M.ing), { fuerte: true })}>{M.ing.map((x) => filaTermina(x, "ingresosTerminan", tx("Termina al empezar", "Ends at the start of")))}</Bloque>
+      <Bloque abierto={abre.ing ?? hayIngFut} alternar={() => setAbre((a) => ({ ...a, ing: !(a.ing ?? hayIngFut) }))} nombre={tx("Ingresos", "Income")} sub={`${M.ing.length} ${M.ing.length === 1 ? tx("ingreso", "income") : tx("ingresos", "incomes")} · ${tx("salarios, honorarios y lo que no viene de una inversión", "salaries, fees and anything not from an investment")}`} totales={cels(suma(M.ing), { fuerte: true })}>{M.ing.map((x) => filaTermina(x, "ingresosTerminan", tx("Termina al empezar", "Ends at the start of")))}</Bloque>
       <Bloque abierto={!!abre.inv} alternar={() => setAbre((a) => ({ ...a, inv: !a.inv }))} nombre={tx("Inversiones que te pagan al mes", "Investments that pay you monthly")} sub={`${pagan.length} ${tx("inversiones · es plata que te llega y puedes usar · toca un año para vender o cambiar lo que paga", "investments · money that reaches you · tap a year to sell or change its income")}`} totales={cels(suma(pagan), { fuerte: true })}>{pagan.map(filaInv)}</Bloque>
       {/* 26-nov-2026 (Santiago: "que separe rentas disponibles de lo que queda invertido"; "Ledger, IBKR, Meteora salen vacíos"). */}
       {reinvierten.length ? <Bloque abierto={!!abre.rei} alternar={() => setAbre((a) => ({ ...a, rei: !a.rei }))} nombre={tx("Inversiones que se reinvierten", "Investments that are reinvested")} sub={`${reinvierten.length} ${tx("inversiones · no te pagan al mes: lo que rinden se queda invertido y crece · aquí ves con cuánto empieza cada año; la primera casilla es lo que tienes hoy", "investments · no monthly income: their return stays invested and grows · here's what each year starts with; the first cell is what you have today")}`} totales={soloSel(AN.map((_, j) => <Celda key={j} v={0} sel={j === sel} vale={sumaVale(reinvierten, j)} valeTxt={txtVale(reinvierten, j)} />))}>{reinvierten.map(filaInv)}</Bloque> : null}
@@ -647,14 +673,28 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
 
     {/* 6-dic-2026 (Santiago: "primero organizar el tablero, luego cada año qué hacer con la plata de las ventas y los saldos de
         ingresos"). Paso 1 = la tabla (vender, cambiar, pagar deudas). Paso 2 = repartir año por año. Este botón separa los dos. */}
+    {/* 6-dic-2026 (Santiago: "¿en el 1-2-3 falta un proceso que es proyectar o crear ingresos, inversiones y gastos futuros?"; "uno en
+        cualquier escenario futuro mira lo que tiene, lo organiza y también proyecta lo nuevo"). Paso 2 propio: crear lo nuevo. */}
     {demo ? null : (() => { const jIni = cuenta.findIndex((x) => x && ((x.porInvertir || 0) > 1 || (x.llega || 0) > 0.5)), jd = jIni >= 0 ? jIni : 0;
-      return <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between", border: `1px solid ${C.bd}`, borderRadius: 12, padding: "12px 16px" }}>
-        <span style={{ fontSize: 14, color: C.tx, lineHeight: 1.5 }}>{tx("Paso 1: en la tabla decides qué vendes, qué cambia y qué deudas pagas. Cuando termines, pasa al paso 2 y reparte la plata de cada año.", "Step 1: in the table decide what you sell, what changes and which debts you pay. When done, go to step 2.")}</span>
-        <button type="button" style={{ ...btn1 }} onClick={() => { setNotaVenta(null); elegirAnio(jd); irA("f10-capital"); }}>{tx(`Terminé la tabla: repartir la plata (empieza en ${AN[jd]})`, `Done: allocate the money (from ${AN[jd]})`)}</button>
-      </div>; })()}
+      const nG = fuGas.filter((x) => x && Number(x.anual) > 0).length, nI = fuIng.filter((x) => x && Number(x.mensual) > 0).length;
+      const boton = (txt, color, onClick, id) => <button type="button" id={id} style={{ ...btn2, borderColor: color, color: C.tx, borderWidth: 2, fontWeight: 600 }} onClick={onClick}>{txt}</button>;
+      return <section id="f10-proyecta" style={{ ...tarjeta, scrollMarginTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+        <T2 sub={tx("Lo que todavía no tienes pero va a llegar o empezar: una pensión, la universidad de un hijo, un arriendo, una inversión que compras. Cada cosa nueva queda como un renglón más en la tabla de arriba, marcado «Nuevo en este escenario», y desde ahí la cambias o la eliminas.", "What you don't have yet but will come: a pension, college, rent, an investment you buy. Each new item becomes a row in the table above, marked \"New in this scenario\".")}>{tx("2 · Proyecta lo nuevo", "2 · Project what's new")}</T2>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          {boton(tx("+ Un ingreso nuevo", "+ New income"), C.gn, () => { setLqvErr(""); setLqv({ tipo: "ingreso", nombre: "", mensual: "", desde: "1", hasta: "", activoId: "" }); irA("f10-proyecta"); }, "f10-nuevo-ingreso-btn")}
+          {boton(tx("+ Un gasto nuevo", "+ New expense"), C.rd, () => { setLqvErr(""); setLqv({ tipo: "gasto", nombre: "", mensual: "", desde: "1", hasta: "" }); irA("f10-proyecta"); }, "f10-nuevo-gasto-btn")}
+          {boton(tx("+ Una inversión nueva", "+ New investment"), C.am, () => { setLqv(null); setNotaVenta(null); elegirAnio(sel); up({ tipo: "nueva" }); setHecho(tx(`Una inversión nueva se crea con plata de un año: escoge el año, la plata con que la compras y qué te paga.`, `A new investment is created with a year's money: pick the year, the amount and what it pays.`)); irA("f10-capital"); }, "f10-nueva-inv-btn")}
+        </div>
+        {lqv ? formFut(lqv.tipo) : null}
+        {nG + nI > 0 && !lqv ? <div style={{ fontSize: 13, color: C.tx2, lineHeight: 1.5 }}>{tx(`En este escenario ya proyectaste ${nI} ${nI === 1 ? "ingreso" : "ingresos"} y ${nG} ${nG === 1 ? "gasto" : "gastos"} nuevos: están en la tabla, en los bloques Ingresos y Gastos, con la marca «Nuevo en este escenario».`, `You've projected ${nI} new income items and ${nG} new expenses: they're in the table.`)}</div> : null}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between", borderTop: `1px solid ${C.bd}`, paddingTop: 12 }}>
+          <span style={{ fontSize: 14, color: C.tx, lineHeight: 1.5 }}>{tx("Cuando tengas lo de hoy organizado y lo nuevo proyectado, pasa al paso 3: qué haces con la plata de cada año.", "When today's items are organized and what's new is projected, go to step 3.")}</span>
+          <button type="button" style={{ ...btn1 }} onClick={() => { setNotaVenta(null); elegirAnio(jd); irA("f10-capital"); }}>{tx(`Sigue: 3 · repartir la plata (empieza en ${AN[jd]})`, `Next: 3 · allocate the money (from ${AN[jd]})`)}</button>
+        </div>
+      </section>; })()}
     <section id="f10-capital" style={{ ...tarjeta, scrollMarginTop: 12, borderColor: hayCapital ? C.gn : C.bd, display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
-        <T2 sub={tx("Elige el año con los botones. Luego, en orden: qué haces con lo que vendiste y qué haces con tu flujo de caja.", "Pick the year. Then, in order: what you do with what you sold and with your cash flow.")}>{tx(`2 · ¿Qué haces con tu plata de ${y}?`, `2 · What do you do with your ${y} money?`)}</T2>
+        <T2 sub={tx("Elige el año con los botones. Luego, en orden: qué haces con lo que vendiste y qué haces con tu flujo de caja.", "Pick the year. Then, in order: what you do with what you sold and with your cash flow.")}>{tx(`3 · ¿Qué haces con tu plata de ${y}?`, `3 · What do you do with your ${y} money?`)}</T2>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{AN.map((a, j) => <button key={a} type="button" aria-pressed={j === sel} onClick={() => elegirAnio(j)} style={{ minHeight: 44, padding: "0 10px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer", border: `1px solid ${j === sel ? C.gn : C.bd}`, background: j === sel ? "rgba(0,200,5,0.16)" : "transparent", color: j === sel ? C.gn : C.tx }}>{a}</button>)}</div>
       </div>
       {/* 30-nov-2026 (Santiago: "es muy confuso ver claramente cómo queda cada año"). Arriba del paso 2, la radiografía del año en una
@@ -896,7 +936,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
 
     <section style={tarjeta}><div style={{ overflowX: "auto" }}><div style={cajaTabla}>
       <Anios />
-      <T2 sub={tx("Plata para invertir, pagar deudas o guardar. Aquí las cifras son del año completo, no del mes.", "Money to invest, pay debts or keep. These are full-year figures, not monthly.")}>{tx("3 · Mira cómo queda cada año: tu capital disponible", "3 · See how each year ends up: your available capital")}</T2>
+      <T2 sub={tx("Plata para invertir, pagar deudas o guardar. Aquí las cifras son del año completo, no del mes.", "Money to invest, pay debts or keep. These are full-year figures, not monthly.")}>{tx("4 · Mira cómo queda cada año: tu capital disponible", "4 · See how each year ends up: your available capital")}</T2>
       <Fila nombre={tx("Traes del año anterior", "Carried from the previous year")} celdas={cels(cuenta.map((x) => x.antes), { caja: true })} />
       <Fila nombre={tx("+ Te llega por ventas y retiros", "+ From sales and withdrawals")} celdas={cels(cuenta.map((x) => x.llega), { caja: true })} />
       <Fila nombre={tx("+ Te sobra o − te falta en el año", "+ Surplus or − shortfall during the year")} sub={tx("Tu flujo de caja al mes, por 12. Si te falta, sale de tu capital de ese año.", "Your monthly cash flow, times 12. A shortfall comes out of that year's capital.")} celdas={cels(cuenta.map((x) => x.flujo), { caja: true, cada: (v) => (v < -0.5 ? { tag: tx("Te falta", "Short"), tagColor: C.rd } : {}) })} />
