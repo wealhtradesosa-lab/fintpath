@@ -18,7 +18,7 @@
 // Supuestos de referencia definidos con Finpathia · Finanzas (24-oct-2026); centralizados en SUPUESTOS_F10.
 // ═══════════════════════════════════════════════════════════════════════════
 import { calcularBase, tipoActivo, esLiquido, tipoIngreso, esLaboral, INFLACION_DEFAULT_PCT } from "./metrics.js";
-import { montoPromedioMensual } from "./flowHelpers.js";
+import { montoPromedioMensual, empiezaDespues } from "./flowHelpers.js";
 import { esUS, tx, plataCorta, localeCifras } from "./region.js";
 
 import { fmtPlataEs } from "./formato.js";
@@ -867,7 +867,14 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   filas.push(fila0);
   let liqAgotadaAnio = null;
   // ── Lo que viene: ingresos y activos que empiezan más adelante ──────────
-  const fut = leerFuturos(cfg.futuros, esc, sup);
+  // 6-dic-2026: lo que en tus páginas de Ingresos y Gastos empieza en un año futuro («¿Desde qué año?») entra aquí, en su año.
+  const anioHoyF = new Date().getFullYear(), sinAnios = (x) => ({ ...x, desdeAnio: undefined, hastaAnio: undefined });
+  const futDatos = { ingresos: [], gastos: [] };
+  (user.ingresos || []).forEach((x) => { if (!x || x.sim === false || !empiezaDespues(x, anioHoyF)) return; const d = Number(x.desdeAnio) - anioHoyF + 1, h = Number(x.hastaAnio || x.finAnio) || 0;
+    futDatos.ingresos.push({ nombre: x.nombre || tx("Ingreso", "Income"), mensual: montoPromedioMensual(sinAnios(x)) * fxG(x), desde: d, ...(h ? { hasta: h - anioHoyF + 1 } : {}), deDatos: true }); });
+  Object.entries(user.gastos || user.gas || {}).forEach(([cat, items]) => (items || []).forEach((g) => { if (!g || g.sim === false || !empiezaDespues(g, anioHoyF)) return; const d = Number(g.desdeAnio) - anioHoyF + 1, h = Number(g.hastaAnio || g.finAnio) || 0;
+    futDatos.gastos.push({ nombre: g.c || g.n || g.nombre || cat, anual: montoPromedioMensual(sinAnios(g)) * 12 * fxG(g), desde: d, ...(h ? { anios: h - Number(g.desdeAnio) + 1 } : {}), deDatos: true }); }));
+  const fut = leerFuturos({ ...(cfg.futuros || {}), ingresos: [...((cfg.futuros || {}).ingresos || []), ...futDatos.ingresos], gastos: [...((cfg.futuros || {}).gastos || []), ...futDatos.gastos] }, esc, sup);
   // 19-nov-2026: la renta de un activo puesta dos veces (ingreso futuro
   // vinculado + renta en «Invertir en lo que ya tienes») se cuenta una vez.
   const duplicadas = rentasDuplicadas(cfg, activos);

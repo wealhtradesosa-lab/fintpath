@@ -209,6 +209,9 @@ export const esMesFuturo = (año, mes) => {
 // tabla de items. Devuelve null si es el caso default (mensual todo el año).
 // Uso: en Ingresos/Gastos tabla, mostrar chip junto al nombre del item.
 export function labelVigenciaBadge(item) {
+  // 6-dic-2026: lo que empieza en un año futuro lo dice primero (hoy no cuenta).
+  const dA = Number(item && item.desdeAnio) || 0;
+  if (dA > getMesActual().año) return { emoji: "", label: `Empieza en ${dA}`, sub: "hoy no cuenta", color: "#f59e0b" };
   const freq = getFrecuencia(item);
   const MESES_CORTOS = ["", "Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
@@ -291,9 +294,21 @@ export function labelVigenciaBadge(item) {
 //
 // UX FIX (18-jul-2026 noche, Santiago): si un item NO mensual está pagado
 // en el año actual, retorna 0 — enfoque prospectivo, no aparece más en el año.
+/**
+ * 6-dic-2026 (Santiago: "¿dónde se crean los gastos futuros? la universidad de mis hijos… no está fácil de entender").
+ * Un ingreso, gasto o deuda puede empezar en un año futuro (`desdeAnio`) y terminar en otro (`hastaAnio`), años calendario.
+ * Fuera de esos años no cuenta: ni en el mes, ni en el total del año, ni en el promedio. Mi futuro a 10 años lo pone en su año.
+ */
+export function fueraDeAnios(item, año) {
+  const d = Number(item && item.desdeAnio) || 0, h = Number(item && item.hastaAnio) || 0;
+  return (d > 0 && año < d) || (h > 0 && año > h);
+}
+export const empiezaDespues = (item, año = getMesActual().año) => (Number(item && item.desdeAnio) || 0) > año;
+
 export function totalAnualItem(item) {
   const freq = getFrecuencia(item);
   const { año: añoActual } = getMesActual();
+  if (fueraDeAnios(item, añoActual)) return 0;
   // SEMÁNTICA PAGADO v2 (20-jul-2026): el total ANUAL incluye lo pagado —
   // es plata que salió/entró este año (contable). Solo el promedio
   // PROSPECTIVO (montoPromedioMensual) excluye pagados.
@@ -341,6 +356,7 @@ export const estaPagadoEnAño = (item, año) => {
  * Los mensuales siempre pesan (son recurrentes cada mes por naturaleza).
  */
 export function montoPromedioMensual(item) {
+  if (fueraDeAnios(item, getMesActual().año)) return 0;
   const freq = getFrecuencia(item);
   // 14-nov-2026 (Santiago: "el hecho de que un gasto haya salido no quiere decir que no se vea").
   // Antes, un gasto no mensual marcado como pagado devolvía 0: un seguro anual pagado salía del
@@ -386,6 +402,7 @@ export function prepagoDelAño(item, año) {
 }
 
 export function montoDelMes(item, año, mes) {
+  if (fueraDeAnios(item, año)) return 0;
   const pp = prepagoDelAño(item, año);
   if (pp && mes === pp.mes) return pp.incluyeMes ? pp.monto : montoDelMesBase(item, año, mes) + pp.monto;
   if (pp && mes > pp.mes && mes <= pp.hastaMes) return 0; // meses que ese pago dejó cubiertos
