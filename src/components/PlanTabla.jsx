@@ -763,13 +763,15 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
           if (rm.tipo === "reserva") { const kR = nuevas.findIndex((q) => q && q.alMes && !q._apagada && q.reservaDisponible), rd = pct(rm.rend);
             pon((p) => { const ns = [...(p.nuevas || [])]; let k = kR;
               if (k < 0) { k = ns.length; const x = { nombre: tx("Reserva disponible", "Available reserve"), preset: "rfCorto", monto: 0, anio: t, fuente: "venta", pctRecibe: 0, alMes: true, reservaDisponible: true }; if (Number.isFinite(rd)) x.rendimientoNomPct = rd; ns.push(x); }
-              else if (Number.isFinite(rd)) ns[k] = { ...ns[k], rendimientoNomPct: rd };
-              const o = { ...(p.mesReparto || {}) }, act = Array.isArray(o[t]) ? o[t] : []; o[t] = [...act, { tipo: "inversion", id: "nueva_" + k, mensual: leer(rm.monto), nombre: "" }]; return { nuevas: ns, mesReparto: o }; });
+              else { ns[k] = { ...ns[k], anio: Math.min(Math.round(Number(ns[k].anio)) || t, t) }; if (Number.isFinite(rd)) ns[k].rendimientoNomPct = rd; } // nace desde el primer año en que le ahorras (Codex, PR 193)
+              const o = { ...(p.mesReparto || {}) }, act = Array.isArray(o[t]) ? o[t] : [], fila = { tipo: "inversion", id: "nueva_" + k, mensual: leer(rm.monto), nombre: "" };
+              o[t] = rm.i != null ? act.map((q, z) => (z === rm.i ? fila : q)) : [...act, fila]; return { nuevas: ns, mesReparto: o }; });
             setRm(null); setHecho(tx(`Listo: cada mes de ${y} ahorras ${plata(leer(rm.monto))} en tu «Reserva disponible». Crece con lo que rinde y la ves en la tabla.`, `Done: each month of ${y} you save ${plata(leer(rm.monto))} in your "Available reserve".`)); return; }
           if (rm.tipo === "nueva") { const preset = rm.preset || "rfLargo", nom = (rm.nombre || "").trim() || (preset === "custom" ? tx("Inversión nueva", "New investment") : ((presetsLista().find((q) => q[0] === preset) || [])[1] || tx("Inversión nueva", "New investment"))), rd = pct(rm.rend);
             if (preset === "custom" && !Number.isFinite(rd)) return;
             pon((p) => { const ns = [...(p.nuevas || [])], k = ns.length, x = { nombre: nom, preset, monto: 0, anio: t, fuente: "venta", pctRecibe: Number(rm.recibe ?? 0), alMes: true }; if (Number.isFinite(rd)) x.rendimientoNomPct = rd; ns.push(x);
-              const o = { ...(p.mesReparto || {}) }, act = Array.isArray(o[t]) ? o[t] : []; o[t] = [...act, { tipo: "inversion", id: "nueva_" + k, mensual: leer(rm.monto), nombre: "" }]; return { nuevas: ns, mesReparto: o }; });
+              const o = { ...(p.mesReparto || {}) }, act = Array.isArray(o[t]) ? o[t] : [], fila = { tipo: "inversion", id: "nueva_" + k, mensual: leer(rm.monto), nombre: "" };
+              o[t] = rm.i != null ? act.map((q, z) => (z === rm.i ? fila : q)) : [...act, fila]; return { nuevas: ns, mesReparto: o }; });
             setRm(null); setHecho(tx(`Listo: creaste «${nom}» en ${y} y cada mes le mandas ${plata(leer(rm.monto))} de lo que te sobra. Ya tiene su fila en la tabla.`, `Done: you created "${nom}" in ${y} and send it ${plata(leer(rm.monto))} a month.`)); return; }
           const fila = { tipo: rm.tipo, id: rm.tipo === "gasto" || rm.tipo === "reserva" ? null : rm.id, mensual: leer(rm.monto), nombre: rm.tipo === "reserva" ? tx("Ahorro en tu fondo de reserva", "Saved to your reserve fund") : rm.tipo === "gasto" ? (rm.nombre || "").trim() || tx("Gasto", "Spending") : "" };
           ponFilas(rm.i != null ? filasR.map((q, k) => (k === rm.i ? fila : q)) : [...filasR, fila]); setRm(null); };
