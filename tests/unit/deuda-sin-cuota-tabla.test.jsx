@@ -76,3 +76,18 @@ describe("Pesos de hoy o precios de cada año", () => {
     expect(pinta(true)).toContain("$24.000.000 al mes en pesos de hoy");
   });
 });
+
+describe("Ingreso que sale de una inversión", () => {
+  it("va en el renglón del activo (rentasAnio), no como ingreso aparte", () => {
+    const r = proyectarFuturo10({ ...base, deu: [] }, { rentasAnio: { lo: { 3: 5e6 } } }), M = filasDelPlan(r);
+    const a = M.act.find((x) => x.id === "lo");
+    expect(a.v[1]).toBe(0); expect(a.v[2]).toBeGreaterThan(5e6 * 0.99);
+    expect(M.ing.some((x) => /local/i.test(x.nombre))).toBe(false);
+  });
+  it("el que ya estaba como ingreso aparte ofrece pasarlo al renglón del activo", () => {
+    const cfg = { futuros: { ingresos: [{ nombre: "renta local", mensual: 8.5e6, desde: 1, activoId: "lo" }], activos: [], gastos: [] } };
+    const user = { ...base, deu: [] }, r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg);
+    const h = renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true })).replace(/<!-- -->/g, "");
+    expect(h).toContain("Pasarlo al renglón de Local Macarena");
+  });
+});
