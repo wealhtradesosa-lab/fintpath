@@ -20,15 +20,17 @@ describe("escenario sin nada automático (cfg.sinAutomaticos)", () => {
     for (let t = 1; t <= 10; t++) { expect(de(r, t, "c_renta").valor).toBeLessThan(1); expect(de(r, t, "c_crecimiento").valor).toBeLessThan(1); }
     expect(de(viejo, 5, "c_renta").valor + de(viejo, 5, "c_crecimiento").valor).toBeGreaterThan(1e6);
   });
-  it("lo que no se reparte queda quieto en «Capital disponible sin usar»: suma lo que sobra, sin rendimiento inventado", () => {
-    const d1 = de(r, 1, "c_liquidez"), d2 = de(r, 2, "c_liquidez");
-    expect(d1.nombre).toBe("Capital disponible sin usar");
-    expect(d1.crece).toBe(0); expect(d2.crece).toBe(0);
-    expect(d1.valor).toBeCloseTo(800e6 + r.filas[1].cf, 0);              // la venta + lo que sobró ese año
-    expect(d2.valor - d1.valor).toBeCloseTo(r.filas[2].cf, 0);           // cada año solo le entra lo que sobra
+  // 7-dic-2026 (Santiago: "todo dinero que sobre de cada año pasa a reserva disponible, a una tasa que uno determine").
+  it("lo que no se reparte es tu «Reserva disponible» y rinde a su tasa (CDT por defecto, editable)", () => {
+    const d1 = de(r, 1, "c_liquidez"), d2 = de(r, 2, "c_liquidez"), ta = r.tasaReserva;
+    expect(d1.nombre).toBe("Reserva disponible (lo que no usaste)");
+    expect(ta).toBeGreaterThan(0);
+    expect(d2.valor - d1.valor * (1 + ta)).toBeCloseTo(r.filas[2].cf, -3);
   });
-  it("el patrimonio sale más bajo que con los rendimientos automáticos de antes", () => {
-    expect(r.filas[10].patrimonio).toBeLessThan(viejo.filas[10].patrimonio);
+  it("la tasa de la reserva se puede cambiar", () => {
+    const r2 = proyectarFuturo10(user, { ...cfg, reservaTasaPct: 0 });
+    expect(r2.tasaReserva).toBe(0);
+    expect(de(r2, 2, "c_liquidez").valor - de(r2, 1, "c_liquidez").valor).toBeCloseTo(r2.filas[2].cf, -3);
   });
   it("un escenario de antes, sin la marca, no cambia", () => {
     expect(proyectarFuturo10(user, {}).filas[10].patrimonio).toBe(proyectarFuturo10(user, { sinAutomaticos: false }).filas[10].patrimonio);

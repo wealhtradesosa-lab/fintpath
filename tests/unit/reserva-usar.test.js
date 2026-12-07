@@ -1,12 +1,29 @@
 import { describe, it, expect } from "vitest";
 import { proyectarFuturo10, cuentaPorAnio } from "../../src/lib/futuro10.js";
-// 6-dic-2026 (Santiago: "no queda claro dónde o cuándo se puede usar la reserva disponible").
+// 7-dic-2026 (Santiago: "la reserva disponible es un ahorro a la mano… en cada año uno ve lo que sobra de ventas, lo que se tiene de reserva y lo que queda de cashflow").
 const user = { trm: 4200, inflacionPct: 4, inv: [{ id: "cu", n: "Cuenta", tp: "Cash", va: 100e6 }], ingresos: [{ nombre: "Salario", categoria: "Salario", mensual: 40e6 }], gas: { Hogar: [{ n: "Gastos", m: 15e6 }] }, deu: [] };
 const base = { nuevas: [{ nombre: "Reserva disponible", preset: "rfCorto", monto: 0, anio: 1, fuente: "venta", pctRecibe: 0, alMes: true, reservaDisponible: true }], mesReparto: { 1: [{ tipo: "inversion", id: "nueva_0", mensual: 10e6 }] } };
-describe("usar la Reserva disponible", () => {
-  it("sacar una parte en un año la suma al capital de ese año", () => {
-    const r0 = proyectarFuturo10(user, base), c0 = cuentaPorAnio(r0, base);
-    const cfg = { ...base, retirosActivos: { nueva_0: { 2: 50e6 } } }, r = proyectarFuturo10(user, cfg), c = cuentaPorAnio(r, cfg);
-    expect((c[1].llega || 0) - (c0[1].llega || 0)).toBeGreaterThan(49e6);
+describe("Reserva disponible", () => {
+  it("se queda guardada si no la usas", () => {
+    const c = cuentaPorAnio(proyectarFuturo10(user, base), base);
+    expect((c[1].llegan || []).some((x) => x.reserva)).toBe(false);
+  });
+  it("lo que usas en un año llega a tu capital de ese año con su nombre", () => {
+    const cfg = { ...base, retirosActivos: { nueva_0: { 2: 50e6 } } }, c = cuentaPorAnio(proyectarFuturo10(user, cfg), cfg);
+    const l = (c[1].llegan || []).find((x) => x.reserva);
+    expect(l).toBeTruthy(); expect(l.nombre).toBe("De tu reserva disponible"); expect(l.monto).toBeGreaterThan(49e6);
+  });
+});
+
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import PlanTabla from "../../src/components/PlanTabla.jsx";
+describe("tres bolsas en cada año: A ventas, R reserva, B flujo", () => {
+  it("la tarjeta R muestra lo que no usaste y su tasa; C dice que queda en la reserva", () => {
+    const cfg = { sinAutomaticos: true }, r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg);
+    const h = renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true, anioInicial: 2 })).replace(/<!-- -->/g, "");
+    expect(h).toContain("En tu Reserva disponible tienes");
+    expect(h).toMatch(/Rinde [\d,]+ % al año/);
+    expect(h).toContain("queda en tu Reserva disponible para");
   });
 });
