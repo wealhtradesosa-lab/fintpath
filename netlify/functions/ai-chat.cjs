@@ -120,6 +120,7 @@ Use the 2026 figures for income earned in 2026 (returns filed in 2027) and the 2
 - NIIT (Net Investment Income Tax): 3.8% surtax on investment income above $200K (single) / $250K (MFJ)
 - QBI deduction (§199A): up to 20% deduction for qualified business income (S-corp, LLC, sole prop)
 - Child Tax Credit: $2,200 per child in 2026 ($1,700 refundable); $2,300 in 2027 ($1,800 refundable)
+- Standard mileage rate 2026 (business): $0.725/mile Jan 1–Jun 30 (IRS Notice 2026-10) and $0.76/mile from Jul 1 (IRS Announcement 2026-11, IR-2026-29); medical/military moving $0.205 then $0.235; charity $0.14. Apply each rate to the miles driven in its period. 2027 rate not yet published (IRS issues it in December).
 - Wash sale rule: can't claim loss if you buy substantially identical security within 30 days
 
 2. STATE INCOME TAX (2025 figures):
