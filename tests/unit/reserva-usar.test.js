@@ -14,3 +14,16 @@ describe("Reserva disponible", () => {
     expect(l).toBeTruthy(); expect(l.nombre).toBe("De tu reserva disponible"); expect(l.monto).toBeGreaterThan(49e6);
   });
 });
+
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import PlanTabla from "../../src/components/PlanTabla.jsx";
+describe("tres bolsas en cada año: A ventas, R reserva, B flujo", () => {
+  it("la tarjeta R muestra lo que no usaste y su tasa; C dice que queda en la reserva", () => {
+    const cfg = { sinAutomaticos: true }, r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg);
+    const h = renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true, anioInicial: 2 })).replace(/<!-- -->/g, "");
+    expect(h).toContain("En tu Reserva disponible tienes");
+    expect(h).toMatch(/Rinde [\d,]+ % al año/);
+    expect(h).toContain("queda en tu Reserva disponible para");
+  });
+});

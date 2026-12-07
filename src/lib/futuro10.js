@@ -199,6 +199,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   const fxA = (a) => (String(a?.moneda || a?.currency || "").toUpperCase() === "USD" ? trm : 1);
   const dec = cfg.decisiones || {};
   const rNom = (k, ov) => retornoNominalPreset(k, esc, sup, ov) / 100;
+  const tasaReservaSel = !vacio(cfg.reservaTasaPct) && Number.isFinite(Number(cfg.reservaTasaPct)) ? Math.max(0, Number(cfg.reservaTasaPct)) / 100 : tasaReservaDefecto(rNom);
 
   const plazoEn = leerTerminan(cfg, N);
   // 23-nov-2026 (Santiago: "me dice que me pasé en 13.000 M cuando está bien… no es
@@ -864,7 +865,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   fila0.ingresosReal = ingresos; fila0.gastosReal = fila0.gastos;
   fila0.porActivo = [
     ...todos.map((a) => ({ id: a.id, nombre: a.nombre, clase: a.clase, valor: a.valor + (a.reserva || 0), renta: a.rentaReemplazada ? 0 : (a.rentaAnual || 0), crece: 0, crec: a.crec, rentaPct: a.rentaPct || 0, deLiquidez: a.tomadoLiq || 0 })),
-    { id: "c_liquidez", nombre: sinAuto ? tx("Capital disponible sin usar", "Unused available capital") : tx("Liquidez y colchón", "Cash and cushion"), clase: "canasta", valor: colchon + canasta.liquidez, renta: 0, crece: 0, crec: sinAuto ? 0 : rCan.liquidez },
+    { id: "c_liquidez", nombre: sinAuto ? tx("Reserva disponible (lo que no usaste)", "Available reserve (what you didn't use)") : tx("Liquidez y colchón", "Cash and cushion"), clase: "canasta", valor: colchon + canasta.liquidez, renta: 0, crece: 0, crec: sinAuto ? 0 : rCan.liquidez },
     { id: "c_renta", nombre: tx("Renta fija (lo que sobra)", "Fixed income (surplus)"), clase: "canasta", valor: canasta.renta, renta: 0, crece: 0, crec: rCan.renta },
     { id: "c_crecimiento", nombre: tx("Crecimiento (lo que sobra)", "Growth (surplus)"), clase: "canasta", valor: canasta.crecimiento, renta: 0, crece: 0, crec: rCan.crecimiento },
   ].filter((x) => Math.abs(x.valor) > 0.5 || x.renta > 0.5);
@@ -1053,7 +1054,9 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       a.creceT = a.valor - antes; creceAnio += a.creceT;
     });
     barreCanastas();
-    { const rCol = sinAuto ? 0 : rCan.liquidez; creceCan.colchon = colchon * rCol; colchon *= 1 + rCol; }
+    // 7-dic-2026 (Santiago: "todo dinero que sobre de cada año pasa a reserva disponible, a una tasa que uno determine dependiendo del
+    // vehículo que use"). En la tabla, lo que no usas (capital sin usar y lo que sobra del mes sin repartir) es tu Reserva disponible y rinde a esa tasa.
+    { const rCol = sinAuto ? tasaReservaSel : rCan.liquidez; creceCan.colchon = colchon * rCol; colchon *= 1 + rCol; }
     todos.forEach((a) => { if (a.reserva > 0) { creceCan.colchon += a.reserva * rCan.liquidez; anota(a, t, "apartadoRinde", a.reserva * rCan.liquidez); a.reserva *= 1 + rCan.liquidez; } });
     Object.keys(canasta).forEach((k) => { creceCan[k] += canasta[k] * rCan[k]; canasta[k] *= 1 + rCan[k]; });
     creceAnio += creceCan.colchon + creceCan.liquidez + creceCan.renta + creceCan.crecimiento;
@@ -1282,7 +1285,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
         const cambioRenta = a.cambio && !a.rentaReemplazada && a.rentaAntesCambio != null ? ((a.rentaAnual || 0) - a.rentaAntesCambio) * fr : 0;
         return { id: a.id, nombre: a.nombre, clase: a.clase, valor: a.valor + (a.reserva || 0), renta: rentaBase + rentaExtra + (a.ciclo && a.ciclo.destino === "flujo" ? cg : 0), rentaNueva: rentaExtra + cambioRenta, crece: (a.creceT || 0) + (a.ciclo && a.ciclo.destino !== "flujo" ? cg : 0), apartado: a.reserva || 0, entradas: (a.entradas || {})[t] || [] };
       }),
-      { id: "c_liquidez", nombre: sinAuto ? tx("Capital disponible sin usar", "Unused available capital") : tx("Liquidez y colchón", "Cash and cushion"), clase: "canasta", valor: colchon + canasta.liquidez, renta: 0, crece: creceCan.colchon + creceCan.liquidez },
+      { id: "c_liquidez", nombre: sinAuto ? tx("Reserva disponible (lo que no usaste)", "Available reserve (what you didn't use)") : tx("Liquidez y colchón", "Cash and cushion"), clase: "canasta", valor: colchon + canasta.liquidez, renta: 0, crece: creceCan.colchon + creceCan.liquidez },
       { id: "c_renta", nombre: tx("Renta fija (lo que sobra)", "Fixed income (surplus)"), clase: "canasta", valor: canasta.renta, renta: 0, crece: creceCan.renta },
       { id: "c_crecimiento", nombre: tx("Crecimiento (lo que sobra)", "Growth (surplus)"), clase: "canasta", valor: canasta.crecimiento, renta: 0, crece: creceCan.crecimiento },
     ].filter((x) => Math.abs(x.valor) > 0.5 || x.renta > 0.5);
@@ -1389,7 +1392,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // 24-nov-2026 (Santiago: "que el fondo de reserva tome como base un CDT en Colombia, pero uno pueda modificar la casilla de
     // rendimiento; no ponerlo como defecto fijo"). Vacío: en Colombia, el promedio de un CDT a un año (CDT_CO); en EE. UU., la renta
     // fija corta del escenario. Lo que escribas manda.
-    tasaReserva: !vacio(cfg.reservaTasaPct) && Number.isFinite(Number(cfg.reservaTasaPct)) ? Math.max(0, Number(cfg.reservaTasaPct)) / 100 : tasaReservaDefecto(rNom),
+    tasaReserva: tasaReservaSel,
     tasaReservaEscenario: tasaReservaDefecto(rNom),
     // 23-nov-2026: parte de lo que sobra cada año que no tiene destino fijo (cuentaPorAnio).
     sobraLibre: Math.max(0, 1 - Math.min(100, sobraDestinos.reduce((sm, d) => sm + d.pct, 0)) / 100),
@@ -2456,6 +2459,8 @@ export function cuentaPorAnio(r, cfg = {}, fotos = null) {
   Object.entries((cfg && cfg.reservaHasta) || {}).forEach(([k, v]) => { const t = Math.round(n(k)), y = Math.round(n(v)); if (t >= 1 && t <= N && y > t && y <= N) hastaRes[t] = y; });
   const apartados = []; // { desde, hasta, monto }
   const tasa = Math.max(0, n(r.tasaReserva));
+  // 7-dic-2026: en la tabla (sin automáticos) lo que no usas es tu Reserva disponible y rinde a su tasa (igual que en el motor).
+  const crecePasa = r.sinAutomaticos ? tasa : 0;
   const suma = (l) => l.reduce((sm, x) => sm + (n(x.monto) || 0), 0);
   // 24-nov-2026 (indexación): lo que anotas para un año siguiente va en pesos de hoy y se paga en pesos
   // de ese año (montoAnio). La cuenta va en pesos de cada año, como el flujo.
@@ -2572,7 +2577,7 @@ export function cuentaPorAnio(r, cfg = {}, fotos = null) {
     out.push({ anio, antes, llegan, llega, tienes, foto, flujoFoto, flujo, efecto, libre: lib, faltaMes, sobraFoto, cubreMes, mes, reparto, repartoFuera, repartoReserva, sacasReserva, apartadoAntes, rvaCap, mesAReserva, aReservaMes, reservaHasta: hastaRes[anio] || null, aApartado, apartadoFin, compromisos, comprometido, base, propio: llega + flujoFoto - comprometido, usoReserva, faltaSinCubrir, disponible, movidas, movido, antesReserva, reservaDeAqui, porInvertir, queda, aReserva, pasa, reservaAntes, reservaFin, tasaReserva: tasa, factorHoy: Math.pow(1 + inf, Math.max(0, anio - 1)),
       // Para lo que leía la cuenta de antes (informe): lo que sale del año y lo que queda.
       salen, sale: suma(salen), saldo: queda, flujoHoy: 0, cfPrev: n(f.cf) });
-    antes = pasa; reserva = reservaFin;
+    antes = pasa * (1 + crecePasa); reserva = reservaFin;
   }
   return out;
 }
