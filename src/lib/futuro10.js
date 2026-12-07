@@ -815,7 +815,11 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   const retirosNuevas = [...leerRetirosNuevas(cfg, N), ...leerRetirosActivos(cfg, N)];
   // 7-dic-2026 (Santiago: "la reserva disponible es un ahorro disponible tipo CDT… para usar cuando un año o una inversión necesiten un
   // empujón"). Lo que sacas de la Reserva disponible llega a tu capital de ese año con su nombre.
-  (cfg.nuevas || []).forEach((x, k) => { if (x && x.reservaDisponible) retirosNuevas.forEach((q) => { if (q.id === "nueva_" + k) q.reserva = true; }); });
+  (cfg.nuevas || []).forEach((x, k) => { if (!x || !x.reservaDisponible) return; retirosNuevas.forEach((q) => { if (q.id === "nueva_" + k) q.reserva = true; });
+    // 7-dic-2026 (Santiago: "si se supone que tengo 1.045 MM, ¿por qué usando 800 me dice que solo quedan 35?"). La reserva creada aparte entra
+    // completa, al empezar cada año, a tu Reserva disponible (lo que no usas, que rinde a su tasa): así toda la reserva está en la plata del año.
+    if (x._apagada || x.preset === "_fuera") return;
+    for (let t = 2; t <= N; t++) if (!retirosNuevas.some((q) => q.id === "nueva_" + k && q.anio === t)) retirosNuevas.push({ id: "nueva_" + k, anio: t, monto: null, reserva: true }); });
   const pagaAnios = leerPagaAnios(cfg, N);
   const liberados = []; // plata que queda libre en años siguientes (activos que vencen o se venden después)
   const manualOp = new Set(); // 28-nov-2026: un gasto conectado se resta siempre (ver metrics.js → calcularBase)
@@ -1002,7 +1006,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       const m = x.monto == null ? a.valor : Math.min(a.valor, x.monto * ix(t));
       Object.keys(canasta).forEach((k) => { canasta[k] += m * mezcla[k] / 100; });
       a.valor -= m;
-      liberados.push({ id: a.id + "_retiro", nombre: x.reserva ? tx("De tu reserva disponible", "From your available reserve") : a.nombre, anio: t, monto: m, parcial: a.valor > 0.5, reserva: !!x.reserva });
+      liberados.push({ id: a.id + "_retiro", nombre: x.reserva ? tx("De tu reserva disponible (la que creaste aparte)", "From your available reserve (the separate one)") : a.nombre, anio: t, monto: m, parcial: a.valor > 0.5, reserva: !!x.reserva });
       if (x.reserva) return;
       alertas.push({ tipo: "activo_termina", anio: t, texto: tx(`En ${anioCal(t)} retiras ${mmTxt(m)} de «${a.nombre}»${a.valor > 0.5 ? "; el resto sigue invertido" : ""}.`, `In ${anioCal(t)} you withdraw ${mmTxt(m)} from "${a.nombre}"${a.valor > 0.5 ? "; the rest stays invested" : ""}.`) });
     });
