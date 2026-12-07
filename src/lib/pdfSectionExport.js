@@ -25,6 +25,8 @@
 //   la mayor carga muerta del bundle y solo debe bajarlas quien exporta.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { nombreActivoVinculado } from "./vinculoActivo.js";
+
 // ── Jurisdicción ────────────────────────────────────────────────────────────
 // 01-sep-2026: los módulos US no tenían NINGÚN export -- ni PDF ni Excel.
 // En vez de duplicar este archivo se agrega un modo inglés: mismos cálculos y
@@ -504,12 +506,6 @@ export async function exportDeudasPDF(deudas, inversiones, owners, trm, en = fal
     return;
   }
 
-  const invName = (invId) => {
-    if (!invId) return "";
-    const inv = (inversiones || []).find((x) => x.id === invId);
-    return inv ? inv.nombre || inv.n || "" : "";
-  };
-
   const saldo = (d) => aCOP(d.mt, d, trm);
   const cuota = (d) => aCOP(d.pg, d, trm);
   const totalSaldo = items.reduce((s, d) => s + saldo(d), 0);
@@ -542,7 +538,7 @@ export async function exportDeudasPDF(deudas, inversiones, owners, trm, en = fal
           return [
             d.n || d.nombre || "",
             ownerName(d.ownerId, owners),
-            invName(d.invId),
+            nombreActivoVinculado(d, inversiones),
             fm(saldo(d)),
             fm(cuota(d)),
             pct(d.ts || 0),
