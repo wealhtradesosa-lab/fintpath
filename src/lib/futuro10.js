@@ -2538,7 +2538,7 @@ export function cuentaPorAnio(r, cfg = {}, fotos = null) {
       dispMes -= usado;
       const nombre = x.tipo === "deuda" ? tx(`Abono a ${nomDeuda(x.id) || "una deuda"}`, `Extra payment to ${nomDeuda(x.id) || "a debt"}`)
         : x.tipo === "inversion" ? tx(`Inviertes en ${nomInv(x.id) || "una inversión"}`, `Invest in ${nomInv(x.id) || "an investment"}`)
-        : x.tipo === "gasto" ? (x.nombre || tx("Gasto de ocio", "Leisure spending")) : x.tipo === "reserva" ? tx("A tu reserva", "To your reserve") : "";
+        : x.tipo === "gasto" ? (x.nombre || tx("Gasto de ocio", "Leisure spending")) : x.tipo === "reserva" ? tx("A tu liquidez (renglón «Liquidez y colchón»)", "To your cash (\"Cash and cushion\" row)") : "";
       return { ...x, i, nombre, pedido, usado };
     });
     const repartoReserva = reparto.filter((x) => x.tipo === "reserva").reduce((sm, x) => sm + x.usado, 0);
