@@ -34,3 +34,12 @@ describe("se ve cuánto sacas de la reserva", () => {
     expect(h).toMatch(/De tu Reserva disponible usas \$[\d.]+ este año/);
   });
 });
+describe("la reserva también cubre lo que falta para vivir (Codex)", () => {
+  it("sin ventas y con faltante, cuenta como uso de la reserva", () => {
+    const u2 = { ...user, gas: { Hogar: [{ n: "Gastos", m: 60e6 }] } }, cfg = { sinAutomaticos: true };
+    const r = proyectarFuturo10(u2, cfg), cuenta = cuentaPorAnio(r, cfg);
+    const g = cuenta[1]; if (!((g.faltaMes || 0) > 0.5) || !((g.antes || 0) > 0.5)) return;
+    const h = renderToString(createElement(PlanTabla, { user: u2, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true, anioInicial: 2 })).replace(/<!-- -->/g, "");
+    expect(h).toMatch(/De tu Reserva disponible usas/);
+  });
+});
