@@ -167,12 +167,14 @@ export function impuestosPorAnio(user, r, r0, { estimar, estHoy = null, cfg = {}
     // Descuento en Colombia: hasta la parte del impuesto de Colombia que corresponde a los ingresos en otra moneda.
     const its = ingresosDelAnio(user, r, r0, t, cfg), tot = its.reduce((s, x) => s + montoPromedioMensual(x) * (x.moneda && x.moneda !== "COP" ? n(user.trm) || 1 : 1), 0), deAfuera = its.filter((x) => x.moneda && x.moneda !== "COP").reduce((s, x) => s + montoPromedioMensual(x) * (n(user.trm) || 1), 0);
     const credito = Math.min(exteriorAnual, saldo, tot > 0.5 ? impuesto * (deAfuera / tot) : 0), saldoNeto = saldo - credito;
-    const pagaSaldo = saldoAnterior, pagaVentas = ventasAnterior, paga = retencion + pagaSaldo + exteriorAnual + exteriorVentas;
+    // 6-dic-2026 (Santiago: "el sistema sugiere un valor, que uno lo pueda editar, y si quiere ponerlo como estaba, restablecer").
+    const mV = (cfg.impuestoVentasAnio || {})[t], ventasManual = mV != null && mV !== "" && Number.isFinite(Number(mV));
+    const pagaVentasCalc = ventasAnterior, pagaSaldo = saldoAnterior, pagaVentas = ventasManual ? Math.max(0, Number(mV)) : ventasAnterior, paga = retencion + pagaSaldo + exteriorAnual + exteriorVentas;
     porAnioVentas[t] = pagaVentas;
     // 29-nov-2026 (Santiago: "en la sección de lo que se paga en impuestos, que uno pueda editar si quiere"). Si la persona escribe lo
     // que paga ese año (cfg.impuestoManual: { año: pesos de ese año }), ese valor manda; el calculado queda a la vista para comparar.
     const mT = (cfg.impuestoManual || {})[t], esManual = mT != null && mT !== "" && Number.isFinite(Number(mT));
-    detalle.push({ pagaVentas, manual: esManual, pagaCalculado: paga, t, anio: anioDe(t), impuesto, retencion, saldo: saldoNeto, saldoAntes: saldo, pagaRetencion: retencion, pagaSaldo, paga, titulares, ventas, impuestoVentas, exterior, exteriorAnual, exteriorVentas, credito, paraElSiguiente: saldoNeto + impuestoVentas });
+    detalle.push({ pagaVentas, pagaVentasCalc, ventasManual, manual: esManual, pagaCalculado: paga, t, anio: anioDe(t), impuesto, retencion, saldo: saldoNeto, saldoAntes: saldo, pagaRetencion: retencion, pagaSaldo, paga, titulares, ventas, impuestoVentas, exterior, exteriorAnual, exteriorVentas, credito, paraElSiguiente: saldoNeto + impuestoVentas });
     if (esManual) detalle[detalle.length - 1].paga = Math.max(0, Number(mT));
     porAnio[t] = detalle[detalle.length - 1].paga;
     saldoAnterior = saldoNeto; ventasAnterior = impuestoVentas;
