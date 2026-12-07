@@ -22,8 +22,15 @@ describe("tres bolsas en cada año: A ventas, R reserva, B flujo", () => {
   it("la tarjeta R muestra lo que no usaste y su tasa; C dice que queda en la reserva", () => {
     const cfg = { sinAutomaticos: true }, r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg);
     const h = renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true, anioInicial: 2 })).replace(/<!-- -->/g, "");
-    expect(h).toContain("En tu Reserva disponible tienes");
+    expect(h).toContain("Tu Reserva disponible");
     expect(h).toMatch(/Rinde [\d,]+ % al año/);
-    expect(h).toContain("queda en tu Reserva disponible para");
+    expect(h).toContain("Lo que no uses queda en tu Reserva disponible para"); expect(h).toContain("Cómo usarla:");
+  });
+});
+describe("se ve cuánto sacas de la reserva", () => {
+  it("si lo que inviertes pasa lo de ventas, dice cuánto sale de la reserva y cuánto queda", () => {
+    const cfg = { sinAutomaticos: true, nuevas: [{ nombre: "BTG", preset: "rfLargo", monto: 100e6, anio: 2, fuente: "venta", pctRecibe: 0 }] }, r = proyectarFuturo10(user, cfg), cuenta = cuentaPorAnio(r, cfg);
+    const h = renderToString(createElement(PlanTabla, { user, cfg, setCfg: () => {}, r, cuenta, todoAbierto: true, anioInicial: 2 })).replace(/<!-- -->/g, "");
+    expect(h).toMatch(/De tu Reserva disponible usas \$[\d.]+ este año/);
   });
 });
