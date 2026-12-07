@@ -4,14 +4,15 @@ import { proyectarFuturo10, cuentaPorAnio } from "../../src/lib/futuro10.js";
 const user = { trm: 4200, inflacionPct: 4, inv: [{ id: "cu", n: "Cuenta", tp: "Cash", va: 100e6 }], ingresos: [{ nombre: "Salario", categoria: "Salario", mensual: 40e6 }], gas: { Hogar: [{ n: "Gastos", m: 15e6 }] }, deu: [] };
 const base = { nuevas: [{ nombre: "Reserva disponible", preset: "rfCorto", monto: 0, anio: 1, fuente: "venta", pctRecibe: 0, alMes: true, reservaDisponible: true }], mesReparto: { 1: [{ tipo: "inversion", id: "nueva_0", mensual: 10e6 }] } };
 describe("Reserva disponible", () => {
-  it("se queda guardada si no la usas", () => {
+  it("la reserva creada aparte entra sola a la plata del año siguiente (una sola reserva, todo disponible)", () => {
     const c = cuentaPorAnio(proyectarFuturo10(user, base), base);
-    expect((c[1].llegan || []).some((x) => x.reserva)).toBe(false);
+    const l = (c[1].llegan || []).find((x) => x.reserva);
+    expect(l).toBeTruthy(); expect(l.monto).toBeGreaterThan(115e6);
   });
   it("lo que usas en un año llega a tu capital de ese año con su nombre", () => {
     const cfg = { ...base, retirosActivos: { nueva_0: { 2: 50e6 } } }, c = cuentaPorAnio(proyectarFuturo10(user, cfg), cfg);
     const l = (c[1].llegan || []).find((x) => x.reserva);
-    expect(l).toBeTruthy(); expect(l.nombre).toBe("De tu reserva disponible"); expect(l.monto).toBeGreaterThan(49e6);
+    expect(l).toBeTruthy(); expect(l.nombre).toMatch(/^De tu reserva disponible/); expect(l.monto).toBeGreaterThan(49e6);
   });
 });
 
