@@ -20,6 +20,8 @@
 //   Cada módulo tiene 1-3 hojas: detalle + agregados útiles.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { nombreActivoVinculado } from "./vinculoActivo.js";
+
 // Helper: nombre de archivo con fecha ISO limpia
 // 04-sep-2026 (Santiago: "pongamos buenos disclaimers, no soy responsable de
 // una mala decisión de la gente, esto es un insumo").
@@ -306,13 +308,6 @@ export async function exportDeudasExcel(deudas, inversiones, owners, trm, en = f
     return;
   }
 
-  // Helper para nombre de inversión vinculada
-  const invName = (invId) => {
-    if (!invId) return "";
-    const inv = (inversiones || []).find((x) => x.id === invId);
-    return inv ? inv.nombre || inv.n || "" : "";
-  };
-
   await writeWorkbook((XLSX, wb) => {
     const rows = [
       [
@@ -334,7 +329,7 @@ export async function exportDeudasExcel(deudas, inversiones, owners, trm, en = f
           d.ts || 0,
           meses,
           totalPagar,
-          invName(d.invId),
+          nombreActivoVinculado(d, inversiones),
           ownerName(d.ownerId, owners),
           d.notas || "",
         ]);

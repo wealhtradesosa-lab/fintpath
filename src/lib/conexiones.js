@@ -8,12 +8,15 @@
 import { montoPromedioMensual } from "./flowHelpers.js";
 import { esLaboral } from "./metrics.js";
 import { claveIngreso, claveGasto, sugerirVinculados, sugerirActivoDeDeuda, deudaActivo } from "./futuro10.js";
+import { trmUsable } from "./trm.js";
 
 const sinT = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const ING_DE_ACTIVO = /arriend|alquiler|renta|dividend|interes|rendimient|rent\b|rental|interest|utilidad/;
-const GAS_DE_ACTIVO = /predial|property management|hoa\b|administracion|property tax|valorizacion/;
-const DEU_DE_ACTIVO = /hipotec|mortgage|leasing|vehicul|carro|auto loan/;
-const fxDe = (user) => (x) => (String((x && x.moneda) || "").toUpperCase() === "USD" ? Number(user.trm) || 4200 : 1);
+export const ING_DE_ACTIVO = /arriend|alquiler|renta|dividend|interes|rendimient|rent\b|rental|interest|utilidad/;
+export const GAS_DE_ACTIVO = /predial|property management|hoa\b|administracion|property tax|valorizacion/;
+export const DEU_DE_ACTIVO = /hipotec|mortgage|leasing|vehicul|carro|auto loan/;
+// 6-dic-2026: antes, sin TRM se usaba un respaldo fijo que no es una tasa. Ahora la tasa sale de trmUsable (la misma del resto de la app);
+// si no hay una real, el monto en dólares NO se pasa a pesos: queda en 0 y el ítem lleva `pendienteTasa: true` para decirlo en pantalla.
+const fxDe = (user) => { const t = trmUsable(user && user.trm); return (x) => (String((x && x.moneda) || "").toUpperCase() === "USD" ? t : 1); };
 
 /**
  * Mapa de conexiones de los datos del usuario.
@@ -22,7 +25,8 @@ const fxDe = (user) => (x) => (String((x && x.moneda) || "").toUpperCase() === "
  * Plata en la moneda base (USD × trm), al mes.
  */
 export function mapaConexiones(user = {}, cfg = {}) {
-  const fx = fxDe(user), inv = (user.inv || []).filter((a) => a && a.id), existe = new Set(inv.map((a) => a.id));
+  const fx = fxDe(user), cop = (v, x) => { const f = fx(x); return f == null ? 0 : v * f; }, sinTasa = (x, v) => fx(x) == null && Number(v) > 0;
+  const inv = (user.inv || []).filter((a) => a && a.id), existe = new Set(inv.map((a) => a.id));
   const nomA = (id) => { const a = inv.find((q) => q.id === id); return a ? a.n || a.nombre || "" : ""; };
   const activos = {}; inv.forEach((a) => { activos[a.id] = { id: a.id, nombre: nomA(a.id), ingresos: [], gastos: [], deudas: [], sugeridos: [] }; });
   // Lo que por el nombre parece de cada inversión (solo para proponerlo: nunca se conecta solo).
@@ -37,7 +41,7 @@ export function mapaConexiones(user = {}, cfg = {}) {
     if (!i || i.sim === false) return;
     const key = claveIngreso(ingL, k), activoId = i.activoId && existe.has(i.activoId) ? i.activoId : null, sugiere = activoId || i.sinActivo ? null : una(sugIng[key]);
     const pareceDeActivo = !esLaboral(i) && (ING_DE_ACTIVO.test(sinT(`${i.categoria || ""} ${i.nombre || ""}`)) || /^(CAP_|DIV_|NOL_ARRIENDO_)/.test(String(i.fiscalCode || "")));
-    const x = { k, key, nombre: i.nombre || i.categoria || "", mensual: montoPromedioMensual(i) * fx(i), activoId, sugiere, desdePatrimonio: !!i.desdePatrimonio,
+    const x = { k, key, nombre: i.nombre || i.categoria || "", mensual: cop(montoPromedioMensual(i), i), pendienteTasa: sinTasa(i, montoPromedioMensual(i)), activoId, sugiere, desdePatrimonio: !!i.desdePatrimonio,
       sinActivo: !!i.sinActivo, estado: activoId ? "conectado" : i.sinActivo ? "libre" : !esLaboral(i) && (sugiere || pareceDeActivo) ? "revisar" : "libre" };
     ingresos.push(x);
     if (activoId) activos[activoId].ingresos.push(x); else if (sugiere) activos[sugiere].sugeridos.push({ tipo: "ingreso", ...x });
@@ -47,7 +51,7 @@ export function mapaConexiones(user = {}, cfg = {}) {
   Object.entries(user.gastos || user.gas || {}).forEach(([cat, items]) => (items || []).forEach((g, idx) => {
     if (!g || g.sim === false) return;
     const key = claveGasto(cat, items, idx), nombre = g.c || g.n || g.nombre || cat, activoId = g.activoId && existe.has(g.activoId) ? g.activoId : null, sugiere = activoId || g.sinActivo ? null : una(sugGas[key]);
-    const x = { cat, idx, key, nombre, mensual: montoPromedioMensual(g) * fx(g), activoId, sugiere,
+    const x = { cat, idx, key, nombre, mensual: cop(montoPromedioMensual(g), g), pendienteTasa: sinTasa(g, montoPromedioMensual(g)), activoId, sugiere,
       sinActivo: !!g.sinActivo, estado: activoId ? "conectado" : g.sinActivo ? "libre" : sugiere || GAS_DE_ACTIVO.test(sinT(nombre)) ? "revisar" : "libre" };
     gastos.push(x);
     if (activoId) activos[activoId].gastos.push(x); else if (sugiere) activos[sugiere].sugeridos.push({ tipo: "gasto", ...x });
@@ -58,7 +62,7 @@ export function mapaConexiones(user = {}, cfg = {}) {
     if (!d || d.sim === false) return;
     const nombre = d.n || d.nombre || "", de = deudaActivo(d, cfg), activoId = de && existe.has(de) ? de : null;
     const sg = activoId || d.sinActivo ? null : sugerirActivoDeDeuda(nombre, inv), sugiere = sg ? (typeof sg === "string" ? sg : sg.id) || null : null;
-    const x = { k, id: d.id, nombre, saldo: (Number(d.mt ?? d.saldo) || 0) * fx(d), cuota: (Number(d.pg ?? d.pago) || 0) * fx(d), activoId, sugiere: sugiere && existe.has(sugiere) ? sugiere : null,
+    const x = { k, id: d.id, nombre, saldo: cop(Number(d.mt ?? d.saldo) || 0, d), cuota: cop(Number(d.pg ?? d.pago) || 0, d), pendienteTasa: sinTasa(d, Number(d.mt ?? d.saldo) || 0) || sinTasa(d, Number(d.pg ?? d.pago) || 0), activoId, sugiere: sugiere && existe.has(sugiere) ? sugiere : null,
       sinActivo: !!d.sinActivo, estado: activoId ? "conectado" : d.sinActivo ? "libre" : (sugiere && existe.has(sugiere)) || DEU_DE_ACTIVO.test(sinT(nombre + " " + (d.tp || d.tipo || ""))) ? "revisar" : "libre" };
     deudas.push(x);
     if (activoId) activos[activoId].deudas.push(x); else if (x.sugiere) activos[x.sugiere].sugeridos.push({ tipo: "deuda", ...x });
@@ -71,5 +75,7 @@ export function cuentaDeActivo(mapa, id, valorHoy = 0) {
   const a = (mapa.activos || {})[id] || { ingresos: [], gastos: [], deudas: [], sugeridos: [] };
   const sum = (l, c) => l.reduce((s, x) => s + (x[c] || 0), 0);
   const entra = sum(a.ingresos, "mensual"), sale = sum(a.gastos, "mensual"), cuotas = sum(a.deudas, "cuota"), debes = sum(a.deudas, "saldo");
-  return { ...a, entra, sale, cuotas, deja: entra - sale - cuotas, debes, valor: valorHoy, tuyo: valorHoy - debes, conexiones: a.ingresos.length + a.gastos.length + a.deudas.length };
+  // Cuántos de sus ingresos, gastos o deudas están en dólares sin una tasa real: no suman (ver fxDe) y la pantalla lo dice.
+  const pendienteTasa = [...a.ingresos, ...a.gastos, ...a.deudas].filter((x) => x.pendienteTasa).length;
+  return { ...a, entra, sale, cuotas, deja: entra - sale - cuotas, debes, valor: valorHoy, tuyo: valorHoy - debes, pendienteTasa, conexiones: a.ingresos.length + a.gastos.length + a.deudas.length };
 }

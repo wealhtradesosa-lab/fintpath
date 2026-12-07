@@ -7,6 +7,7 @@
 // pagarDeudas, gastosTerminan, ingresosTerminan, rentasAnio). Los pasos de antes siguen como «detalle».
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { mapaConexiones, cuentaDeActivo } from "../lib/conexiones.js";
+import { trmUsable } from "../lib/trm.js";
 import { tx, miles } from "../lib/region.js";
 import { TARIFA_GO } from "../lib/normaGananciaOcasional.js";
 import { supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy } from "../lib/futuro10.js";
@@ -201,6 +202,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     return <div style={cajaFic} id="f10-ficha">
       {cabFic(tx(`Ficha de ${x.nombre}: lo que tiene conectado`, `${x.nombre}: what is connected to it`))}
       {lin(tx("Vale hoy", "Worth today"), plata(c.valor), { fuerte: true })}
+      {c.pendienteTasa || (String(((user.inv || []).find((q) => q && q.id === x.id) || {}).moneda || "").toUpperCase() === "USD" && !trmUsable(user.trm)) ? <div style={{ fontSize: 12, color: C.am }}>{tx("Pendiente de tasa: hay montos en dólares y todavía no tenemos la tasa del día. Esos montos quedan fuera de esta cuenta, no los pasamos con una tasa inventada.", "Exchange rate pending: some amounts are in dollars and we don't have today's rate yet. Those amounts are left out of this account.")}</div> : null}
       {c.conexiones ? <>
         <div style={{ fontSize: 12, color: C.tx2 }}>{tx("Al mes, con las cifras de hoy:", "Per month, at today's figures:")}</div>
         {c.ingresos.map((q) => fila("ingreso", q, "+", q.mensual))}{c.gastos.map((q) => fila("gasto", q, "−", q.mensual))}{c.deudas.map((q) => fila("deuda", q, "−", q.cuota))}
@@ -262,7 +264,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const idx = indexacionDe(cfg) / 100, ixA = (j) => Math.pow(1 + idx, j);
   const ventaDe = (id) => { const d = dec[id]; return d ? (d.accion === "vende" ? 1 : d.accion === "termina" ? Math.round(Number(d.desde)) || 0 : 0) : 0; };
   const deHoy = useMemo(() => new Set([...(r.activos || []).map((a) => a.id), ...(r.vendidos || []).map((a) => a && a.id)]), [r]);
-  const valorHoy = (id) => { const a = (user.inv || []).find((x) => x && x.id === id); return a ? Number(a.va) * (String(a.moneda || "").toUpperCase() === "USD" ? Number(user.trm) || 4200 : 1) : 0; };
+  const valorHoy = (id) => { const a = (user.inv || []).find((x) => x && x.id === id); return a ? Number(a.va) * (String(a.moneda || "").toUpperCase() === "USD" ? (trmUsable(user.trm) || 0) : 1) : 0; }; // sin tasa real, los dólares no se pasan a pesos (no se inventa una): «pendiente de tasa»
 
   const apagarNueva = (k) => pon((p) => ({ nuevas: (p.nuevas || []).map((q, i) => (i === k && q && !q._apagada ? { preset: "_fuera", _apagada: q } : q)) }));
   const encenderNueva = (k) => pon((p) => ({ nuevas: (p.nuevas || []).map((q, i) => (i === k && q && q._apagada ? q._apagada : q)) }));
