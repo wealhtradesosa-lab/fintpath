@@ -11,7 +11,6 @@ import { track } from "../lib/analytics";
 import PlanInforme from "./PlanInforme";
 import PlanComparador from "./PlanComparador";
 import EscenariosCreados, { AvisoCalculo } from "./infografia/EscenariosCreados";
-import BarraFuturo10 from "./BarraFuturo10";
 import PlanTabla from "./PlanTabla";
 
 import { fmtPlataEs } from "../lib/formato.js";
@@ -158,13 +157,12 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   const nombreBorrador = editandoEsc ? `${editandoEsc.nombre} ${tx("(cambios sin guardar)", "(unsaved changes)")}` : tx("Sin guardar: lo que estás armando", "Unsaved: what you're building");
   const planesComparar = useMemo(() => {
     // 7-dic-2026 (Santiago: "el escenario de si me quedo como estoy no tiene sentido, es como si no pasara nada en 10 años; quitemos ese
-    // escenario, que no se cree"). Ya no se lista para comparar; solo se usa por dentro como referencia (rHoyBase).
+    // escenario, que no se cree"). Ya no se lista para comparar ni hay barra que compare con él.
     const ps = [];
     if (hayBorrador) ps.push({ nombre: nombreBorrador, r });
     escenarios.forEach((e) => ps.push({ id: e.id, nombre: e.nombre, descripcion: e.descripcion || "", recomendado: !!e.recomendado, r: proyectarFuturo10(user, conImp(sinAuto({ ...migrarModifica({ ...CONFIG_INICIAL, ...e.config }), escenario: cfg.escenario })).cfg) }));
     return ps;
   }, [user, cfg, r, escenarios, hayBorrador, nombreBorrador]);
-  const rHoyBase = useMemo(() => proyectarFuturo10(user, conImp(sinAuto({ escenario: cfg.escenario })).cfg), [user, cfg.escenario]); // eslint-disable-line react-hooks/exhaustive-deps
   const bolsa = (user.inv || []).filter((a) => cfg.decisiones[a.id]?.accion === "vende").length;
 
   const editando = escenarios.find((e) => e.id === editandoId) || null;
@@ -460,7 +458,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
       {/* 23-nov-2026: resultado en vivo mientras llenas los pasos 1 a 3; al tocarlo, paso 4. */}
       {paso <= 2 && <AvisoCalculo testId="f10-aviso-calculo-barra" style={{ margin: "0 0 8px" }} />}
       {/* En Tu plata manda la barra del año (SaldoFijo): dos barras pegadas abajo se tapan y cargan la pantalla. */}
-      {paso <= 1 && <BarraFuturo10 rPlan={r} rHoy={rHoyBase} onIr={() => { ir(3); window.scrollTo?.({ top: 0, behavior: "smooth" }); }} />}
+      {/* 7-dic-2026 (Santiago: "quitar el escenario si me quedo como estoy; no lo necesitamos, no tiene uso"): sin barra de comparación con hoy. */}
       </>}
       </>}
 

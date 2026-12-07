@@ -812,6 +812,9 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   // 26-nov-2026 (Santiago: "¿y si uno quiere disponer de esa renta en algún año o hacer un retiro?"). De una inversión de hoy
   // también se puede sacar una parte en un año: cfg.retirosActivos = { activoId: { año: pesos de hoy } }.
   const retirosNuevas = [...leerRetirosNuevas(cfg, N), ...leerRetirosActivos(cfg, N)];
+  // 7-dic-2026 (Santiago: "la reserva disponible es un ahorro disponible tipo CDT… para usar cuando un año o una inversión necesiten un
+  // empujón"). Lo que sacas de la Reserva disponible llega a tu capital de ese año con su nombre.
+  (cfg.nuevas || []).forEach((x, k) => { if (x && x.reservaDisponible) retirosNuevas.forEach((q) => { if (q.id === "nueva_" + k) q.reserva = true; }); });
   const pagaAnios = leerPagaAnios(cfg, N);
   const liberados = []; // plata que queda libre en años siguientes (activos que vencen o se venden después)
   const manualOp = new Set(); // 28-nov-2026: un gasto conectado se resta siempre (ver metrics.js → calcularBase)
@@ -998,7 +1001,8 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       const m = x.monto == null ? a.valor : Math.min(a.valor, x.monto * ix(t));
       Object.keys(canasta).forEach((k) => { canasta[k] += m * mezcla[k] / 100; });
       a.valor -= m;
-      liberados.push({ id: a.id + "_retiro", nombre: a.nombre, anio: t, monto: m, parcial: a.valor > 0.5 });
+      liberados.push({ id: a.id + "_retiro", nombre: x.reserva ? tx("De tu reserva disponible", "From your available reserve") : a.nombre, anio: t, monto: m, parcial: a.valor > 0.5, reserva: !!x.reserva });
+      if (x.reserva) return;
       alertas.push({ tipo: "activo_termina", anio: t, texto: tx(`En ${anioCal(t)} retiras ${mmTxt(m)} de «${a.nombre}»${a.valor > 0.5 ? "; el resto sigue invertido" : ""}.`, `In ${anioCal(t)} you withdraw ${mmTxt(m)} from "${a.nombre}"${a.valor > 0.5 ? "; the rest stays invested" : ""}.`) });
     });
     // 0) inversiones personalizadas: al inicio del año X pasan de tu liquidez/bolsa al activo nuevo.

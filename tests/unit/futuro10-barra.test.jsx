@@ -160,21 +160,13 @@ describe("barra en vivo: render", () => {
 
 // 24-nov-2026: en el paso 3 (Tu plata) manda la barra del año (te quedan por invertir, Guardado, Listo, seguir…);
 // la del escenario queda en los pasos 1 y 2. Ahora que las barras sí se pegan abajo, las dos se tapaban.
-describe("MiFuturo10: la barra del escenario sale en los pasos 1 y 2; en el 3, la del año", () => {
+// 7-dic-2026 (Santiago: "quitar el escenario si me quedo como estoy; no lo necesitamos"): MiFuturo10 ya no pinta la barra que compara con hoy.
+describe("MiFuturo10 sin la barra de «Si me quedo como estoy»", () => {
   const cfg = { escenario: "base", norte: "equilibrio", decisiones: { c: { accion: "vende" } }, nuevas: [], reinversiones: [], futuros: { ingresos: [], activos: [], gastos: [] } };
-  [0, 1, 2, 3, 4].forEach((paso) => it(`paso ${paso + 1}`, () => {
+  [0, 1, 2].forEach((paso) => it(`paso ${paso + 1}`, () => {
     const h = renderToStaticMarkup(createElement(MiFuturo10, { user: uVenta, guardado: { borrador: cfg }, pasoInicial: paso }));
-    if (paso <= 1) {
-      expect(h).toContain('data-testid="f10-barra"');
-      expect(h).toContain("antes de impuestos de la venta");
-    } else expect(h).not.toContain('data-testid="f10-barra"');
-    if (paso === 2) expect(h).toMatch(/de tu capital|te pasaste|faltan/);
+    expect(h).not.toContain('data-testid="f10-barra"');
   }));
-  it("sin venta, la barra no muestra el rótulo de impuestos", () => {
-    const h = renderToStaticMarkup(createElement(MiFuturo10, { user: uVenta, guardado: { borrador: { ...cfg, decisiones: {} } }, pasoInicial: 0 }));
-    expect(h).toContain('data-testid="f10-barra"');
-    expect(h).not.toContain("antes de impuestos de la venta");
-  });
 });
 
 describe("tarjeta del escenario", () => {
@@ -388,13 +380,11 @@ describe("respaldo de inflación: una sola constante con el motor", () => {
 });
 
 describe("aviso del cálculo arriba de la barra del creador (Soporte)", () => {
-  it("MiFuturo10 pinta el aviso antes de la barra mientras esté vigente", async () => {
+  it("MiFuturo10 sigue pintando el aviso del cálculo (ya sin la barra de comparación)", async () => {
     const fs = await import("node:fs");
     const src = fs.readFileSync("src/components/MiFuturo10.jsx", "utf8");
-    const iAviso = src.indexOf('testId="f10-aviso-calculo-barra"');
-    const iBarra = src.indexOf("<BarraFuturo10 ");
-    expect(iAviso).toBeGreaterThan(-1);
-    expect(iAviso).toBeLessThan(iBarra);
+    expect(src.indexOf('testId="f10-aviso-calculo-barra"')).toBeGreaterThan(-1);
+    expect(src.indexOf("<BarraFuturo10 ")).toBe(-1);
   });
   it("AvisoCalculo muestra el texto de indexación y se apaga con la fecha", async () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
