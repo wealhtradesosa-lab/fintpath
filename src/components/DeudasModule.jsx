@@ -24,6 +24,8 @@ import BarraComposicion from "./BarraComposicion";
 import { MESES, costoCredito, montoPromedioMensual, montoDelMes, cuotaFija, tasaDesdeCuota } from "../lib/flowHelpers.js";
 import { tx, esUS, plata, pct as pctR, monedaBase, nombreMes } from "../lib/region.js";
 import { esDeudaUSD, factorCOP, sumaCOP, resumenDeudasPantalla, deudasParaPlan, etiquetaTrmHoy, subLineaDeudaUSD, LINEA_TRM_DECLARACION, NOTA_TOTAL_PENDIENTE_TASA, usdTxt } from "../lib/deudasPantalla.js";
+import PreguntaActivo from "./PreguntaActivo.jsx";
+import { camposDeVinculo } from "../lib/sugerenciaActivo.js";
 
 const T = {
   bg2: C.surface, bg3: "var(--fp-raised)",
@@ -93,7 +95,7 @@ const In = ({ l, value, onChange, type, placeholder, options }) => (
     </div>
   );
 
-export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fmt, onImport, user, plan, onUpgrade, trm, cashFlow = 0, onExtraADeudasChange }) {
+export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fmt, onImport, user, plan, onUpgrade, trm, cashFlow = 0, onExtraADeudasChange, onIrAPatrimonio }) {
   const MESES_NOM = Array.from({ length: 12 }, (_, i) => tx(nombreMes(i + 1).toLowerCase(), nombreMes(i + 1)));
 
   // 3-nov-2026: en EE. UU. la cifra sale en dólares con formato de EE. UU. (region.js);
@@ -177,7 +179,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
   const [cerrados, setCerrados] = useState({}); // 31-oct-2026: grupos colapsables
   const [busqueda, setBusqueda] = useState("");
   const [titularFiltro, setTitularFiltro] = useState("");
-  const [form, setForm] = useState({ n: "", tp: "loan", fiscalCode: "DEU_NAT_CONSUMO", mt: "", pg: "", ts: "", la: "", owner: "", capExt: "", intExt: "", frecuencia: "mensual", montosMensuales: new Array(12).fill(0) });
+  const [form, setForm] = useState({ n: "", tp: "loan", fiscalCode: "DEU_NAT_CONSUMO", mt: "", pg: "", ts: "", la: "", sinActivo: false, owner: "", capExt: "", intExt: "", frecuencia: "mensual", montosMensuales: new Array(12).fill(0) });
   // Commit 5 Tarea 3: confirmaciones del Art. 119 ET cuando el usuario marca
   // una deuda como vivienda habitacional. Es solo UI — no se persiste al item
   // ni se envía al motor. Sirve para alertar al usuario si está clasificando
@@ -239,7 +241,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
     // Commit 5 Tarea 3 (bugfix): persistir fiscalCode al guardar. Antes el campo
     // se omitía y el motor caía al default vía normalizer, ignorando la elección
     // del usuario en el sub-selector "¿Para qué usaste esta deuda?".
-    const item = { n: form.n || "", tp: form.tp || "loan", fiscalCode: form.fiscalCode || "DEU_NAT_CONSUMO", mt: +form.mt || 0, pg: form.tipoInteres === "sin_interes" ? 0 : +form.pg || 0, ts: form.tipoInteres === "sin_interes" ? 0 : +form.ts || 0, tipoInteres: form.tipoInteres || undefined, pagoUnicoAnio: form.tipoInteres === "sin_interes" && form.pagoUnicoAnio ? Number(form.pagoUnicoAnio) : undefined, plazoMeses: form.plazoMeses ? Number(form.plazoMeses) : undefined, moneda: form.moneda || undefined, la: form.la || null, owner: form.owner || "",
+    const item = { n: form.n || "", tp: form.tp || "loan", fiscalCode: form.fiscalCode || "DEU_NAT_CONSUMO", mt: +form.mt || 0, pg: form.tipoInteres === "sin_interes" ? 0 : +form.pg || 0, ts: form.tipoInteres === "sin_interes" ? 0 : +form.ts || 0, tipoInteres: form.tipoInteres || undefined, pagoUnicoAnio: form.tipoInteres === "sin_interes" && form.pagoUnicoAnio ? Number(form.pagoUnicoAnio) : undefined, plazoMeses: form.plazoMeses ? Number(form.plazoMeses) : undefined, moneda: form.moneda || undefined, la: form.la || null, link: undefined, sinActivo: form.la ? undefined : (form.sinActivo === true ? true : undefined), owner: form.owner || "",
       // Vigencia de la deuda (20-jul-2026, Santiago): "las deudas también
       // pueden ser hasta X mes" — cuotas solo pesan dentro del rango.
       // 25-jul-2026 (Santiago: "he modificado meses o todo el año y no guarda
@@ -264,12 +266,12 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
     }
     setShowForm(false);
     setEditId(null);
-    setForm({ n: "", tp: "loan", fiscalCode: "DEU_NAT_CONSUMO", mt: "", pg: "", ts: "", la: "", owner: "", capExt: "", intExt: "", frecuencia: "mensual", montosMensuales: new Array(12).fill(0), desdeMes: 1, hastaMes: 12, vigenciaModo: undefined });
+    setForm({ n: "", tp: "loan", fiscalCode: "DEU_NAT_CONSUMO", mt: "", pg: "", ts: "", la: "", sinActivo: false, owner: "", capExt: "", intExt: "", frecuencia: "mensual", montosMensuales: new Array(12).fill(0), desdeMes: 1, hastaMes: 12, vigenciaModo: undefined });
     setViviendaConfirmaciones({ esHabitacion: true, esTitular: true, noArrendado: true });
   };
 
   const openEdit = (d) => {
-    setForm({ n: d.n, tp: d.tp, fiscalCode: d.fiscalCode || (d.tp === "mortgage" ? "DEU_NAT_VIVIENDA_HABITACIONAL" : "DEU_NAT_CONSUMO"), mt: d.mt, pg: d.pg, ts: d.ts, tipoInteres: d.tipoInteres || "compuesto", pagoUnicoAnio: d.pagoUnicoAnio || "", plazoMeses: d.plazoMeses || "", moneda: d.moneda || (esUS() ? monedaBase() : "COP"), la: d.la || "", owner: d.owner || "", capExt: "", intExt: "", desdeMes: Number(d.desdeMes) || 1, hastaMes: Number(d.hastaMes) || 12, vigenciaModo: d.vigenciaModo , frecuencia: d.frecuencia || "mensual", montosMensuales: Array.isArray(d.montosMensuales) ? d.montosMensuales : new Array(12).fill(0)});
+    setForm({ n: d.n, tp: d.tp, fiscalCode: d.fiscalCode || (d.tp === "mortgage" ? "DEU_NAT_VIVIENDA_HABITACIONAL" : "DEU_NAT_CONSUMO"), mt: d.mt, pg: d.pg, ts: d.ts, tipoInteres: d.tipoInteres || "compuesto", pagoUnicoAnio: d.pagoUnicoAnio || "", plazoMeses: d.plazoMeses || "", moneda: d.moneda || (esUS() ? monedaBase() : "COP"), la: d.la || d.link || "", sinActivo: d.sinActivo === true, owner: d.owner || "", capExt: "", intExt: "", desdeMes: Number(d.desdeMes) || 1, hastaMes: Number(d.hastaMes) || 12, vigenciaModo: d.vigenciaModo , frecuencia: d.frecuencia || "mensual", montosMensuales: Array.isArray(d.montosMensuales) ? d.montosMensuales : new Array(12).fill(0)});
     setEditId(d.id);
     setShowForm(true);
   };
@@ -299,7 +301,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
             style={{ background: "transparent", color: "var(--fp-txt)", border: "1px solid rgba(var(--fp-ink),0.15)", padding: "10px 18px", borderRadius: 999, cursor: "pointer", fontWeight: 600, fontSize: 13 }}>
             {tx("Bajar PDF", "Download PDF")}
           </button>
-          <button onClick={() => { setEditId(null); setForm({ n: "", tp: "loan", fiscalCode: "DEU_NAT_CONSUMO", mt: "", pg: "", ts: "", la: "", owner: "", capExt: "", intExt: "", desdeMes: 1, hastaMes: 12, vigenciaModo: undefined }); setShowForm(true); }}
+          <button onClick={() => { setEditId(null); setForm({ n: "", tp: "loan", fiscalCode: "DEU_NAT_CONSUMO", mt: "", pg: "", ts: "", la: "", sinActivo: false, owner: "", capExt: "", intExt: "", desdeMes: 1, hastaMes: 12, vigenciaModo: undefined }); setShowForm(true); }}
             style={{ background: "#00c805", color: "#000", border: "none", padding: "10px 22px", borderRadius: 999, cursor: "pointer", fontWeight: 700, fontSize: 13 }}>{tx("+ Agregar", "+ Add")}</button>
         </>}
       />
@@ -727,6 +729,12 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
                 // Una deuda guardada con un tipo que la lista de este país no tiene, se conserva.
                 ...(form.tp && !opcionesTipo().some((o) => o.v === form.tp) ? [{ v: form.tp, l: nombreTipo(form.tp) || form.tp }] : []),
               ]} />
+              {/* 6-dic-2026 (Luis: «que la app lleve de la mano»). «Activo vinculado» era el último campo del formulario, después de todo lo fiscal. Sube aquí,
+                  con la misma pregunta de Gastos e Ingresos: sugiere por el nombre o el tipo (hipoteca, carro…), nunca conecta sola, y deja marcar
+                  «No, es independiente» (una tarjeta, un préstamo personal). Mismo campo de siempre: la. */}
+              <PreguntaActivo tipo="deuda" activos={inversiones || []} activoId={form.la || ""} sinActivo={form.sinActivo === true}
+                nombre={form.n} categoria="" tp={form.tp} T={T} onChange={(patch) => setForm((p) => ({ ...p, la: patch.activoId, sinActivo: patch.sinActivo }))}
+                onCrearActivo={onIrAPatrimonio ? () => onIrAPatrimonio() : undefined} />
             {/* 3-nov-2026: en EE. UU. todo va en dólares (la app no convierte pesos con TRM
                 para una cuenta de EE. UU.), así que el selector de moneda no aplica. */}
             {!esUS() && <In l={tx("Moneda", "Currency")} value={form.moneda || "COP"} onChange={(v) => setForm((p) => ({ ...p, moneda: v }))} options={[{v:"COP",l:tx("COP (pesos)", "COP (pesos)")},{v:"USD",l:tx("USD (se convierte a la TRM)", "USD (converted at the TRM rate)")}]} />}
@@ -1125,7 +1133,6 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
                   </div>
                 );
               })()}
-              <In l={tx("Activo Vinculado", "Linked asset")} value={form.la} onChange={(v) => setForm((p) => ({ ...p, la: v }))} options={[{ v: "", l: tx("Ninguno", "None") }, ...(inversiones || []).filter(i => i).map((i) => ({ v: i.id || "", l: i.n || i.nombre || i.name || tx("Sin nombre", "No name") }))]} />
             </div>
             <div style={{ display: "flex", gap: 12, justifyContent: "flex-end", marginTop: 20 }}>
               <button onClick={() => setShowForm(false)} style={{ background: "transparent", border: `1px solid ${T.border}`, color: T.txt2, padding: "10px 20px", borderRadius: 10, cursor: "pointer", fontWeight: 600 }}>{tx("Cancelar", "Cancel")}</button>

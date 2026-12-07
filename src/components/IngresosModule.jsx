@@ -32,6 +32,7 @@ import { getFiscalWarnings } from "../lib/normalize.js";
 import { obtenerInfoRetencion } from "../lib/retencionesTax.js";
 
 import { C } from "../lib/designTokens.js";
+import PreguntaActivo from "./PreguntaActivo.jsx";
 
 // ─── Aportes obligatorios por SMMLV (Colombia, Ley 100) ────────────────────
 // SMMLV 2026 = $1.750.905. Tope IBC = 25 SMMLV (Art. 18 Ley 100).
@@ -245,6 +246,8 @@ const INITIAL_FORM = {
   // qué ingreso desaparece si uno se vende.
   // Es opcional: un salario no viene de ningún activo.
   activoId: "",
+  // 6-dic-2026: «No, es independiente» (no sale de ningún activo); se guarda para no volver a preguntar.
+  sinActivo: false,
   // Commit 1.5: aportes obligatorios (sólo aplican a Salario)
   aportePension: "", aporteSalud: "",
   // Commit IBC: modo y # SMMLV (alternativa al valor en pesos)
@@ -513,6 +516,9 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
     // respétalos", creyendo que el arreglo es un dato bueno.
     // `undefined` desaparece al serializar a JSON, así que el dato queda limpio.
     const item = { ...form, mensual: mensualFinal, capital: capitalFinal, tasa: tasaFinal, montosMensuales: frecuenciaFinal === "variable" ? montosFinales : undefined, ...finParaGuardar(form), ...inicioParaGuardar(form) };
+    // 6-dic-2026: el vínculo manda; «No, es independiente» solo queda si no hay vínculo. activoId conserva su forma de siempre ("" sin vínculo).
+    item.activoId = form.activoId || "";
+    if (!form.activoId && form.sinActivo === true) item.sinActivo = true; else delete item.sinActivo;
     // 5-nov-2026: "¿cuenta para tu libertad financiera?" — automático no se guarda.
     if (form.rentaPasiva === "si") item.rentaPasiva = true;
     else if (form.rentaPasiva === "no") item.rentaPasiva = false;
@@ -667,6 +673,7 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
       // donde editar un gasto en USD lo devolvía a COP.
       // En GastosModule sí lo cubrí al implementarlo; acá se me pasó.
       activoId: item.activoId || "",
+      sinActivo: item.sinActivo === true,
       rentaPasiva: item.rentaPasiva === true ? "si" : item.rentaPasiva === false ? "no" : "",
       nombre: item.nombre,
       categoria: item.categoria,
@@ -1195,6 +1202,12 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
                 </>}
               </div>
               <div style={{ gridColumn: "1/-1" }}><In l="Nombre" value={form.nombre} onChange={(v) => setForm((p) => ({ ...p, nombre: v }))} placeholder="Ej: Rapicredit fondeo, Salario, Arriendo casa" /></div>
+              {/* 6-dic-2026 (Luis: «que la app lleve de la mano»). Origen patrimonial del ingreso (antes un desplegable al final, solo con activos cargados
+                  y con «No proviene de un activo» como respuesta por defecto). Ahora es una pregunta arriba, con sugerencia por nombre (nunca conecta sola);
+                  en un arriendo pregunta «¿De qué propiedad sale?» en vez de dar por hecho que no sale de un activo. Es opcional. */}
+              <PreguntaActivo tipo="ingreso" activos={user?.inv || []} activoId={form.activoId || ""} sinActivo={form.sinActivo === true}
+                nombre={form.nombre} categoria={form.categoria} esArriendo={form.categoria === "Arriendo" || /^NOL_ARRIENDO/.test(String(form.fiscalCode || ""))}
+                T={T} onChange={(patch) => setForm((p) => ({ ...p, ...patch }))} onCrearActivo={onIrAPatrimonio ? () => onIrAPatrimonio() : undefined} />
 
               {/* UX Opción A (18-jul-2026 noche): Clasificación tributaria PLANA
                   y compacta al pie. Sin accordion, separador discreto arriba,
@@ -1205,41 +1218,6 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
                 </div>
               </div>
 
-              {/* 14-sep-2026 — Origen patrimonial del ingreso.
-                  Solo se ofrece si el usuario tiene activos cargados: sin
-                  activos el selector sería una pregunta sin respuestas
-                  posibles. Y es opcional a propósito -- un salario no proviene
-                  de ningún activo, y forzar el vínculo produciría datos falsos
-                  peores que la ausencia del dato. */}
-              {((user?.inv || []).length > 0) && (
-                <div style={{ gridColumn: "1/-1" }}>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: T.txt3,
-                        display: "block", marginBottom: 5 }}>
-                    Activo que genera este ingreso
-                    <span style={{ fontWeight: 400, opacity: 0.7 }}> · opcional</span>
-                  </label>
-                  <select
-                    value={form.activoId || ""}
-                    onChange={(e) => setForm((p) => ({ ...p, activoId: e.target.value }))}
-                    style={{ width: "100%", padding: "10px 12px", borderRadius: 10,
-                      background: T.bg3, color: T.txt,
-                      border: "1px solid " + T.border, fontSize: 13 }}>
-                    <option value="">No proviene de un activo (salario, honorarios…)</option>
-                    {(user?.inv || [])
-                      .filter((a) => a && (a.id || a.n))
-                      .map((a, idx) => (
-                        <option key={a.id || idx} value={a.id || String(idx)}>
-                          {a.n || a.nombre || "Activo sin nombre"}
-                          {a.tp ? ` — ${a.tp}` : ""}
-                        </option>
-                      ))}
-                  </select>
-                  <div style={{ fontSize: 11, color: T.txt3, marginTop: 4, lineHeight: 1.45 }}>
-                    Permite calcular la rentabilidad de cada activo e identificar
-                    los que no generan ingreso.
-                  </div>
-                </div>
-              )}
               <div style={{ gridColumn: "1/-1" }}><In l="Categoría DIAN" value={form.categoria} onChange={(v) => setForm((p) => {
                 const nf = { ...p, categoria: v, fiscalCode: DEFAULT_FISCAL_CODE[v] || "NOL_OTROS" };
                 if (v === "Prima/Bono") { nf.frecuencia = "anual"; nf.mesPago = new Date().getMonth() + 1; }
