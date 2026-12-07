@@ -147,7 +147,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   const SUP = supuestosF10();
   const PASOS = pasosF10();
   const ir = (i) => { setPaso(i); setVerEsc(null); track("futuro10_paso", { paso: i + 1 }); };
-  // Planes para comparar: seguir como vas, lo que estás armando y los guardados.
+  // Planes para comparar: lo que estás armando y los guardados.
   // El borrador solo aparece si es distinto de lo guardado (si no, se repite).
   // 24-oct-2026 (Santiago: "a veces queda un plan fantasma que es lo que uno
   // está armando y no hay dónde quitarlo"). Ahora se nombra y se puede guardar
@@ -157,11 +157,14 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   const editandoEsc = escenarios.find((e) => e.id === editandoId) || null;
   const nombreBorrador = editandoEsc ? `${editandoEsc.nombre} ${tx("(cambios sin guardar)", "(unsaved changes)")}` : tx("Sin guardar: lo que estás armando", "Unsaved: what you're building");
   const planesComparar = useMemo(() => {
-    const ps = [{ nombre: tx("Si me quedo como estoy", "If I stay as I am"), esHoy: true, r: proyectarFuturo10(user, conImp(sinAuto({ escenario: cfg.escenario })).cfg) }];
+    // 7-dic-2026 (Santiago: "el escenario de si me quedo como estoy no tiene sentido, es como si no pasara nada en 10 años; quitemos ese
+    // escenario, que no se cree"). Ya no se lista para comparar; solo se usa por dentro como referencia (rHoyBase).
+    const ps = [];
     if (hayBorrador) ps.push({ nombre: nombreBorrador, r });
     escenarios.forEach((e) => ps.push({ id: e.id, nombre: e.nombre, descripcion: e.descripcion || "", recomendado: !!e.recomendado, r: proyectarFuturo10(user, conImp(sinAuto({ ...migrarModifica({ ...CONFIG_INICIAL, ...e.config }), escenario: cfg.escenario })).cfg) }));
     return ps;
   }, [user, cfg, r, escenarios, hayBorrador, nombreBorrador]);
+  const rHoyBase = useMemo(() => proyectarFuturo10(user, conImp(sinAuto({ escenario: cfg.escenario })).cfg), [user, cfg.escenario]); // eslint-disable-line react-hooks/exhaustive-deps
   const bolsa = (user.inv || []).filter((a) => cfg.decisiones[a.id]?.accion === "vende").length;
 
   const editando = escenarios.find((e) => e.id === editandoId) || null;
@@ -457,7 +460,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
       {/* 23-nov-2026: resultado en vivo mientras llenas los pasos 1 a 3; al tocarlo, paso 4. */}
       {paso <= 2 && <AvisoCalculo testId="f10-aviso-calculo-barra" style={{ margin: "0 0 8px" }} />}
       {/* En Tu plata manda la barra del año (SaldoFijo): dos barras pegadas abajo se tapan y cargan la pantalla. */}
-      {paso <= 1 && <BarraFuturo10 rPlan={r} rHoy={(planesComparar[0] || {}).r} onIr={() => { ir(3); window.scrollTo?.({ top: 0, behavior: "smooth" }); }} />}
+      {paso <= 1 && <BarraFuturo10 rPlan={r} rHoy={rHoyBase} onIr={() => { ir(3); window.scrollTo?.({ top: 0, behavior: "smooth" }); }} />}
       </>}
       </>}
 
