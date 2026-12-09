@@ -173,6 +173,18 @@ export function claseActivo(a) {
 // la Superintendencia Financiera (corte 3-nov-2026) ubica los CDT a 360 días entre 8,72 % y 13,4 %. Actualizar cada tanto.
 export const CDT_CO = { pct: 11.09, min: 8.72, max: 13.4, fecha: "noviembre de 2026" };
 export const tasaReservaDefecto = (rNom) => (esUS() ? rNom("rfCorto") : CDT_CO.pct / 100);
+/**
+ * 9-dic-2026: aportes que el usuario dejó anotados en el activo (Patrimonio → «¿Le vas a invertir más?»).
+ * aportesPlan: [{ anio: año calendario, monto: pesos de hoy }] → pagos del plan [{ anio: t (1 = este año), monto, aporte: true }].
+ * Fuera del horizonte no entran; si el escenario dice que el activo termina en un año, lo de ese año en adelante tampoco.
+ */
+export function aportesPlanDe(a = {}, N = 10, d = {}) {
+  const y0 = new Date().getFullYear();
+  const fin = d && d.accion === "termina" && n(d.desde) > 0 ? Math.round(n(d.desde)) : Infinity;
+  return (Array.isArray(a.aportesPlan) ? a.aportesPlan : [])
+    .map((x) => ({ anio: Math.round(n(x && x.anio)) - y0 + 1, monto: Math.max(0, n(x && x.monto)), aporte: true }))
+    .filter((x) => x.monto > 0.5 && x.anio >= 1 && x.anio <= N && x.anio < fin);
+}
 export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   const cfgM = migrarClaves(cfgIn, userIn);
   const cfg = conVencimientos(cfgM, userIn);
@@ -248,9 +260,14 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
         rentaMensual: mod.rentaNuevaMensual, rentaDesdeMes: mod.rentaNuevaDesdeMes,
         rentaPctAnual: total > 0 ? mod.rentaNuevaMensual * 12 / total * 100 : 0, valorizacionPct: crec == null ? null : crec * 100 };
     }
-    activos.push({ id: a.id, nombre: a.n || a.nombre || tx("Activo", "Asset"), clase, valor, crec, rentaAnual, usd: fxA(a) !== 1, invertible: clase !== "vehiculo",
+    // 9-dic-2026 (Santiago: "al registrar ese activo dejar muy organizado lo que pasa para que el sistema ya lo cargue en el resto
+    // de secciones"; "un lote, en 1 año le invierto 600 mm"). Lo que en Patrimonio dices que le vas a invertir (aportesPlan, año
+    // calendario y monto en pesos de hoy) entra en todos los escenarios: en su año sale de tu liquidez y se suma al activo.
+    const pagosPlan = aportesPlanDe(a, N, d);
+    activos.push({ id: a.id, nombre: a.n || a.nombre || tx("Activo", "Asset"), clase, tipo: tipoActivo(a), valor, crec, rentaAnual, usd: fxA(a) !== 1, invertible: clase !== "vehiculo",
       invMonto: mod ? mod.inversionMonto : 0, invAnio: mod ? mod.inversionAnio : 0,
-      rentaNuevaAnual: mod ? mod.rentaNuevaMensual * 12 : 0, rentaDesdeMes: mod ? mod.rentaNuevaDesdeMes : 0, valorHoy: valor });
+      rentaNuevaAnual: mod ? mod.rentaNuevaMensual * 12 : 0, rentaDesdeMes: mod ? mod.rentaNuevaDesdeMes : 0, valorHoy: valor,
+      ...(pagosPlan.length ? { pagos: pagosPlan } : {}) });
   });
 
   // 24-oct-2026 (Santiago: "en Reinvierte necesito ver qué saldo me quedó de
@@ -834,7 +851,9 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   const rentasAnio = leerRentasAnio(cfg, N);
   // Las que hoy no pagan al mes porque lo que rinden se queda invertido (IBKR, Ledger…). Si desde un año empiezas a recibir
   // plata de una de ellas, esa plata sale de la inversión: antes seguía creciendo completa y la plata se contaba dos veces.
-  const idsReinvierten = new Set(activos.filter((a) => a.clase !== "inmueble" && a.clase !== "vehiculo" && a.clase !== "vivienda" && a.crec != null && a.crec > 0 && !(a.rentaAnual > 0.5) && !a.rentaReemplazada).map((a) => a.id));
+  // 9-dic-2026 (Santiago: "es un negocio, invertí 80 mm y cada mes recibo 5 mm de renta… el sistema se come la plata"). Un negocio
+  // te paga por lo que produce, no por lo que vale: su renta nunca sale de su valor, aunque hoy todavía no pague.
+  const idsReinvierten = new Set(activos.filter((a) => a.tipo !== "Negocio" && a.clase !== "inmueble" && a.clase !== "vehiculo" && a.clase !== "vivienda" && a.crec != null && a.crec > 0 && !(a.rentaAnual > 0.5) && !a.rentaReemplazada).map((a) => a.id));
   const aplicarCambio = (a, t) => {
     const c0 = cambios[a.id], extra = (rentasAnio[a.id] || {})[t];
     // 27-nov-2026: lo último que se escribe en la tabla para ese año manda sobre el «Cambia» del paso 1.
@@ -1210,7 +1229,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       });
       if (falta > 0.5) retirar(falta);
       pg.deFuentes = Math.max(0, pm - Math.max(0, falta)); pg.fuentesTxt = partes.join(tx(" y ", " and "));
-      a.valor += pm; anota(a, t, "pago", pm);
+      a.valor += pm; anota(a, t, pg.aporte ? "aporte" : "pago", pm);
       alertas.push({ tipo: "pago_futuro", anio: t, texto: partes.length ? tx(`En ${anioCal(t)} pagas ${a.nombre}: ${partes.join(" y ")}${falta > 0.5 ? ", y el resto de tu liquidez" : ""}.`, `In ${anioCal(t)} you pay for ${a.nombre}: ${partes.join(" and ")}${falta > 0.5 ? ", and the rest from your cash" : ""}.`) : tx(`En ${anioCal(t)} pagas parte de ${a.nombre} con tu liquidez.`, `In ${anioCal(t)} you pay part of ${a.nombre} with your cash.`) });
     }));
     // Inversión adicional (se escribe en pesos de hoy; entra indexada al año): pasa de tu liquidez al activo. No cambia el patrimonio.
@@ -1456,7 +1475,9 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     }),
     // Pagos de las compras y construcciones de «Lo que viene», por año: `monto` como lo escribiste (pesos
     // de hoy), `montoAnio` en pesos de ese año; `deFuentes` (pesos de ese año) sale de una inversión elegida.
-    pagosFuturos: fut.activos.flatMap((x) => (x.pagos || []).filter((p) => p.monto > 0.5).map((p, k) => ({ nombre: x.nombre, anio: p.anio, monto: p.monto, montoAnio: p.monto * ix(p.anio), deFuentes: p.deFuentes || 0, fuentesTxt: p.fuentesTxt || "", idx: x.idx, k }))),
+    pagosFuturos: [...fut.activos.flatMap((x) => (x.pagos || []).filter((p) => p.monto > 0.5).map((p, k) => ({ nombre: x.nombre, anio: p.anio, monto: p.monto, montoAnio: p.monto * ix(p.anio), deFuentes: p.deFuentes || 0, fuentesTxt: p.fuentesTxt || "", idx: x.idx, k }))),
+      // Codex (PR 203): lo que en Patrimonio dijiste que le inviertes a un activo también es un compromiso de la cuenta del año.
+      ...activos.flatMap((x) => (x.pagos || []).filter((p) => p.aporte && p.monto > 0.5).map((p) => ({ nombre: x.nombre, anio: p.anio, monto: p.monto, montoAnio: p.monto * ix(p.anio), deFuentes: p.deFuentes || 0, fuentesTxt: p.fuentesTxt || "", aporte: true, k: 0 })))],
     // 19-nov-2026 (Santiago: "en Pagar deudas no veo todas: no me sale la deuda
     // del carro"). Las deudas con cuota pero sin saldo cargado no se pueden
     // pagar con la venta (no se sabe cuánto se debe): se listan aparte con su cuota.
@@ -2508,7 +2529,7 @@ export function cuentaPorAnio(r, cfg = {}, fotos = null) {
     if (anio === 1) (r.deudas || []).filter((d) => !d.porVenta && d.pagado > 0.5).forEach((d) => compromisos.push({ nombre: tx(`Pagas ${d.nombre}`, `Pay off ${d.nombre}`), monto: d.pagado, tipo: "A", nota: d.pagado < d.saldo - 0.5 ? tx("Abono: no alcanza para pagarla toda.", "Partial payment: not enough to pay it all.") : null }));
     (r.deudas || []).filter((d) => d.pagaAnio === anio && n(d.pagoEnAnio) > 0.5).forEach((d) => compromisos.push({ nombre: d.pagaEnPlan ? tx(`Pagas ${d.nombre}`, `Pay off ${d.nombre}`) : tx(`${d.nombre}: se paga este año`, `${d.nombre}: due this year`), monto: d.pagoEnAnio, tipo: "A" }));
     usos.filter((u) => (u.anio || 1) === anio && u.prDesde != null && u.prDesde < anio).forEach((u) => compromisos.push({ nombre: tx(`Cuota de ${u.nombre} (compra de ${anioCal(u.prDesde)})`, `${u.nombre} installment (bought in ${anioCal(u.prDesde)})`), monto: enAnio(u), montoHoy: n(u.monto), tipo: "C" }));
-    (r.pagosFuturos || []).filter((p) => p.anio === anio && enAnio(p) - (p.deFuentes || 0) > 0.5).forEach((p) => compromisos.push({ nombre: tx(`Pago de ${p.nombre}`, `Payment for ${p.nombre}`), monto: enAnio(p) - (p.deFuentes || 0), montoHoy: n(p.monto), tipo: "F", idx: p.idx, k: p.k, nota: p.deFuentes > 0.5 ? tx(`El resto sale de ${p.fuentesTxt}.`, `The rest comes from ${p.fuentesTxt}.`) : null }));
+    (r.pagosFuturos || []).filter((p) => p.anio === anio && enAnio(p) - (p.deFuentes || 0) > 0.5).forEach((p) => compromisos.push({ nombre: p.aporte ? tx(`Le inviertes a ${p.nombre}`, `You invest in ${p.nombre}`) : tx(`Pago de ${p.nombre}`, `Payment for ${p.nombre}`), monto: enAnio(p) - (p.deFuentes || 0), montoHoy: n(p.monto), tipo: "F", idx: p.idx, k: p.k, aporte: !!p.aporte, nota: p.deFuentes > 0.5 ? tx(`El resto sale de ${p.fuentesTxt}.`, `The rest comes from ${p.fuentesTxt}.`) : null }));
     (r.abonosCapital || []).filter((x) => x.anio === anio && x.monto > 0.5).forEach((x) => compromisos.push({ nombre: x.termina ? tx(`Abonas a ${x.nombre} y la terminas de pagar`, `Extra payment to ${x.nombre}: paid off`) : tx(`Abonas a ${x.nombre}`, `Extra payment to ${x.nombre}`), monto: x.monto, tipo: "A", abono: x.id, nota: x.monto < x.pedido - 0.5 ? tx("Solo le quedaba eso por pagar.", "That's all that was left to pay.") : null }));
     if (n(f.impuestoVenta) > 0.5) compromisos.push({ nombre: tx(`Impuesto por lo que vendiste en ${anioCal(anio - 1)}`, `Tax on what you sold in ${anioCal(anio - 1)}`), monto: n(f.impuestoVenta), tipo: "I" });
     const comprometido = suma(compromisos);

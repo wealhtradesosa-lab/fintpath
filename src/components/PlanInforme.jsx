@@ -286,7 +286,7 @@ export default function PlanInforme({ r, nombre = tx("Este escenario", "This sce
     cuentas.filter((g) => g.anio > 1).forEach((g) => {
       if (!g.salen.length && !(g.aReserva > 0.5)) return;
       const filasA = g.salen.map((u) => u.tipo === "A" ? { destino: u.nombre, monto: u.monto, tasa: "—", hace: deudaHace(u.nombre) }
-        : u.tipo === "F" ? { destino: u.nombre, monto: u.monto, tasa: "—", hace: tx("Pago de una compra de Lo que viene", "Payment for an upcoming purchase") }
+        : u.tipo === "F" ? { destino: u.nombre, monto: u.monto, tasa: "—", hace: u.aporte ? tx("Lo que le inviertes (anotado en Patrimonio)", "What you invest (set in Assets)") : tx("Pago de una compra de Lo que viene", "Payment for an upcoming purchase") }
         : { destino: u.nombre.replace(/^(Invertir en|Invest in) /, ""), monto: u.monto, ...info(u.nombre.replace(/^(Invertir en|Invest in) /, "")) });
       const de = [...(g.antes > 0.5 ? [tx(`lo que venía de ${anioCal(g.anio - 1)}`, `carried from ${anioCal(g.anio - 1)}`)] : []), ...(g.flujoHoy + Math.max(0, g.flujo) > 0.5 ? [tx("lo que te sobra", "your surplus")] : []), ...g.llegan.map((l) => String(l.id).endsWith("_retiro") ? tx(`lo que sacas de ${l.nombre}`, `what you take out of ${l.nombre}`) : tx(`la venta de ${l.nombre}`, `the sale of ${l.nombre}`))];
       filasA.push(...reservaFila(g));
