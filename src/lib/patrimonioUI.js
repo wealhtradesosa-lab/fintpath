@@ -27,7 +27,7 @@ export const gastosDelUsuario = (user) => user?.gas || user?.gastos || {};
 export function columnasPortafolio(angosto) {
   return angosto
     ? ["Inversión", "Valor", "Deuda", ""]
-    : ["Inversión", "Tipo", "Valor", "Ganancia", "Deuda", "On/Off", ""];
+    : ["Inversión", "Tipo", "Valor", "Valorización", "Deuda", "On/Off", ""];
 }
 
 export const ANCHO_ANGOSTO = 640;

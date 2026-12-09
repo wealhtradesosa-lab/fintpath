@@ -31,7 +31,7 @@ describe("gastos vinculados a activos (InversionesModule leía user.gastos)", ()
 describe("tabla del portafolio en el móvil", () => {
   it("en angosto quedan Inversión, Valor, Deuda y acciones", () => {
     expect(columnasPortafolio(true)).toEqual(["Inversión", "Valor", "Deuda", ""]);
-    expect(columnasPortafolio(false)).toEqual(["Inversión", "Tipo", "Valor", "Ganancia", "Deuda", "On/Off", ""]);
+    expect(columnasPortafolio(false)).toEqual(["Inversión", "Tipo", "Valor", "Valorización", "Deuda", "On/Off", ""]);
   });
 });
 
