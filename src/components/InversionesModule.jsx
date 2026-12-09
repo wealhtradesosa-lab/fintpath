@@ -17,7 +17,7 @@ import { C } from "../lib/designTokens.js";
 import SimToggleInfo from "./SimToggleInfo";
 import PageHeader from "./PageHeader";
 import { fiscalCodeParaTipo } from "../lib/invFiscalCode.js";
-import { FechaInicio, inicioParaGuardar } from "./FechaFin.jsx";
+import FechaFin, { FechaInicio, inicioParaGuardar, finParaGuardar } from "./FechaFin.jsx";
 import { planParaGuardar } from "../lib/planActivo.js";
 import { exportInversionesExcel } from "../lib/excelExport.js";
 import { exportPatrimonioPDF } from "../lib/pdfSectionExport.js";
@@ -206,7 +206,7 @@ function PlanDelActivo({ form, setForm }) {
   return (
     <div id="inv-plan-activo" style={{ marginTop: 10, padding: "11px 13px", borderRadius: 10, background: T.bg3, border: "1px solid " + T.border }}>
       <div style={{ fontSize: 12, fontWeight: 700, color: T.txt3, letterSpacing: 0.3, marginBottom: 4 }}>Lo que viene para este activo</div>
-      <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 10 }}>Anótalo una vez: Mi futuro a 10 años lo carga solo, en todos tus escenarios. La renta y desde qué año empieza van arriba, en el ingreso.</div>
+      <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 10 }}>Anótalo una vez: Mi futuro a 10 años lo carga solo, en todos tus escenarios. La renta, cuándo empieza y cuándo termina van arriba, en el ingreso.</div>
       <div style={sub}>¿Le vas a invertir más plata?</div>
       {ap.map((x, i) => (
         <div key={"ap" + i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr) auto", gap: 8, alignItems: "end" }}>
@@ -218,10 +218,11 @@ function PlanDelActivo({ form, setForm }) {
       {mas("+ Agregar una inversión futura", () => setAp((l) => [...l, { anio: String(hoy + 1), monto: "" }]))}
       <div style={sub}>Gastos de este activo (administración, predial, mantenimiento…)</div>
       {gs.map((x, i) => (
-        <div key={"gs" + i} style={{ display: "grid", gridTemplateColumns: "minmax(0,2fr) minmax(0,1.4fr) minmax(0,1.2fr) auto", gap: 8, alignItems: "end" }}>
+        <div key={"gs" + i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1.8fr) minmax(0,1.3fr) minmax(0,1.1fr) minmax(0,1.2fr) auto", gap: 8, alignItems: "end" }}>
           <In l="Concepto" value={x.nombre} onChange={(v) => setGs((l) => l.map((y, j) => (j === i ? { ...y, nombre: v } : y)))} placeholder="Administración" />
           <In l="Al mes" type="number" value={x.monto} onChange={(v) => setGs((l) => l.map((y, j) => (j === i ? { ...y, monto: v } : y)))} placeholder="Ej. 1000000" />
           <In l="Desde" value={x.desdeAnio || ""} onChange={(v) => setGs((l) => l.map((y, j) => (j === i ? { ...y, desdeAnio: v } : y)))} options={[{ v: "", l: "Este año" }, ...anios.slice(1).map((a) => ({ v: String(a), l: String(a) }))]} />
+          <In l="Hasta" value={x.hastaAnio || ""} onChange={(v) => setGs((l) => l.map((y, j) => (j === i ? { ...y, hastaAnio: v } : y)))} options={[{ v: "", l: "No termina" }, ...Array.from({ length: 16 }, (_, k) => hoy + k).map((a) => ({ v: String(a), l: `Hasta ${a}` }))]} />
           {quitar(() => setGs((l) => l.filter((_, j) => j !== i)))}
         </div>
       ))}
@@ -429,7 +430,8 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       mesPago: ing && ing.mesPago ? String(ing.mesPago) : "12",
       ingresoNombre: ing ? (ing.nombre || "") : "",
       aportesPlan: (Array.isArray(inv.aportesPlan) ? inv.aportesPlan : []).map((x) => ({ anio: String(x.anio), monto: String(x.monto) })),
-      gastosActivo: Object.entries(user?.gas || user?.gastos || {}).flatMap(([cat, items]) => (items || []).filter((g) => g && g.desdePatrimonio && g.activoId === inv.id).map((g) => ({ id: g.id, cat, sim: g.sim, nombre: g.c || g.n || "", monto: String(g.m || ""), desdeAnio: g.desdeAnio ? String(g.desdeAnio) : "" }))),
+      gastosActivo: Object.entries(user?.gas || user?.gastos || {}).flatMap(([cat, items]) => (items || []).filter((g) => g && g.desdePatrimonio && g.activoId === inv.id).map((g) => ({ id: g.id, cat, sim: g.sim, nombre: g.c || g.n || "", monto: String(g.m || ""), desdeAnio: g.desdeAnio ? String(g.desdeAnio) : "", hastaAnio: g.finAnio ? String(g.finAnio) : "" }))),
+      ...(() => { const lig = ing || (user?.ingresos || []).find((x) => x && x.activoId === inv.id && x.sim !== false); return { finAnio: lig && lig.finAnio ? String(lig.finAnio) : "", finMes: lig && lig.finMes ? String(lig.finMes) : "" }; })(),
       desdeAnio: (() => { const lig = ing || (user?.ingresos || []).find((x) => x && x.activoId === inv.id && x.sim !== false); return lig && lig.desdeAnio ? String(lig.desdeAnio) : ""; })(),
     });
     if (ing && ing.frecuencia === "variable") setForm((p) => ({ ...p, tramos: tramosDeMontos(ing.montosMensuales, p) }));
@@ -511,7 +513,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
           categoria: "Arriendo", fiscalCode: esPart ? "DIV_ART49_GRAVADOS" : "NOL_ARRIENDO_INMUEBLE", mensual: Math.round(parseFloat(u.valor) || 0), frecuencia: "mensual", mesPago: 1,
           desdeMes: d, hastaMes: h, vigenciaModo: d === 1 && h === 12 ? undefined : "limitada",
           // Codex (PR 202): con varias unidades, cada renta conserva su año salvo que lo cambies aquí.
-          ...(form._desdeAnioTocado ? inicioParaGuardar(form) : {}) };
+          ...(form._desdeAnioTocado ? inicioParaGuardar(form) : {}), ...(form._finTocado ? finParaGuardar(form) : {}) };
       }));
     } else if (onSyncIngreso) {
       if (form.genera === "si") {
@@ -534,6 +536,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
           desdeMes: montosT ? (montosT.findIndex((x) => x > 0) + 1 || 1) : desde, hastaMes: montosT ? (montosT.some((x) => x > 0) ? 12 - [...montosT].reverse().findIndex((x) => x > 0) : 12) : hasta,
           vigenciaModo: vigencia === "meses" ? "limitada" : undefined, montosMensuales: montosT || undefined,
           ...inicioParaGuardar(form),
+          ...finParaGuardar(form),
         });
         else onSyncIngreso(idActivo, (form._absorber || []).length ? { _soloAbsorber: true, _absorber: form._absorber } : null);
       } else {
@@ -1015,6 +1018,8 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                 </>)}
                   {/* 9-dic-2026 (Santiago: "si uno agrega algo que tiene renta también debería poder poner desde qué año empieza a rentar"). La renta ligada lleva desdeAnio: hoy no cuenta y Mi futuro la pone desde ese año. */}
                   <div style={{marginTop:4,marginBottom:10}}><FechaInicio que="renta" desdeAnio={form.desdeAnio} tokens={T} onChange={(patch) => setForm((p) => ({ ...p, ...patch, _desdeAnioTocado: true }))} /></div>
+                  {/* 9-dic-2026 (Santiago: "la ficha de cada inversión debería dejar decir empieza tal año, termina tal año o no termina"). */}
+                  <div style={{marginBottom:10}}><FechaFin que="ingreso" finAnio={form.finAnio} finMes={form.finMes} tokens={T} onChange={(patch) => setForm((p) => ({ ...p, ...patch, _finTocado: true }))} /></div>
                 </>)}
                 <div style={{marginTop:8}}>
                   <In l="¿Cuánto sube el valor de este activo al año? (%)" value={form.valorizacionPct} onChange={(v) => setForm((p) => ({ ...p, valorizacionPct: v }))} type="number" placeholder="Ej: 5" />

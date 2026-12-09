@@ -3,7 +3,7 @@
 // ya lo cargue en el resto de secciones"). En Patrimonio se anota lo que le vas a invertir en años futuros (aportesPlan,
 // lo lee lib/futuro10.js) y sus gastos (administración, predial…), que se crean en Gastos ligados al activo.
 // ════════════════════════════════════════════════════════════════════════════
-import { inicioParaGuardar } from "../components/FechaFin.jsx";
+import { inicioParaGuardar, finParaGuardar } from "../components/FechaFin.jsx";
 
 /** 9-dic-2026: lo que el formulario guarda del plan del activo. */
 export function planParaGuardar(form = {}, activo = {}) {
@@ -16,6 +16,8 @@ export function planParaGuardar(form = {}, activo = {}) {
     c: String(g.nombre || "").trim() || `Gasto — ${activo.n || "activo"}`, m: Math.abs(parseFloat(g.monto)) || 0,
     activoId: activo.id, desdePatrimonio: true, owner: form.owner || "", t: "f", freq: "mes", frecuencia: "mensual", mesPago: 1,
     ...inicioParaGuardar({ desdeAnio: g.desdeAnio }),
+    // Hasta qué año (diciembre); vacío = no termina.
+    ...finParaGuardar({ finAnio: g.hastaAnio, finMes: 12 }),
     // Codex (PR 203): si lo apagaste en Gastos, sigue apagado al volver a guardar el activo.
     ...(g.sim === false ? { sim: false } : {}),
   }));

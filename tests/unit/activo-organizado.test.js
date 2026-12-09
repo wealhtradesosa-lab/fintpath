@@ -89,3 +89,33 @@ describe("Codex (PR 203)", () => {
     expect(g[0].sim).toBe(false); expect("sim" in g[1]).toBe(false);
   });
 });
+
+describe("Empieza y termina (9-dic-2026)", () => {
+  it("un gasto del activo guarda hasta qué año", () => {
+    const [g1, g2] = planParaGuardar({ gastosActivo: [{ nombre: "Admón", monto: "1", hastaAnio: String(Y + 3) }, { nombre: "Predial", monto: "1", hastaAnio: "" }] }, { id: "lote" }).gastos;
+    expect([g1.finAnio, g1.finMes]).toEqual([Y + 3, 12]);
+    expect(g2.finAnio).toBeUndefined();
+  });
+  it("la renta que empieza en un año y termina en otro solo cuenta en esos años", () => {
+    const r = proyectarFuturo10(base({ ingresos: [{ nombre: "Salario", categoria: "Salario", mensual: 40e6 }, { ...rentaLote, finAnio: Y + 4, finMes: 12 }] }), {});
+    const ing = (t) => (r.filas[t].ingresosFut || []).filter((x) => /Lote/.test(x.nombre)).reduce((s, x) => s + (x.anual || 0), 0);
+    expect(ing(2)).toBe(0); expect(ing(3)).toBeGreaterThan(100e6); expect(ing(5)).toBeGreaterThan(100e6); expect(ing(6)).toBe(0);
+  });
+});
+
+describe("Un negocio renta sin gastarse (9-dic-2026)", () => {
+  const Yn = new Date().getFullYear();
+  const u = { trm: 4200, inflacionPct: 4, inv: [{ id: "cu", n: "Cuenta", tp: "Cash", va: 500e6 }, { id: "neg", n: "SOCIEDAD MUSEO", tp: "Negocio", va: 80e6 }],
+    ingresos: [{ nombre: "Salario", categoria: "Salario", mensual: 40e6 }], gas: { Hogar: [{ n: "G", m: 15e6 }] } };
+  const val = (r, t) => ((r.filas[t].porActivo || []).find((a) => a.id === "neg") || {}).valor || 0;
+  it("no se trata como un fondo que se queda invertido", () => {
+    expect(proyectarFuturo10(u, {}).reinvierten).not.toContain("neg");
+  });
+  it("si desde 2027 te paga 5 M al mes, su valor no se gasta y la renta llega todos los años", () => {
+    const r = proyectarFuturo10(u, { rentasAnio: { neg: { 2: 5e6 } } });
+    for (let t = 2; t <= 10; t++) expect(val(r, t)).toBeGreaterThanOrEqual(80e6);
+    const sin = proyectarFuturo10(u, {});
+    for (let t = 3; t <= 10; t++) expect(r.filas[t].ingresos - sin.filas[t].ingresos).toBeGreaterThan(55e6);
+    void Yn;
+  });
+});

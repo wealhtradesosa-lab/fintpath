@@ -264,7 +264,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // de secciones"; "un lote, en 1 año le invierto 600 mm"). Lo que en Patrimonio dices que le vas a invertir (aportesPlan, año
     // calendario y monto en pesos de hoy) entra en todos los escenarios: en su año sale de tu liquidez y se suma al activo.
     const pagosPlan = aportesPlanDe(a, N, d);
-    activos.push({ id: a.id, nombre: a.n || a.nombre || tx("Activo", "Asset"), clase, valor, crec, rentaAnual, usd: fxA(a) !== 1, invertible: clase !== "vehiculo",
+    activos.push({ id: a.id, nombre: a.n || a.nombre || tx("Activo", "Asset"), clase, tipo: tipoActivo(a), valor, crec, rentaAnual, usd: fxA(a) !== 1, invertible: clase !== "vehiculo",
       invMonto: mod ? mod.inversionMonto : 0, invAnio: mod ? mod.inversionAnio : 0,
       rentaNuevaAnual: mod ? mod.rentaNuevaMensual * 12 : 0, rentaDesdeMes: mod ? mod.rentaNuevaDesdeMes : 0, valorHoy: valor,
       ...(pagosPlan.length ? { pagos: pagosPlan } : {}) });
@@ -851,7 +851,9 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   const rentasAnio = leerRentasAnio(cfg, N);
   // Las que hoy no pagan al mes porque lo que rinden se queda invertido (IBKR, Ledger…). Si desde un año empiezas a recibir
   // plata de una de ellas, esa plata sale de la inversión: antes seguía creciendo completa y la plata se contaba dos veces.
-  const idsReinvierten = new Set(activos.filter((a) => a.clase !== "inmueble" && a.clase !== "vehiculo" && a.clase !== "vivienda" && a.crec != null && a.crec > 0 && !(a.rentaAnual > 0.5) && !a.rentaReemplazada).map((a) => a.id));
+  // 9-dic-2026 (Santiago: "es un negocio, invertí 80 mm y cada mes recibo 5 mm de renta… el sistema se come la plata"). Un negocio
+  // te paga por lo que produce, no por lo que vale: su renta nunca sale de su valor, aunque hoy todavía no pague.
+  const idsReinvierten = new Set(activos.filter((a) => a.tipo !== "Negocio" && a.clase !== "inmueble" && a.clase !== "vehiculo" && a.clase !== "vivienda" && a.crec != null && a.crec > 0 && !(a.rentaAnual > 0.5) && !a.rentaReemplazada).map((a) => a.id));
   const aplicarCambio = (a, t) => {
     const c0 = cambios[a.id], extra = (rentasAnio[a.id] || {})[t];
     // 27-nov-2026: lo último que se escribe en la tabla para ese año manda sobre el «Cambia» del paso 1.
