@@ -447,6 +447,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
 
   const handleSave = () => {
     if (!guardEdit(role)) return;
+    if (!form.genera) { setForm((p) => ({ ...p, _faltaGenera: true })); try { document.getElementById("inv-genera")?.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {} return; }
     const va = Math.abs(parseFloat(form.va)) || 0;
     const tasa = parseFloat(form.tasa) || 0;
     // ALERTA ANTI-TYPO (20-jul-2026, Santiago): Puerto Madero quedó guardado
@@ -892,14 +893,16 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                   </>)}
                 </div>
               )}
-              <div style={{gridColumn:"1/-1",background:T.bg3,borderRadius:12,padding:"14px 16px"}}>
+              <div id="inv-genera" style={{gridColumn:"1/-1",background:T.bg3,borderRadius:12,padding:"14px 16px",border:form._faltaGenera?`1px solid ${T.red}`:undefined}}>
                 {/* 21-oct-2026 — Aquí nace el ingreso del activo (un solo origen).
                     Santiago: "activo Puerto Madero: cuánto vale, cuánto renta, y esa
                     renta si es todo el año o unos meses; también cuánto se valoriza". */}
                 <div style={{fontSize:12,fontWeight:700,color:T.txt2,marginBottom:10}}>¿Este activo te genera un ingreso (arriendo, dividendos, intereses)?</div>
                 <div style={{display:"flex",gap:8,marginBottom:10}}>
-                  {[["no","No"],["si","Sí"]].map(([v,l]) => <button key={v} type="button" onClick={() => setForm((p) => ({ ...p, genera: v }))} style={{flex:1,padding:"9px 12px",borderRadius:10,cursor:"pointer",fontSize:13,fontWeight:700,border:`1px solid ${(form.genera||"no")===v?T.green:T.border}`,background:(form.genera||"no")===v?"rgba(0,200,5,0.12)":"transparent",color:(form.genera||"no")===v?T.green:T.txt2}}>{l}</button>)}
+                  {[["no","No"],["si","Sí"]].map(([v,l]) => <button key={v} type="button" onClick={() => setForm((p) => ({ ...p, genera: v, _faltaGenera: false }))} style={{flex:1,padding:"9px 12px",borderRadius:10,cursor:"pointer",fontSize:13,fontWeight:700,border:`1px solid ${form.genera===v?T.green:T.border}`,background:form.genera===v?"rgba(0,200,5,0.12)":"transparent",color:form.genera===v?T.green:T.txt2}}>{l}</button>)}
                 </div>
+                {/* 9-dic-2026 (Santiago: "¿genera un ingreso? se debe preguntar a cada activo que se registra"): ya no viene marcado en No; hay que responder. */}
+                {form._faltaGenera && <div role="alert" style={{fontSize:12,color:T.red,marginBottom:10}}>Responde Sí o No para poder guardar.</div>}
                 {form.genera === "si" && (<>
                   {/* 22-nov-2026 (Santiago: "Puerto Madero tiene varias propiedades, unas rentan un valor,
                       otras otro, algunas solo unos meses; esa parte es compleja"). Un inmueble puede
