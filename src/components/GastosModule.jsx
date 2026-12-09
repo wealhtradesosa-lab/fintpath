@@ -27,6 +27,7 @@ import { exportGastosPDF } from "../lib/pdfSectionExport.js";
 import FrecuenciaSelector, { labelMontoSegunFrecuencia } from "./FrecuenciaSelector";
 import TemplateSelector, { detectarTemplate } from "./TemplateSelector";
 import TablaMensual from "./TablaMensual";
+import PagoGuiado, { patchDeGuiado, totalAnualDe } from "./PagoGuiado";
 import { togglePagado, getFrecuencia, estaPagadoEnAño, factorDeFrecuencia, labelVigenciaBadge, totalAnualItem, getMontosMensuales, promedioMesActivo } from "../lib/flowHelpers.js";
 import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 import { getFiscalWarnings } from "../lib/normalize.js";
@@ -488,6 +489,8 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
         ...finParaGuardar(form),
         ...inicioParaGuardar(form),
         montosMensuales: frecuencia === "variable" ? (form.montosMensuales || new Array(12).fill(0)) : undefined,
+        // 9-dic-2026: cómo se llenó con «Sé cuánto vale en el año», para reabrirlo igual.
+        guiado: templateElegido?.id === "por-ano" && form.guiado ? form.guiado : undefined,
         owner: form.owner || "",
         fiscalCode: form.fiscalCode || undefined,
         causalidad: form.causalidad || undefined,
@@ -562,7 +565,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
     const mDisplay = (frecuencia !== "mensual")
       ? item.m
       : (freqLegacy === "año" ? (item.m * 12) : item.m);
-    setForm({ cat: item.cat, c: item.c, m: mDisplay, t: item.t,
+    setForm({ cat: item.cat, c: item.c, m: mDisplay, t: item.t, guiado: item.guiado || undefined,
       // 26-jul-2026: sin esto, editar un gasto cargado en USD lo devolvía a
       // COP en silencio — el formulario arrancaba con el valor por defecto y
       // al guardar pisaba la moneda original.
@@ -1002,6 +1005,9 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
 
                     return nuevoForm;
                   });
+                  // 9-dic-2026: «Sé cuánto vale en el año» parte del total de lo que ya estaba escrito.
+                  if (tpl.id === "por-ano") setForm((p) => ({ ...p, ...patchDeGuiado(p.guiado || { total: totalAnualDe(p), modo: "unaVez", mes: Number(p.mesPago) || 1 }) }));
+                  else setForm((p) => ({ ...p, guiado: undefined }));
                   setModoIngreso(tpl.modoIngresoDefault || "porPago");
                   setTemplateElegido(tpl);
                 }}
@@ -1118,8 +1124,8 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                 );
               })()}
 
-              {/* Toggle modo: valor fijo vs capital × tasa */}
-              <div style={{ gridColumn: "1/-1", background: T.bg3, borderRadius: 10, padding: "8px", display: "flex", gap: 6, marginTop: 4, marginBottom: 4 }}>
+              {/* Toggle modo: valor fijo vs capital × tasa (no aplica a «Sé cuánto vale en el año») */}
+              {!mostrarCampo("guiado") && <div style={{ gridColumn: "1/-1", background: T.bg3, borderRadius: 10, padding: "8px", display: "flex", gap: 6, marginTop: 4, marginBottom: 4 }}>
                 <button type="button" onClick={() => setForm(p => ({ ...p, montoModo: "fijo" }))}
                   style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: form.montoModo !== "tasa" ? "1.5px solid #00c805" : "1px solid rgba(var(--fp-ink),0.06)", background: form.montoModo !== "tasa" ? "rgba(0,200,5,0.08)" : "transparent", color: form.montoModo !== "tasa" ? "#00c805" : T.txt3, fontSize: 12, fontWeight: form.montoModo !== "tasa" ? 700 : 500, cursor: "pointer" }}>
                   Valor fijo
@@ -1128,10 +1134,11 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                   style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: form.montoModo === "tasa" ? "1.5px solid #3b82f6" : "1px solid rgba(var(--fp-ink),0.06)", background: form.montoModo === "tasa" ? "rgba(59,130,246,0.08)" : "transparent", color: form.montoModo === "tasa" ? "#3b82f6" : T.txt3, fontSize: 12, fontWeight: form.montoModo === "tasa" ? 700 : 500, cursor: "pointer" }}>
                   Capital × tasa
                 </button>
-              </div>
+              </div>}
 
               {form.montoModo !== "tasa" ? (
                 <>
+                  {mostrarCampo("guiado") && <PagoGuiado form={form} setForm={setForm} T={T} />}
                   {/* Fase Variable (18-jul-2026 noche): tabla mensual */}
                   {mostrarCampo("tablaMensual") && (
                     <div style={{gridColumn:"1/-1"}}>
@@ -1224,7 +1231,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                   )}
 
                   {/* Ocultar input MONTO cuando el template es variable (la tabla lo reemplaza) */}
-                  {!mostrarCampo("tablaMensual") && (
+                  {!mostrarCampo("tablaMensual") && !mostrarCampo("guiado") && (
                   <div style={{gridColumn:"1/-1"}}>
                     <In
                       l={(() => {
@@ -1277,7 +1284,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                   </div>
                   )}
                   {/* Partes del presupuesto (tiquetes, hotel, viáticos…): opcional; el monto es la suma. */}
-                  {!mostrarCampo("tablaMensual") && form.montoModo !== "tasa" && (() => {
+                  {!mostrarCampo("tablaMensual") && !mostrarCampo("guiado") && form.montoModo !== "tasa" && (() => {
                     const partes = Array.isArray(form.partes) ? form.partes : null;
                     const sumar = (ps) => String(ps.reduce((t, x) => t + (Number(x.monto) || 0), 0) || "");
                     const setPartes = (ps) => setForm((p) => ({ ...p, partes: ps, m: ps ? sumar(ps) : p.m }));

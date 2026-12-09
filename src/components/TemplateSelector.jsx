@@ -33,6 +33,20 @@
 // "si simplemente uno pone el valor total o mensual y uno dice si el pago
 // es cada mes o solo unos meses". 3 opciones nada más + avanzado oculto.
 export const TEMPLATES = [
+  // 9-dic-2026 (Santiago, aprobado: "Adelante"): primero «¿cuánto vale al año?» y luego «¿cómo lo pagas?»
+  // (de una vez, igual cada mes, en cuotas o con abonos). Ver PagoGuiado.jsx. Solo gastos.
+  {
+    id: "por-ano",
+    soloTipo: "gasto",
+    emoji: "",
+    titulo: () => "Sé cuánto vale en el año",
+    descripcion: () => "Escribes el total del año y luego cómo lo pagas: de una vez, cada mes, en cuotas o con abonos",
+    ejemplo: () => "Ej: Brookfort US$12.000 al año, una matrícula, un seguro",
+    preset: {},
+    camposVisibles: ["guiado"],
+    modoIngresoDefault: "porPago",
+    color: "#00c805",
+  },
   {
     id: "mensual-todo-año",
     emoji: "",
@@ -140,6 +154,7 @@ export const TEMPLATES = [
 // Devuelve el template que mejor calza con la frecuencia/vigencia del item.
 // Fallback: template "avanzado" que muestra todos los campos.
 export function detectarTemplate(item) {
+  if (item && item.guiado) return TEMPLATES.find(t => t.id === "por-ano");
   const freq = item?.frecuencia || "mensual";
   if (freq === "variable") {
     return TEMPLATES.find(t => t.id === "variable-mensual") || TEMPLATES[TEMPLATES.length - 1];
@@ -160,7 +175,7 @@ export function detectarTemplate(item) {
 }
 
 export default function TemplateSelector({ tipo = "ingreso", onSelect, tokens: T, onCancel }) {
-  const ORDEN = ["mensual-todo-año", "anual", "variable-mensual", "unico"];
+  const ORDEN = ["por-ano", "mensual-todo-año", "anual", "variable-mensual", "unico"];
   const templatesPrincipales = TEMPLATES.filter(t => t.id !== "avanzado" && t.id !== "mensual-limitado" && (!t.soloTipo || t.soloTipo === tipo)).sort((a, b) => ORDEN.indexOf(a.id) - ORDEN.indexOf(b.id));
   const templateAvanzado = TEMPLATES.find(t => t.id === "avanzado");
 
