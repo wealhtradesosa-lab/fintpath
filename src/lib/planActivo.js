@@ -4,11 +4,12 @@
 // lo lee lib/futuro10.js) y sus gastos (administración, predial…), que se crean en Gastos ligados al activo.
 // ════════════════════════════════════════════════════════════════════════════
 import { inicioParaGuardar, finParaGuardar } from "../components/FechaFin.jsx";
+import { registrarAporte, eliminarAporte } from "./aportesInversion.js";
 
 /** 9-dic-2026: lo que el formulario guarda del plan del activo. */
 export function planParaGuardar(form = {}, activo = {}) {
   const hoy = new Date().getFullYear();
-  const aportesPlan = (form.aportesPlan || []).map((x) => ({ anio: parseInt(x.anio, 10) || hoy + 1, monto: Math.abs(parseFloat(x.monto)) || 0 })).filter((x) => x.monto > 0 && x.anio >= hoy);
+  const aportesPlan = (form.aportesPlan || []).map((x) => ({ anio: parseInt(x.anio, 10) || hoy + 1, monto: Math.abs(parseFloat(x.monto)) || 0 })).filter((x) => x.monto > 0 && x.anio > hoy); // 9-dic-2026: el año actual va a inv.aportes (aplicarAportesDelAnio)
   const inmueble = ["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo);
   const cat = inmueble && form.genera === "si" ? "Inmueble arrendado" : "Otro";
   const gastos = (form.gastosActivo || []).filter((g) => (parseFloat(g.monto) || 0) > 0).map((g, k) => ({
@@ -62,4 +63,22 @@ export function sincronizarUnidades(lst = [], activoId, us = [], claves = null) 
     return prev ? { ...prev, ...d, categoria: prev.categoria || d.categoria, fiscalCode: prev.fiscalCode || d.fiscalCode, owner: prev.owner || d.owner, frecuencia: "mensual", montosMensuales: undefined } : { ...d, id: "ing_" + Date.now() + "_" + k };
   });
   return [...fuera, ...nuevas];
+}
+
+/**
+ * 9-dic-2026 (Codex, PR 205): la plata que en la ficha dices que le metes ESTE año (filas con año actual y mes) se guarda como
+ * inv.aportes (sale en Mes a mes y sube valor y costo), igual que el antiguo «Le metí más plata». Las filas que ya existían y no
+ * cambiaron se dejan; las que quitaste o cambiaste se deshacen y se vuelven a registrar.
+ */
+export function aplicarAportesDelAnio(inv = {}, filas = [], { yaIncluido = false, hoy = new Date() } = {}) {
+  const y = hoy.getFullYear();
+  const deHoy = (filas || []).filter((x) => Number(x.anio) === y && (parseFloat(x.monto) || 0) > 0).map((x) => ({ apId: x.apId, mes: Math.max(1, Math.min(12, parseInt(x.mes, 10) || hoy.getMonth() + 1)), monto: Math.abs(parseFloat(x.monto)) || 0 }));
+  let out = { ...inv };
+  const quedan = new Set();
+  (inv.aportes || []).filter((a) => a && Number(a.año) === y).forEach((a) => {
+    const igual = deHoy.find((f) => f.apId === a.id && f.monto === Number(a.monto) && f.mes === Number(a.mes));
+    if (igual) quedan.add(a.id); else out = eliminarAporte(out, a.id);
+  });
+  deHoy.filter((f) => !(f.apId && quedan.has(f.apId))).forEach((f, k) => { out = registrarAporte(out, { año: y, mes: f.mes, monto: f.monto, yaIncluido, hoy: new Date(hoy.getTime() + k) }); });
+  return out;
 }

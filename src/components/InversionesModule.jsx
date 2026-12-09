@@ -18,7 +18,7 @@ import SimToggleInfo from "./SimToggleInfo";
 import PageHeader from "./PageHeader";
 import { fiscalCodeParaTipo } from "../lib/invFiscalCode.js";
 import FechaFin, { FechaInicio, inicioParaGuardar, finParaGuardar } from "./FechaFin.jsx";
-import { planParaGuardar, claveUnidad } from "../lib/planActivo.js";
+import { planParaGuardar, claveUnidad, aplicarAportesDelAnio } from "../lib/planActivo.js";
 import { conexionesActivo } from "../lib/conexionesActivo.js";
 import { exportInversionesExcel } from "../lib/excelExport.js";
 import { exportPatrimonioPDF } from "../lib/pdfSectionExport.js";
@@ -209,9 +209,12 @@ function PlanDelActivo({ form, setForm }) {
       <div style={{ fontSize: 12, fontWeight: 700, color: T.txt3, letterSpacing: 0.3, marginBottom: 4 }}>Lo que pasa con este activo</div>
       <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 10 }}>Lo que le vas a meter de plata y lo que te cuesta, cada uno con su año. Mi futuro a 10 años lo carga solo, en todos tus escenarios. La renta, desde cuándo y hasta cuándo, va arriba en «¿Este activo te genera un ingreso?».</div>
       <div style={sub}>¿Le metes más plata? (este año o en años futuros)</div>
+      <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 8 }}>Si es de este año, elige el mes: sale en Mes a mes como inversión (no como gasto) y sube lo que vale el activo. Si es de un año futuro, Mi futuro lo pone en su año.</div>
       {ap.map((x, i) => (
-        <div key={"ap" + i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr) auto", gap: 8, alignItems: "end" }}>
+        <div key={"ap" + i} style={{ display: "grid", gridTemplateColumns: Number(x.anio) === hoy ? "minmax(0,1fr) minmax(0,1fr) minmax(0,2fr) auto" : "minmax(0,1fr) minmax(0,2fr) auto", gap: 8, alignItems: "end" }}>
           <In l="Año" value={String(x.anio || hoy + 1)} onChange={(v) => setAp((l) => l.map((y, j) => (j === i ? { ...y, anio: v } : y)))} options={anios.map((a) => ({ v: String(a), l: String(a) }))} />
+          {/* 9-dic-2026 (Codex, PR 205): la plata de este año lleva su mes y sale en Mes a mes (inv.aportes); la de años futuros va a Mi futuro. */}
+          {Number(x.anio) === hoy ? <In l="Mes" value={String(x.mes || new Date().getMonth() + 1)} onChange={(v) => setAp((l) => l.map((y, j) => (j === i ? { ...y, mes: v } : y)))} options={MESES_U.map((m, k) => ({ v: String(k + 1), l: m }))} /> : null}
           <In l="Monto (pesos de hoy)" type="number" value={x.monto} onChange={(v) => setAp((l) => l.map((y, j) => (j === i ? { ...y, monto: v } : y)))} placeholder="Ej. 600000000" />
           {quitar(() => setAp((l) => l.filter((_, j) => j !== i)))}
         </div>
@@ -466,7 +469,10 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       hastaMes: ing && ing.hastaMes ? String(ing.hastaMes) : "12",
       mesPago: ing && ing.mesPago ? String(ing.mesPago) : "12",
       ingresoNombre: ing ? (ing.nombre || "") : "",
-      aportesPlan: (Array.isArray(inv.aportesPlan) ? inv.aportesPlan : []).map((x) => ({ anio: String(x.anio), monto: String(x.monto) })),
+      aportesPlan: [
+        ...(inv.aportes || []).filter((a) => a && Number(a.año) === new Date().getFullYear()).map((a) => ({ anio: String(a.año), mes: String(a.mes), monto: String(a.monto), apId: a.id })),
+        ...(Array.isArray(inv.aportesPlan) ? inv.aportesPlan : []).filter((x) => Number(x.anio) > new Date().getFullYear()).map((x) => ({ anio: String(x.anio), monto: String(x.monto) })),
+      ],
       gastosActivo: Object.entries(user?.gas || user?.gastos || {}).flatMap(([cat, items]) => (items || []).filter((g) => g && g.desdePatrimonio && g.activoId === inv.id).map((g) => ({ id: g.id, cat, sim: g.sim, nombre: g.c || g.n || "", monto: String(g.m || ""), desdeAnio: g.desdeAnio ? String(g.desdeAnio) : "", hastaAnio: g.finAnio ? String(g.finAnio) : "" }))),
       ...(() => { const lig = ing || (user?.ingresos || []).find((x) => x && x.activoId === inv.id && x.sim !== false); return { finAnio: lig && lig.finAnio ? String(lig.finAnio) : "", finMes: lig && lig.finMes ? String(lig.finMes) : "" }; })(),
       desdeAnio: (() => { const lig = ing || (user?.ingresos || []).find((x) => x && x.activoId === inv.id && x.sim !== false); return lig && lig.desdeAnio ? String(lig.desdeAnio) : ""; })(),
@@ -524,6 +530,12 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       aportesPlan: planParaGuardar(form).aportesPlan,
       venceMes: TIPOS_CON_PLAZO.includes(form.tipo) && form.plazo === "si" && parseInt(form.venceAnio, 10) > 0 ? Math.max(1, Math.min(12, parseInt(form.venceMes, 10) || 12)) : undefined,
     };
+    // 9-dic-2026 (Codex, PR 205): la plata que le metes este año (con su mes) queda en inv.aportes, como hacía «Le metí más plata».
+    {
+      const previo = editId ? (items.find((i) => i.id === editId) || {}) : {};
+      const con = aplicarAportesDelAnio({ ...previo, ...updated }, form.aportesPlan, { yaIncluido: !editId });
+      updated.aportes = con.aportes; updated.va = con.va; updated.vc = con.vc;
+    }
     // Store income directly on investment so coaches can read it
     let idActivo = editId;
     if (editId) {

@@ -52,6 +52,7 @@ describe("Lo que guarda el formulario de Patrimonio", () => {
     gastosActivo: [{ nombre: "Administración", monto: "1000000", desdeAnio: String(Y + 2) }, { nombre: "Predial", monto: "500000", desdeAnio: "" }, { nombre: "Vacío", monto: "" }] };
   it("aportes con monto, en años calendario", () => {
     expect(planParaGuardar(form, { id: "lote" }).aportesPlan).toEqual([{ anio: Y + 1, monto: 600e6 }]);
+    expect(planParaGuardar({ aportesPlan: [{ anio: String(Y), monto: "5" }] }).aportesPlan).toBeUndefined();
     expect(planParaGuardar({ aportesPlan: [] }).aportesPlan).toBeUndefined();
   });
   it("gastos ligados al activo, desde su año, en la categoría de inmueble arrendado", () => {
@@ -117,5 +118,29 @@ describe("Un negocio renta sin gastarse (9-dic-2026)", () => {
     const sin = proyectarFuturo10(u, {});
     for (let t = 3; t <= 10; t++) expect(r.filas[t].ingresos - sin.filas[t].ingresos).toBeGreaterThan(55e6);
     void Yn;
+  });
+});
+
+import { aplicarAportesDelAnio } from "../../src/lib/planActivo.js";
+describe("La plata que le metes este año desde la ficha (Codex, PR 205)", () => {
+  const hoy = new Date(); const y = hoy.getFullYear();
+  const inv = { id: "f", va: 100e6, vc: 80e6, aportes: [{ id: "a1", año: y, mes: 3, monto: 5e6 }] };
+  it("una fila nueva del año queda en inv.aportes y sube valor y costo", () => {
+    const o = aplicarAportesDelAnio({ id: "f", va: 100e6, vc: 80e6 }, [{ anio: String(y), mes: "6", monto: "10000000" }], { hoy });
+    expect(o.aportes).toHaveLength(1); expect(o.aportes[0]).toMatchObject({ año: y, mes: 6, monto: 10e6 });
+    expect([o.va, o.vc]).toEqual([110e6, 90e6]);
+  });
+  it("las filas de años futuros no tocan inv.aportes", () => {
+    const o = aplicarAportesDelAnio({ id: "f", va: 1 }, [{ anio: String(y + 1), monto: "9" }], { hoy });
+    expect(o.aportes || []).toHaveLength(0);
+  });
+  it("lo que ya estaba y no cambió se deja; lo que quitaste se deshace", () => {
+    expect(aplicarAportesDelAnio(inv, [{ anio: String(y), mes: "3", monto: "5000000", apId: "a1" }], { hoy })).toMatchObject({ va: 100e6, aportes: [{ id: "a1" }] });
+    const sin = aplicarAportesDelAnio(inv, [], { hoy });
+    expect(sin.aportes).toHaveLength(0); expect([sin.va, sin.vc]).toEqual([95e6, 75e6]);
+  });
+  it("en un activo nuevo el valor escrito ya incluye esa plata", () => {
+    const o = aplicarAportesDelAnio({ va: 50e6, vc: 50e6 }, [{ anio: String(y), mes: "1", monto: "5000000" }], { yaIncluido: true, hoy });
+    expect(o.va).toBe(50e6); expect(o.aportes[0].yaIncluido).toBe(true);
   });
 });
