@@ -285,7 +285,12 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   // se abona lo que haya: el saldo baja y la cuota sigue igual (termina antes).
   const vendidos = new Set((b.inv || []).filter((a) => dec[a.id]?.accion === "vende").map((a) => a.id));
   const pagarCfg = cfg.pagarDeudas || {};
-  const deudasUser = (user.deudas || user.deu || []).filter((d) => d && d.sim !== false);
+  // 9-dic-2026: una deuda con «Empieza en» un año siguiente no existe hoy: entra al pozo el año en que empieza (deudasFuturas).
+  const anioHoyDeu = new Date().getFullYear();
+  const empiezaLuego = (d) => n(d && d.desdeAnio) > anioHoyDeu;
+  const deudasFuturas = (user.deudas || user.deu || []).filter((d) => d && d.sim !== false && empiezaLuego(d) && n(d.mt) > 0)
+    .map((d) => ({ d, t: n(d.desdeAnio) - anioHoyDeu + 1 })).filter((x) => x.t <= N);
+  const deudasUser = (user.deudas || user.deu || []).filter((d) => d && d.sim !== false && !empiezaLuego(d));
   const deudas = deudasUser.map((d) => {
     // 23-nov-2026 (Santiago: "la idea es vender la Volvo y por tanto esa deuda se paga con la
     // misma venta del activo, no con Cascadas"). En el plan se puede decir de qué activo es una
@@ -677,6 +682,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   let deudaUnica = unicas.reduce((sm, d) => sm + d.saldo, 0);
   let deuda = bDeuda.deudaTotal - deudaUnica; let cuotaAnual = bDeuda.sd * 12;
   const deudaInicial = deuda, pagadasDespues = new Set();
+  const deudasQueEntran = [];
   // 30-nov-2026 (Santiago: "el carro de Mani se paga este año y sigue apareciendo la deuda varios años en el creador de
   // escenarios"). La cuota de todas las deudas iba en un solo pozo (`cuotaAnual`) que seguía saliendo hasta que el saldo de
   // TODAS llegaba a cero: una deuda que se acababa este año seguía cobrando su cuota (y su fila) mientras quedara otra deuda.
@@ -943,6 +949,14 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   fut.activos.forEach((x, k) => todos.push({ id: "futuro_" + k, nombre: x.nombre, clase: x.clase === "inmueble" ? "inmueble" : "otro", fuentesPago: x.fuentesPago, saltos: x.valorAlTerminar > 0 ? [{ t: x.entrega, valor: x.valorAlTerminar }] : [], valor: 0, crec: x.crec, entrega: x.entrega, pagos: x.pagos, usd: false, invertible: true, rentaNuevaAnual: x.rentaMensual * 12, rentaDesdeMes: 12 * (Math.max(1, x.rentaDesde) - 1) }));
   let expUSD = canasta.crecimiento > 0;
   for (let t = 1; t <= N; t++) {
+    // 9-dic-2026: deudas que empiezan este año (la plata del crédito se usa en lo que financia; no entra como liquidez).
+    deudasFuturas.forEach((x) => {
+      if (x.t !== t) return;
+      const mt = n(x.d.mt) * fxA(x.d), dv = { ...x.d, desdeAnio: undefined }; // desde aquí cuenta como una deuda de hoy
+      deuda += mt; capitalVivo += mt; cuotaAnual += cuotaAnualDe(dv); deudasVivas.push(dv);
+      deudasQueEntran.push({ id: x.d.id, nombre: x.d.n || x.d.nombre || tx("Deuda", "Debt"), anio: t, saldo: mt });
+      alertas.push({ tipo: "deuda_empieza", anio: t, texto: tx(`En ${anioCal(t)} empieza «${x.d.n || x.d.nombre || "una deuda"}»: debes ${mmTxt(mt)} y su cuota sale desde ese año.`, `In ${anioCal(t)} "${x.d.n || x.d.nombre || "a debt"}" starts: you owe ${mmTxt(mt)} and its payment starts that year.`) });
+    });
     // 30-nov-2026: las deudas que se acabaron con sus cuotas el año anterior salen del pozo: su cuota deja de salir.
     deudasVivas.forEach((d) => {
       const f = d && finCuotaPorId[d.id];

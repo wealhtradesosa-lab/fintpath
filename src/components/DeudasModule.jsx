@@ -1,4 +1,6 @@
 import DosFormasCargar from "./DosFormasCargar.jsx";
+import { FechaInicio, inicioParaGuardar } from "./FechaFin.jsx";
+import { gastosQuePaga } from "../lib/financiado.js";
 import { useState } from "react";
 import { Interruptor, Pencil, Trash2, MenuFila } from "./Iconos.jsx";
 import FiltroListado from "./FiltroListado";
@@ -257,6 +259,8 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
       vigenciaModo: form.vigenciaModo || undefined,
       frecuencia: (form.frecuencia && form.frecuencia !== "mensual") ? form.frecuencia : undefined,
       montosMensuales: form.frecuencia === "variable" ? form.montosMensuales : undefined,
+      // 9-dic-2026 (Santiago: «Sí, desde un año»): una deuda que empieza en un año siguiente (un crédito que vas a sacar).
+      ...inicioParaGuardar(form),
     };
     if (editId) {
       onUpdate(items.map((i) => (i.id === editId ? { ...i, ...item } : i)));
@@ -271,7 +275,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
   };
 
   const openEdit = (d) => {
-    setForm({ n: d.n, tp: d.tp, fiscalCode: d.fiscalCode || (d.tp === "mortgage" ? "DEU_NAT_VIVIENDA_HABITACIONAL" : "DEU_NAT_CONSUMO"), mt: d.mt, pg: d.pg, ts: d.ts, tipoInteres: d.tipoInteres || "compuesto", pagoUnicoAnio: d.pagoUnicoAnio || "", plazoMeses: d.plazoMeses || "", moneda: d.moneda || (esUS() ? monedaBase() : "COP"), la: d.la || d.link || "", sinActivo: d.sinActivo === true, owner: d.owner || "", capExt: "", intExt: "", desdeMes: Number(d.desdeMes) || 1, hastaMes: Number(d.hastaMes) || 12, vigenciaModo: d.vigenciaModo , frecuencia: d.frecuencia || "mensual", montosMensuales: Array.isArray(d.montosMensuales) ? d.montosMensuales : new Array(12).fill(0)});
+    setForm({ desdeAnio: d.desdeAnio ? String(d.desdeAnio) : "", n: d.n, tp: d.tp, fiscalCode: d.fiscalCode || (d.tp === "mortgage" ? "DEU_NAT_VIVIENDA_HABITACIONAL" : "DEU_NAT_CONSUMO"), mt: d.mt, pg: d.pg, ts: d.ts, tipoInteres: d.tipoInteres || "compuesto", pagoUnicoAnio: d.pagoUnicoAnio || "", plazoMeses: d.plazoMeses || "", moneda: d.moneda || (esUS() ? monedaBase() : "COP"), la: d.la || d.link || "", sinActivo: d.sinActivo === true, owner: d.owner || "", capExt: "", intExt: "", desdeMes: Number(d.desdeMes) || 1, hastaMes: Number(d.hastaMes) || 12, vigenciaModo: d.vigenciaModo , frecuencia: d.frecuencia || "mensual", montosMensuales: Array.isArray(d.montosMensuales) ? d.montosMensuales : new Array(12).fill(0)});
     setEditId(d.id);
     setShowForm(true);
   };
@@ -515,6 +519,9 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
                           ></span>
                         )}
                         <span style={d.pagada ? { textDecoration: "line-through", opacity: 0.65 } : undefined}>{d.n}</span>
+                        {Number(d.desdeAnio) > new Date().getFullYear() && <span style={{ marginLeft: 7, fontSize: 11, color: T.orange, whiteSpace: "nowrap" }}>{tx(`Empieza en ${d.desdeAnio}`, `Starts in ${d.desdeAnio}`)}</span>}
+                        {/* 9-dic-2026: los gastos que paga esta deuda (no se suman aparte; cuenta la cuota). */}
+                        {gastosQuePaga(user?.gas, d.id).length > 0 && <span title="Estos gastos no se suman aparte: cuenta la cuota de esta deuda" style={{ marginLeft: 7, fontSize: 11, color: T.txt3, whiteSpace: "nowrap" }}>{tx("Paga: ", "Pays: ")}{gastosQuePaga(user?.gas, d.id).map((g) => g.nombre).join(", ")}</span>}
                         {(() => {
                           const añoA = new Date().getFullYear();
                           const ab = (d.abonos || []).filter((a) => Number(a.año) === añoA);
@@ -735,6 +742,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
               <PreguntaActivo tipo="deuda" activos={inversiones || []} activoId={form.la || ""} sinActivo={form.sinActivo === true}
                 nombre={form.n} categoria="" tp={form.tp} T={T} onChange={(patch) => setForm((p) => ({ ...p, la: patch.activoId, sinActivo: patch.sinActivo }))}
                 onCrearActivo={onIrAPatrimonio ? () => onIrAPatrimonio() : undefined} />
+              <FechaInicio que="deuda" desdeAnio={form.desdeAnio} tokens={T} onChange={(patch) => setForm((p) => ({ ...p, ...patch }))} />
             {/* 3-nov-2026: en EE. UU. todo va en dólares (la app no convierte pesos con TRM
                 para una cuenta de EE. UU.), así que el selector de moneda no aplica. */}
             {!esUS() && <In l={tx("Moneda", "Currency")} value={form.moneda || "COP"} onChange={(v) => setForm((p) => ({ ...p, moneda: v }))} options={[{v:"COP",l:tx("COP (pesos)", "COP (pesos)")},{v:"USD",l:tx("USD (se convierte a la TRM)", "USD (converted at the TRM rate)")}]} />}

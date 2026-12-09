@@ -21,6 +21,7 @@ const IngresosModule = lazy(() => import("./components/IngresosModule"));
 const GastosModule = lazy(() => import("./components/GastosModule"));
 const DeudasModule = lazy(() => import("./components/DeudasModule"));
 import { sincronizarGastosActivo, conectar, sincronizarUnidades, fijarInicio } from "./lib/planActivo.js";
+import { limpiarFinanciados, gastosQuePaga } from "./lib/financiado.js";
 const InversionesModule = lazy(() => import("./components/InversionesModule"));
 const MiCuenta = lazy(() => import("./components/MiCuenta"));
 const TarjetaMP = lazy(() => import("./components/TarjetaMP"));
@@ -531,7 +532,9 @@ const cT=(inv,ds,gf,ing,taxData,trm=4200,inflacionPct)=>{
     const montoBase=(i.mensual||0)*(i.moneda==="USD"?trm:1);
     return s + montoPromedioMensual({...i, mensual: montoBase});
   },0);
-  const td=(ds||[]).reduce((s,d)=>d.sim===false?s:s+((d.mt||0)*(d.moneda==="USD"?trm:1)),0);
+  // 9-dic-2026: una deuda que empieza en un año siguiente todavía no se debe ni cobra cuota.
+  const anioCT=new Date().getFullYear();const empiezaLuegoCT=(d)=>Number(d&&d.desdeAnio)>anioCT;
+  const td=(ds||[]).reduce((s,d)=>d.sim===false||empiezaLuegoCT(d)?s:s+((d.mt||0)*(d.moneda==="USD"?trm:1)),0);
   // 25-jul-2026 (Santiago: "las deudas también pueden ser una vez al año,
   // variables o fijas, pues uno hace abonos o la paga"). El formulario de
   // deudas YA tiene selector de frecuencia y vigencia —guarda frecuencia,
@@ -540,7 +543,7 @@ const cT=(inv,ds,gf,ing,taxData,trm=4200,inflacionPct)=>{
   // Caso real: tres de las deudas de Santiago tienen vigencia hasta octubre y
   // se estaban cobrando todo el año — $18,7M anuales de más.
   // getMonto lee `mensual`/`m`, así que se mapea `pg` como en el resto del motor.
-  const cuotasDeudas=(ds||[]).filter(d=>(d.mt||0)>0&&d.sim!==false)
+  const cuotasDeudas=(ds||[]).filter(d=>(d.mt||0)>0&&d.sim!==false&&!empiezaLuegoCT(d))
     .reduce((s,d)=>s+(montoPromedioMensual({...d, mensual:(d.pg||0)*(d.moneda==="USD"?trm:1)})),0);
   // Aportes obligatorios (categoría "Seguridad Social") separados de gastos familiares.
   // Usan promedio mensualizado según frecuencia (retrocompat: sin frecuencia = mensual).
@@ -658,6 +661,8 @@ export default function FinPath(){
   // abrir una ventana recarga la página (main.jsx) y volvía al Dashboard. Ahora vuelve a la misma sección.
   const[pg,setPg]=useState(()=>{try{const v=sessionStorage.getItem("fp3_volver_a");if(v){sessionStorage.removeItem("fp3_volver_a");return v}}catch{}return "dash"});
   useEffect(()=>{try{window.__fpPg=pg}catch{}},[pg]);
+  // 9-dic-2026: un gasto que se paga con un crédito vuelve a contar si la deuda se borra, se apaga o se paga (lib/financiado.js).
+  useEffect(()=>{if(!u||!u.gas)return;if(limpiarFinanciados(u.gas,u.deu||[])!==u.gas)_setU(p=>p&&p.gas?{...p,gas:limpiarFinanciados(p.gas,p.deu||[])}:p);},[u&&u.deu,u&&u.gas]);
   // 5-nov-2026 · Ganchos para la auditoría automática en celular (Playwright): ir a una sección y
   // cargar los datos de ejemplo (solo en memoria; el modo demo no guarda nada).
   useEffect(()=>{try{window.__fpQA={ir:(x)=>setPg(x),demo:()=>demoRef.current&&demoRef.current()}}catch{}},[]);

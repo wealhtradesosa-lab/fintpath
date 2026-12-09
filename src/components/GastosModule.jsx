@@ -28,6 +28,7 @@ import FrecuenciaSelector, { labelMontoSegunFrecuencia } from "./FrecuenciaSelec
 import TemplateSelector, { detectarTemplate } from "./TemplateSelector";
 import TablaMensual from "./TablaMensual";
 import PagoGuiado, { patchDeGuiado, totalAnualDe } from "./PagoGuiado";
+import { aplicarFinanciado, deudasParaFinanciar } from "../lib/financiado.js";
 import { togglePagado, getFrecuencia, estaPagadoEnAño, factorDeFrecuencia, labelVigenciaBadge, totalAnualItem, getMontosMensuales, promedioMesActivo } from "../lib/flowHelpers.js";
 import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 import { getFiscalWarnings } from "../lib/normalize.js";
@@ -509,7 +510,11 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
         base.tasa = Number(form.tasa) || 0;
         base.tasaModo = form.tasaModo || "mensual";
       }
-      return base;
+      // 9-dic-2026 (Santiago: «que no cuente doble»): si lo pagas con un crédito, cuenta la cuota de la deuda y el gasto
+      // sale del flujo (lib/financiado.js). Al editar se conserva cómo estaba antes de conectarlo.
+      const prev = editKey ? ((gas[editKey.split("|")[0]] || [])[parseInt(editKey.split("|")[1])] || null) : null;
+      const conPrev = prev && prev.financiadoPor ? { ...base, sim: prev.sim, simAntes: prev.simAntes, financiadoPor: prev.financiadoPor } : base;
+      return aplicarFinanciado(conPrev, form.financiadoPor || "");
     };
     if (editKey) {
       const [eCat, eIdx] = editKey.split("|");
@@ -565,7 +570,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
     const mDisplay = (frecuencia !== "mensual")
       ? item.m
       : (freqLegacy === "año" ? (item.m * 12) : item.m);
-    setForm({ cat: item.cat, c: item.c, m: mDisplay, t: item.t, guiado: item.guiado || undefined,
+    setForm({ cat: item.cat, c: item.c, m: mDisplay, t: item.t, guiado: item.guiado || undefined, financiadoPor: item.financiadoPor || "",
       // 26-jul-2026: sin esto, editar un gasto cargado en USD lo devolvía a
       // COP en silencio — el formulario arrancaba con el valor por defecto y
       // al guardar pisaba la moneda original.
@@ -942,7 +947,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                   })()}
                 </td>
                 <td style={{ padding: "10px 14px" }}>
-                  <button onClick={() => { if (!guardEdit(role)) return; const upd = {...gastos}; upd[item.cat] = upd[item.cat].map((g,i) => i===item.idx ? {...g, sim: !(item.sim!==false)} : g); onUpdate(upd); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 14, padding: "2px 6px" }} title={item.sim===false?"Mostrar":"Ocultar"}><Interruptor on={item.sim!==false} /></button>
+                  {item.financiadoPor ? <span title="Lo pagas con un crédito: cuenta la cuota de la deuda, no este gasto" style={{ fontSize: 11, color: T.txt3, whiteSpace: "nowrap" }}>Lo paga {((user?.deu || []).find((d) => d && d.id === item.financiadoPor) || {}).n || "un crédito"}</span> : <button onClick={() => { if (!guardEdit(role)) return; const upd = {...gastos}; upd[item.cat] = upd[item.cat].map((g,i) => i===item.idx ? {...g, sim: !(item.sim!==false)} : g); onUpdate(upd); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 14, padding: "2px 6px" }} title={item.sim===false?"Mostrar":"Ocultar"}><Interruptor on={item.sim!==false} /></button>}
                   <MenuFila extra={item.soloExtras ? [] : [{ label: "Ya lo pagué todo el año", icono: "pagado", onClick: () => { if (!guardEdit(role)) return; abrirPagadoAño(item); } }]} /* 14-nov-2026 (Santiago: "el registro de extra aquí no es, quitarlo"): el pago único va por "+ Agregar". */ onEditar={() => openEdit(item)} onEliminar={() => { if (!guardEdit(role)) return; const g = { ...gas }; g[item.cat] = g[item.cat].filter((_, i) => i !== item.idx); if (g[item.cat].length === 0) delete g[item.cat]; onUpdate(g); }} />
                 </td>
               </tr>
@@ -1063,6 +1068,18 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
               <PreguntaActivo tipo="gasto" activos={user?.inv || []} activoId={form.activoId || ""} sinActivo={form.sinActivo === true}
                 nombre={form.c} categoria={form.cat} T={T} onChange={(patch) => setForm((p) => ({ ...p, ...patch }))}
                 onCrearActivo={onIrAPatrimonio ? () => onIrAPatrimonio() : undefined} />
+              {/* 9-dic-2026: ¿lo pagas con un crédito? Así no cuenta doble: cuenta la cuota de la deuda. */}
+              {deudasParaFinanciar(user?.deu).length > 0 && (
+                <div style={{ gridColumn: "1/-1", marginBottom: 4 }}>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: T.txt2, display: "block", marginBottom: 6 }}>¿Lo pagas con un crédito?</label>
+                  <select id="gas-financiado" value={form.financiadoPor || ""} onChange={(e) => setForm((p) => ({ ...p, financiadoPor: e.target.value }))}
+                    style={{ width: "100%", background: T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, padding: "8px 12px", color: T.txt, fontSize: 13, outline: "none" }}>
+                    <option value="">No, lo pago con mi plata</option>
+                    {deudasParaFinanciar(user?.deu).map((d) => <option key={d.id} value={d.id}>Sí, con {d.n || d.nombre || "una deuda"}</option>)}
+                  </select>
+                  {form.financiadoPor ? <div style={{ fontSize: 12, color: T.txt3, marginTop: 6, lineHeight: 1.5 }}>Este gasto no se suma aparte: lo que sale de tu bolsillo es la cuota de la deuda. Así no se cuenta dos veces. Si la deuda se paga o se borra, el gasto vuelve a contar.</div> : null}
+                </div>
+              )}
 
             {/* 26-jul-2026 (Santiago): "que pueda ingresarlo en la moneda que
                 tenga el valor". Gastos era el único de los cuatro módulos sin
