@@ -25,6 +25,7 @@ import { totalAnualItem } from "../lib/flowHelpers.js";
 import NumberInput from "./NumberInput";
 import { US } from "../lib/jurisdictions/US.js";
 import { US_LIMITS, US_TAX_YEAR, fechasEstimadosUS } from "../lib/jurisdictions/usStateTax.js";
+import { tarifaMillajeAnual, textoMillaje } from "../lib/jurisdictions/usMileage.js";
 import { exportIngresosPDF } from "../lib/pdfSectionExport.js";
 import { exportIngresosExcel } from "../lib/excelExport.js";
 
@@ -640,11 +641,11 @@ export default function IncomeModuleUS({ ingresos = [], onUpdate, trm = 1 , plan
                 <div style={{fontSize:12,fontWeight:700,color:T.gn,marginBottom:12}}>Schedule C Deductions (reduce SE income + tax)</div>
                 <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14}}>
                   <Field l="Business Expenses / Month" value={form.se_expenses} onChange={v=>sf("se_expenses",v)} type="number" placeholder="Software, supplies, etc." />
-                  <Field l="Mileage Deduction / Month" value={form.se_mileage} onChange={v=>sf("se_mileage",v)} type="number" placeholder="$0.725/mile × biz miles" />
+                  <Field l="Mileage Deduction / Month" value={form.se_mileage} onChange={v=>sf("se_mileage",v)} type="number" placeholder={`$${tarifaMillajeAnual(US_TAX_YEAR).toFixed(3)}/mile × biz miles`} />
                   <Field l="Home Office / Month" value={form.se_homeoffice} onChange={v=>sf("se_homeoffice",v)} type="number" placeholder="Sq ft × $5 simplified" />
                 </div>
                 <InfoBox color={T.gn}>
-                  2026: Standard mileage rate $0.725/mile (IRS Notice 2026-10). Home office simplified method: $5/sq ft up to 300 sq ft ($1,500 max).
+                  {US_TAX_YEAR}: Standard mileage rate {textoMillaje(US_TAX_YEAR)}. Home office simplified method: $5/sq ft up to 300 sq ft ($1,500 max).
                   QBI deduction (§ 199A): up to 20% of qualified business income — automatic in calculation.
                   SEP-IRA: deduct up to 25% of net SE income (max $69,000).
                 </InfoBox>
