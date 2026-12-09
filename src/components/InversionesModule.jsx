@@ -429,7 +429,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       mesPago: ing && ing.mesPago ? String(ing.mesPago) : "12",
       ingresoNombre: ing ? (ing.nombre || "") : "",
       aportesPlan: (Array.isArray(inv.aportesPlan) ? inv.aportesPlan : []).map((x) => ({ anio: String(x.anio), monto: String(x.monto) })),
-      gastosActivo: Object.entries(user?.gas || user?.gastos || {}).flatMap(([cat, items]) => (items || []).filter((g) => g && g.desdePatrimonio && g.activoId === inv.id).map((g) => ({ id: g.id, cat, nombre: g.c || g.n || "", monto: String(g.m || ""), desdeAnio: g.desdeAnio ? String(g.desdeAnio) : "" }))),
+      gastosActivo: Object.entries(user?.gas || user?.gastos || {}).flatMap(([cat, items]) => (items || []).filter((g) => g && g.desdePatrimonio && g.activoId === inv.id).map((g) => ({ id: g.id, cat, sim: g.sim, nombre: g.c || g.n || "", monto: String(g.m || ""), desdeAnio: g.desdeAnio ? String(g.desdeAnio) : "" }))),
       desdeAnio: (() => { const lig = ing || (user?.ingresos || []).find((x) => x && x.activoId === inv.id && x.sim !== false); return lig && lig.desdeAnio ? String(lig.desdeAnio) : ""; })(),
     });
     if (ing && ing.frecuencia === "variable") setForm((p) => ({ ...p, tramos: tramosDeMontos(ing.montosMensuales, p) }));

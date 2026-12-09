@@ -70,3 +70,22 @@ describe("Lo que guarda el formulario de Patrimonio", () => {
     expect(sincronizarGastosActivo(gas, "lote", [])["Inmueble arrendado"].map((x) => x.c)).toEqual(["Seguro (desde Gastos)", "Otro activo"]);
   });
 });
+
+import { cuentaPorAnio, fotosPorAnio } from "../../src/lib/futuro10.js";
+describe("Codex (PR 203)", () => {
+  it("el aporte anotado en Patrimonio es un compromiso de la cuenta de su año", () => {
+    const u = base(), r = proyectarFuturo10(u, {});
+    const c = cuentaPorAnio(r, {}, fotosPorAnio(u, {}, r));
+    const comp = (c[1].compromisos || []).find((x) => x.aporte);
+    expect(comp).toBeTruthy();
+    expect(comp.nombre).toMatch(/Lote/);
+    expect(comp.monto).toBeGreaterThan(600e6);
+    const u0 = base({ inv: [{ id: "cu", n: "Cuenta", tp: "Cash", va: 2000e6 }, { ...lote, aportesPlan: [] }] }), r0 = proyectarFuturo10(u0, {});
+    const c0 = cuentaPorAnio(r0, {}, fotosPorAnio(u0, {}, r0));
+    expect((c0[1].compromisos || []).some((x) => x.aporte)).toBe(false);
+  });
+  it("un gasto apagado en Gastos sigue apagado al volver a guardar el activo", () => {
+    const g = planParaGuardar({ gastosActivo: [{ id: "g1", nombre: "Admón", monto: "1", sim: false }, { id: "g2", nombre: "Predial", monto: "1" }] }, { id: "lote" }).gastos;
+    expect(g[0].sim).toBe(false); expect("sim" in g[1]).toBe(false);
+  });
+});

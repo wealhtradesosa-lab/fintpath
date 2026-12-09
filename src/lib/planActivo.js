@@ -16,6 +16,8 @@ export function planParaGuardar(form = {}, activo = {}) {
     c: String(g.nombre || "").trim() || `Gasto — ${activo.n || "activo"}`, m: Math.abs(parseFloat(g.monto)) || 0,
     activoId: activo.id, desdePatrimonio: true, owner: form.owner || "", t: "f", freq: "mes", frecuencia: "mensual", mesPago: 1,
     ...inicioParaGuardar({ desdeAnio: g.desdeAnio }),
+    // Codex (PR 203): si lo apagaste en Gastos, sigue apagado al volver a guardar el activo.
+    ...(g.sim === false ? { sim: false } : {}),
   }));
   return { aportesPlan: aportesPlan.length ? aportesPlan : undefined, gastos };
 }
