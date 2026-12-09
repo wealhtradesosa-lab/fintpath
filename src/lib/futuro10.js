@@ -267,6 +267,9 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     activos.push({ id: a.id, nombre: a.n || a.nombre || tx("Activo", "Asset"), clase, tipo: tipoActivo(a), valor, crec, rentaAnual, usd: fxA(a) !== 1, invertible: clase !== "vehiculo",
       invMonto: mod ? mod.inversionMonto : 0, invAnio: mod ? mod.inversionAnio : 0,
       rentaNuevaAnual: mod ? mod.rentaNuevaMensual * 12 : 0, rentaDesdeMes: mod ? mod.rentaNuevaDesdeMes : 0, valorHoy: valor,
+      // 9-dic-2026 (Santiago: "la renta sería un ingreso… si ese activo tiene gastos, los gastos se van para gastos"). La renta del activo
+      // llega neta de sus gastos conectados; para mostrarla bruta en Ingresos y esos gastos en Gastos se guarda cuánto se descontó al año.
+      costoNeteadoAnual: rentaAnual > 0.5 ? Math.max(0, n(b.rentaPorActivo?.[a.id]) * 12 - rentaAnual) : 0,
       ...(pagosPlan.length ? { pagos: pagosPlan } : {}) });
   });
 
@@ -916,7 +919,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     return ultimo >= d ? { d, ultimo } : null;
   };
   (user.ingresos || []).forEach((x, k) => { if (!x || x.sim === false || !empiezaDespues(x, anioHoyF)) return; const p = periodo(x, claveIngreso(user.ingresos, k)); if (!p) return;
-    futDatos.ingresos.push({ nombre: x.nombre || tx("Ingreso", "Income"), mensual: montoPromedioMensual(sinAnios(x)) * fxG(x), desde: p.d, ...(p.ultimo < N ? { hasta: p.ultimo } : {}), deDatos: true }); });
+    futDatos.ingresos.push({ nombre: x.nombre || tx("Ingreso", "Income"), mensual: montoPromedioMensual(sinAnios(x)) * fxG(x), desde: p.d, ...(p.ultimo < N ? { hasta: p.ultimo } : {}), deDatos: true, activoId: x.activoId || null }); });
   Object.entries(user.gastos || user.gas || {}).forEach(([cat, items]) => (items || []).forEach((g, idx) => { if (!g || g.sim === false || !empiezaDespues(g, anioHoyF)) return; const p = periodo(g, claveGasto(cat, items, idx)); if (!p) return;
     futDatos.gastos.push({ nombre: g.c || g.n || g.nombre || cat, anual: montoPromedioMensual(sinAnios(g)) * 12 * fxG(g), desde: p.d, ...(p.ultimo < N ? { anios: p.ultimo - p.d + 1 } : {}), deDatos: true }); }));
   const fut = leerFuturos({ ...(cfg.futuros || {}), ingresos: [...((cfg.futuros || {}).ingresos || []), ...futDatos.ingresos], gastos: [...((cfg.futuros || {}).gastos || []), ...futDatos.gastos] }, esc, sup);
@@ -1320,7 +1323,10 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
         // con renta, «de lo que rinde, cuánto te llega» y la renta que cambias en el paso 1 desde
         // un año), para «Lo que cambia en tu bolsillo» año por año.
         const cambioRenta = a.cambio && !a.rentaReemplazada && a.rentaAntesCambio != null ? ((a.rentaAnual || 0) - a.rentaAntesCambio) * fr : 0;
-        return { id: a.id, nombre: a.nombre, clase: a.clase, valor: a.valor + (a.reserva || 0), renta: rentaBase + rentaExtra + (a.ciclo && a.ciclo.destino === "flujo" ? cg : 0), rentaNueva: rentaExtra + cambioRenta, crece: (a.creceT || 0) + (a.ciclo && a.ciclo.destino !== "flujo" ? cg : 0), apartado: a.reserva || 0, entradas: (a.entradas || {})[t] || [] };
+        // 9-dic-2026: los gastos conectados que van descontados dentro de esta renta (para Ingresos brutos y Gastos aparte). Si la renta
+        // cambió en el plan o se reemplazó, ya no hay descuento.
+        const costoNeteado = !a.cambio && !a.rentaReemplazada && rentaBase > 0.5 ? (a.costoNeteadoAnual || 0) * fr : 0;
+        return { id: a.id, nombre: a.nombre, clase: a.clase, costoNeteado, valor: a.valor + (a.reserva || 0), renta: rentaBase + rentaExtra + (a.ciclo && a.ciclo.destino === "flujo" ? cg : 0), rentaNueva: rentaExtra + cambioRenta, crece: (a.creceT || 0) + (a.ciclo && a.ciclo.destino !== "flujo" ? cg : 0), apartado: a.reserva || 0, entradas: (a.entradas || {})[t] || [] };
       }),
       { id: "c_liquidez", nombre: sinAuto ? tx("Reserva disponible (lo que no usaste)", "Available reserve (what you didn't use)") : tx("Liquidez y colchón", "Cash and cushion"), clase: "canasta", valor: colchon + canasta.liquidez, renta: 0, crece: creceCan.colchon + creceCan.liquidez },
       { id: "c_renta", nombre: tx("Renta fija (lo que sobra)", "Fixed income (surplus)"), clase: "canasta", valor: canasta.renta, renta: 0, crece: creceCan.renta },
@@ -1332,7 +1338,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     f.rentasSueltas = [
       ...ingresosHoy.filter((x) => x.pasivo && !(x.activoId && (bOp.rentaNetaPorActivo || {})[x.activoId] != null) && !ingSeVan.some((y) => y.key === x.key && y.desde <= t))
         .map((x) => ({ id: "ing_" + x.key, nombre: x.nombre, clase: "ingreso", valor: 0, renta: x.mensual * 12 * Math.pow(1 + gIng, t - 1), crece: 0 })),
-      ...fut.ingresos.map((x, k) => ({ id: "fut_" + (x.idx != null ? x.idx : k), nombre: x.nombre, clase: "ingreso", valor: 0, renta: t >= x.desde && t <= x.hasta ? x.mensual * 12 * ixI(t) : 0, crece: 0 })),
+      ...fut.ingresos.map((x, k) => ({ id: "fut_" + (x.idx != null ? x.idx : k), nombre: x.nombre, clase: "ingreso", activoId: x.activoId || null, valor: 0, renta: t >= x.desde && t <= x.hasta ? x.mensual * 12 * ixI(t) : 0, crece: 0 })),
     ].filter((x) => x.renta > 0.5);
     f.patrimonio = activosT - Math.max(0, deuda - abonosVivos) - deudaUnica;
     f.patrimonioReal = f.patrimonio / deflactor;
