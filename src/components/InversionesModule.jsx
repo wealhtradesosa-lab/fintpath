@@ -852,7 +852,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
               <In l="¿Cuánto te costó?" value={form.vc} onChange={(v) => setForm((p) => ({ ...p, vc: v }))} type="number" placeholder="0" />
               {/* 6-dic-2026 (Santiago: "al poner un activo poder poner valor de compra, valor registrado en la declaración y posible valor de venta,
                   para estimar siempre la ganancia ocasional"). El costo fiscal (opcional) es el que usa el impuesto por vender; si no está, el de compra. */}
-              <In l="Costo fiscal: como está en tu declaración (opcional)" value={form.costoFiscal ?? ""} onChange={(v) => setForm((p) => ({ ...p, costoFiscal: v }))} type="number" placeholder="Si lo dejas vacío, se usa lo que te costó" />
+              <div>{/* 9-dic-2026 (Santiago: "sale cortado, ¿se usa lo que qué?"): la explicación no cabía en la casilla; va debajo. */}<In l="Costo fiscal: como está en tu declaración (opcional)" value={form.costoFiscal ?? ""} onChange={(v) => setForm((p) => ({ ...p, costoFiscal: v }))} type="number" placeholder="Opcional" /><div style={{fontSize:11,color:T.txt3,marginTop:-6,marginBottom:12,lineHeight:1.5}}>Si lo dejas vacío, para calcular el impuesto al vender se usa el valor de compra.</div></div>
               {/* ALERTA ANTI-TYPO (20-jul-2026, Santiago): Puerto Madero quedó
                   con valor $11.7M vs costo $4.5B → ganancia -$4.5B por ceros
                   faltantes. Si el valor actual es <10% del costo, avisamos. */}
