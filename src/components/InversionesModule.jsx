@@ -206,10 +206,10 @@ function PlanDelActivo({ form, setForm }) {
   const sub = { fontSize: 12, fontWeight: 700, color: T.txt2, margin: "4px 0 8px" };
   return (
     <div id="inv-plan-activo" style={{ marginTop: 10, padding: "11px 13px", borderRadius: 10, background: T.bg3, border: "1px solid " + T.border }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: T.txt3, letterSpacing: 0.3, marginBottom: 4 }}>Lo que pasa con este activo</div>
-      <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 10 }}>Lo que le vas a meter de plata, lo que te paga y lo que te cuesta, cada uno desde y hasta qué año. Mi futuro a 10 años lo carga solo, en todos tus escenarios, y los ingresos y gastos aparecen en sus páginas, conectados a este activo.</div>
-      <div style={sub}>¿Le metes más plata? (este año o en años futuros)</div>
-      <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 8 }}>Si es de este año, elige el mes: sale en Mes a mes como inversión (no como gasto) y sube lo que vale el activo. Si es de un año futuro, Mi futuro lo pone en su año.</div>
+      <div style={{ fontSize: 12, fontWeight: 700, color: T.txt3, letterSpacing: 0.3, marginBottom: 4 }}>Plan de este activo</div>
+      <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 10 }}>Registra las inversiones adicionales, los ingresos y los gastos de este activo, con su año de inicio y de finalización. Mi futuro a 10 años los incluye en todos tus escenarios, y las páginas de Ingresos y Gastos los muestran vinculados a este activo.</div>
+      <div style={sub}>¿Le vas a invertir más dinero a este activo?</div>
+      <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 8 }}>Si la inversión es de este año, indica el mes: se registra en el flujo de caja de ese mes como inversión, no como gasto, y aumenta el valor del activo. Si es de un año futuro, Mi futuro a 10 años la incluye en ese año.</div>
       {ap.map((x, i) => (
         <div key={"ap" + i} style={{ display: "grid", gridTemplateColumns: Number(x.anio) === hoy ? "minmax(0,1fr) minmax(0,1fr) minmax(0,2fr) auto" : "minmax(0,1fr) minmax(0,2fr) auto", gap: 8, alignItems: "end" }}>
           <In l="Año" value={String(x.anio || hoy + 1)} onChange={(v) => setAp((l) => l.map((y, j) => (j === i ? { ...y, anio: v } : y)))} options={anios.map((a) => ({ v: String(a), l: String(a) }))} />
@@ -219,10 +219,10 @@ function PlanDelActivo({ form, setForm }) {
           {quitar(() => setAp((l) => l.filter((_, j) => j !== i)))}
         </div>
       ))}
-      {mas("+ Agregar plata que le metes", () => setAp((l) => [...l, { anio: String(hoy + 1), monto: "" }]))}
+      {mas("+ Agregar inversión", () => setAp((l) => [...l, { anio: String(hoy + 1), monto: "" }]))}
       {/* 9-dic-2026 (Santiago: "el activo deja registrar un gasto y una deuda pero no deja registrar ingreso ni poner desde cuándo y hasta cuándo"). */}
-      <div style={sub}>Ingresos de este activo (una renta que empieza después, otra entrada…)</div>
-      {form.genera === "si" ? <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 8 }}>La renta principal ya está arriba, en «¿Este activo te genera… un ingreso?». Aquí van otras.</div> : null}
+      <div style={sub}>Ingresos de este activo</div>
+      {form.genera === "si" ? <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 8 }}>La renta principal se registra arriba, en «¿Este activo genera o generará ingresos?». Aquí se registran ingresos adicionales.</div> : null}
       {is.map((x, i) => (
         <div key={"is" + i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1.8fr) minmax(0,1.3fr) minmax(0,1.1fr) minmax(0,1.2fr) auto", gap: 8, alignItems: "end" }}>
           <In l="Concepto" value={x.nombre} onChange={(v) => setIs((l) => l.map((y, j) => (j === i ? { ...y, nombre: v } : y)))} placeholder="Renta" />
@@ -260,23 +260,23 @@ function ConexionesDelActivo({ user, deudas, activoId, onConectar }) {
       <div style={{ minWidth: 0 }}>{izq}</div><div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>{der}{accion}</div>
     </div>
   );
-  const nom = (txt, sub, apagado) => <><div style={{ fontSize: 13, color: apagado ? T.txt3 : T.txt }}>{txt}{apagado ? " (apagado)" : ""}</div>{sub ? <div style={{ fontSize: 12, color: T.txt3 }}>{sub}</div> : null}</>;
-  const quitar = (tipo, ref, dePat) => (dePat ? <span style={{ fontSize: 12, color: T.txt3, whiteSpace: "nowrap" }}>se edita en esta ficha</span> : onConectar ? <button type="button" style={lnk} onClick={() => onConectar(tipo, ref, null)}>Quitar conexión</button> : null);
+  const nom = (txt, sub, apagado) => <><div style={{ fontSize: 13, color: apagado ? T.txt3 : T.txt }}>{txt}{apagado ? " (inactivo)" : ""}</div>{sub ? <div style={{ fontSize: 12, color: T.txt3 }}>{sub}</div> : null}</>;
+  const quitar = (tipo, ref, dePat) => (dePat ? <span style={{ fontSize: 12, color: T.txt3, whiteSpace: "nowrap" }}>se edita en esta ficha</span> : onConectar ? <button type="button" style={lnk} onClick={() => onConectar(tipo, ref, null)}>Desvincular</button> : null);
   const grupo = (titulo, filas, vacio) => (<div style={{ marginBottom: 10 }}><div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 2 }}>{titulo}</div>{filas.length ? filas : <div style={{ fontSize: 12, color: T.txt3, padding: "4px 0" }}>{vacio}</div>}</div>);
   const nSueltos = c.sueltos.ingresos.length + c.sueltos.gastos.length + c.sueltos.deudas.length;
   return (
     <div id="inv-conexiones" style={{ gridColumn: "1/-1", background: T.bg3, border: `1px solid ${T.border}`, borderRadius: 12, padding: "14px 16px" }}>
       <div style={{ fontSize: 12, fontWeight: 700, color: T.txt3, letterSpacing: 0.3, marginBottom: 4 }}>Conexiones de este activo</div>
-      <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 10 }}>Lo que está unido a este activo. Así la app sabe qué te paga, qué te cuesta y qué se va si lo vendes.</div>
+      <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 10 }}>Ingresos, gastos y deudas vinculados a este activo. Con estos vínculos, FINPATHIA calcula su rentabilidad y lo que deja de contar si lo vendes.</div>
       {grupo("Ingresos", c.ingresos.map((x) => fila("i" + x.k, nom(x.nombre, x.cuando, x.apagado), <span style={{ fontSize: 13, color: T.green }}>{plata(x.mensual, x.moneda)}/mes</span>, quitar("ingreso", { k: x.k }, x.dePatrimonio))), "Ninguno.")}
       {grupo("Gastos", c.gastos.map((x) => fila("g" + x.cat + x.idx, nom(x.nombre, x.cuando, x.apagado), <span style={{ fontSize: 13, color: T.red }}>−{plata(x.mensual, x.moneda)}/mes</span>, quitar("gasto", { cat: x.cat, idx: x.idx }, x.dePatrimonio))), "Ninguno.")}
       {grupo("Deudas", c.deudas.map((x) => fila("d" + x.k, nom(x.nombre, `saldo ${plata(x.saldo, x.moneda)}`), <span style={{ fontSize: 13, color: T.red }}>−{plata(x.cuota, x.moneda)}/mes</span>, quitar("deuda", { k: x.k }, false))), "Ninguna.")}
       {nSueltos > 0 && onConectar ? (
         <div style={{ marginTop: 6, paddingTop: 8, borderTop: `1px dashed ${T.border}` }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 2 }}>Parecen de este activo (por el nombre) y están sueltos</div>
-          {c.sueltos.ingresos.map((x) => fila("si" + x.k, nom(x.nombre, "Ingreso"), <span style={{ fontSize: 13, color: T.txt2 }}>{plata(x.mensual, x.moneda)}/mes</span>, <button type="button" style={btnC} onClick={() => onConectar("ingreso", { k: x.k }, activoId)}>Conectar</button>))}
-          {c.sueltos.gastos.map((x) => fila("sg" + x.cat + x.idx, nom(x.nombre, "Gasto"), <span style={{ fontSize: 13, color: T.txt2 }}>{plata(x.mensual, x.moneda)}/mes</span>, <button type="button" style={btnC} onClick={() => onConectar("gasto", { cat: x.cat, idx: x.idx }, activoId)}>Conectar</button>))}
-          {c.sueltos.deudas.map((x) => fila("sd" + x.k, nom(x.nombre, `Deuda · saldo ${plata(x.saldo, x.moneda)}`), <span style={{ fontSize: 13, color: T.txt2 }}>{plata(x.cuota, x.moneda)}/mes</span>, <button type="button" style={btnC} onClick={() => onConectar("deuda", { k: x.k }, activoId)}>Conectar</button>))}
+          <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 2 }}>Posibles vínculos: por su nombre parecen de este activo y no tienen activo asignado</div>
+          {c.sueltos.ingresos.map((x) => fila("si" + x.k, nom(x.nombre, "Ingreso"), <span style={{ fontSize: 13, color: T.txt2 }}>{plata(x.mensual, x.moneda)}/mes</span>, <button type="button" style={btnC} onClick={() => onConectar("ingreso", { k: x.k }, activoId)}>Vincular</button>))}
+          {c.sueltos.gastos.map((x) => fila("sg" + x.cat + x.idx, nom(x.nombre, "Gasto"), <span style={{ fontSize: 13, color: T.txt2 }}>{plata(x.mensual, x.moneda)}/mes</span>, <button type="button" style={btnC} onClick={() => onConectar("gasto", { cat: x.cat, idx: x.idx }, activoId)}>Vincular</button>))}
+          {c.sueltos.deudas.map((x) => fila("sd" + x.k, nom(x.nombre, `Deuda · saldo ${plata(x.saldo, x.moneda)}`), <span style={{ fontSize: 13, color: T.txt2 }}>{plata(x.cuota, x.moneda)}/mes</span>, <button type="button" style={btnC} onClick={() => onConectar("deuda", { k: x.k }, activoId)}>Vincular</button>))}
         </div>
       ) : null}
     </div>
@@ -823,7 +823,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                           <button type="button" onClick={() => setAporteDe(inv.id)}
                             style={{ marginTop: 3, background: "rgba(59,130,246,0.12)", color: T.blue, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700,
                               padding: "2px 8px", borderRadius: 999, whiteSpace: "nowrap" }}>
-                            {`Plata que le metiste en ${añoA}: ${inv.moneda === "USD" ? "US$" + Math.round(tot).toLocaleString("es-CO") : fm(tot)}`}
+                            {`Inversión adicional ${añoA}: ${inv.moneda === "USD" ? "US$" + Math.round(tot).toLocaleString("es-CO") : fm(tot)}`}
                           </button>
                         );
                       })()}
@@ -954,7 +954,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                       <div style={{flex:1}}><In l="Mes en que vence" value={form.venceMes || "12"} onChange={(v) => setForm((p) => ({ ...p, venceMes: v }))} options={["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"].map((l, k) => ({ v: String(k + 1), l }))} /></div>
                       <div style={{flex:1}}><In l="Año en que vence" value={form.venceAnio || ""} onChange={(v) => setForm((p) => ({ ...p, venceAnio: v }))} options={Array.from({ length: 16 }, (_, k) => String(new Date().getFullYear() + k)).map((y) => ({ v: y, l: y }))} /></div>
                     </div>
-                    <div style={{fontSize:12,color:T.txt3,marginTop:-2}}>Ese mes te devuelven el capital y deja de rentar. En «Mi futuro a 10 años» va a aparecer como plata que queda libre ese año, para que decidas qué hacer con ella.</div>
+                    <div style={{fontSize:12,color:T.txt3,marginTop:-2}}>Ese mes se devuelve el capital y deja de generar rendimiento. En «Mi futuro a 10 años» aparece como capital disponible de ese año, para que decidas su destino.</div>
                   </>)}
                 </div>
               )}
@@ -962,14 +962,14 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                 {/* 21-oct-2026 — Aquí nace el ingreso del activo (un solo origen).
                     Santiago: "activo Puerto Madero: cuánto vale, cuánto renta, y esa
                     renta si es todo el año o unos meses; también cuánto se valoriza". */}
-                <div style={{fontSize:12,fontWeight:700,color:T.txt2,marginBottom:10}}>¿Este activo te genera, o te va a generar, un ingreso (arriendo, renta, dividendos, intereses)?</div>
+                <div style={{fontSize:12,fontWeight:700,color:T.txt2,marginBottom:10}}>¿Este activo genera o generará ingresos (arriendo, dividendos, intereses)?</div>
                 <div style={{display:"flex",gap:8,marginBottom:10}}>
                   {[["no","No"],["si","Sí"]].map(([v,l]) => <button key={v} type="button" onClick={() => setForm((p) => ({ ...p, genera: v, _faltaGenera: false }))} style={{flex:1,padding:"9px 12px",borderRadius:10,cursor:"pointer",fontSize:13,fontWeight:700,border:`1px solid ${form.genera===v?T.green:T.border}`,background:form.genera===v?"rgba(0,200,5,0.12)":"transparent",color:form.genera===v?T.green:T.txt2}}>{l}</button>)}
                 </div>
                 {/* 9-dic-2026 (Santiago: "¿genera un ingreso? se debe preguntar a cada activo que se registra"): ya no viene marcado en No; hay que responder. */}
                 {form._faltaGenera && <div role="alert" style={{fontSize:12,color:T.red,marginBottom:10}}>Responde Sí o No para poder guardar.</div>}
                 {/* 9-dic-2026 (Santiago: "¿dónde va el ingreso o renta?, ¿a partir de qué año?, ¿y hasta cuándo?"): con «No» no se veía que ahí está. */}
-                {form.genera !== "si" && <div style={{fontSize:12,color:T.txt3,marginBottom:10,lineHeight:1.5}}>Si empieza a rentar más adelante (por ejemplo, desde 2027), marca <b>Sí</b>: ahí pones cuánto, desde qué año y hasta cuándo.</div>}
+                {form.genera !== "si" && <div style={{fontSize:12,color:T.txt3,marginBottom:10,lineHeight:1.5}}>Si los ingresos empiezan más adelante (por ejemplo, en 2027), marca <b>Sí</b> e indica el monto, el año de inicio y el de finalización.</div>}
                 {form.genera === "si" && (<>
                   {/* 22-nov-2026 (Santiago: "Puerto Madero tiene varias propiedades, unas rentan un valor,
                       otras otro, algunas solo unos meses; esa parte es compleja"). Un inmueble puede
@@ -1095,7 +1095,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                   <In l="¿Cuánto sube el valor de este activo al año? (%)" value={form.valorizacionPct} onChange={(v) => setForm((p) => ({ ...p, valorizacionPct: v }))} type="number" placeholder="Ej: 5" />
                   <div style={{fontSize:11,color:T.txt3,marginTop:-6,lineHeight:1.5}}>Es lo que crece y se queda invertido: no te llega a la cuenta. Lo que sí te llega va arriba, en «Tasa anual» y «Qué parte recibes».</div>
                   {(() => { const sube = parseFloat(form.valorizacionPct) || 0, llega = form.genera === "si" && form.modo === "tasa" ? (parseFloat(form.tasa) || 0) * Math.max(0, Math.min(100, parteRecibe(form.recibePct))) / 100 : 0, f1 = (x) => (Math.round(x * 10) / 10).toLocaleString("es-CO");
-                    return sube > 0 || llega > 0 ? <div id="inv-rinde-total" style={{fontSize:12,color:T.txt,marginTop:4,lineHeight:1.5}}>Así queda: en total rinde <b>{f1(sube + llega)} %</b> al año: {f1(llega)} % te llega en plata y {f1(sube)} % sube de valor.{sube > 0 && llega > 0 ? " Si en realidad rinde menos en total, baja uno de los dos: no pongas el mismo rendimiento en ambos." : ""}</div> : null; })()}
+                    return sube > 0 || llega > 0 ? <div id="inv-rinde-total" style={{fontSize:12,color:T.txt,marginTop:4,lineHeight:1.5}}>Así queda: en total rinde <b>{f1(sube + llega)} %</b> al año: {f1(llega)} % lo recibes como ingreso y {f1(sube)} % es valorización.{sube > 0 && llega > 0 ? " Si en realidad rinde menos en total, baja uno de los dos: no pongas el mismo rendimiento en ambos." : ""}</div> : null; })()}
                 </div>
                 {/* 14-sep-2026 (Santiago: "poner en una sola casilla todos los
                     gastos que tiene esa propiedad es poco práctico").
@@ -1122,7 +1122,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                     if (!anual && !legacy) {
                       return (
                         <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.55 }}>
-                          Sin gastos vinculados. Agrégalos abajo, en «Lo que pasa con este activo», o en{" "}
+                          Sin gastos vinculados. Agrégalos abajo, en «Plan de este activo», o en{" "}
                           <strong style={{ color: T.txt2 }}>Gastos</strong> eligiendo este activo: predial,
                           administración, seguros y mantenimiento, cada uno por separado.
                         </div>
