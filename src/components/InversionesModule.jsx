@@ -19,6 +19,7 @@ import PageHeader from "./PageHeader";
 import { fiscalCodeParaTipo } from "../lib/invFiscalCode.js";
 import FechaFin, { FechaInicio, inicioParaGuardar, finParaGuardar } from "./FechaFin.jsx";
 import { planParaGuardar } from "../lib/planActivo.js";
+import { conexionesActivo } from "../lib/conexionesActivo.js";
 import { exportInversionesExcel } from "../lib/excelExport.js";
 import { exportPatrimonioPDF } from "../lib/pdfSectionExport.js";
 import { useRole, guardEdit } from "../lib/RoleContext.jsx";
@@ -231,7 +232,42 @@ function PlanDelActivo({ form, setForm }) {
   );
 }
 
-export default function InversionesModule({ inversiones, owners, deudas, onUpdate, fmt, onImport, user, trm, plan, onUpgrade, onCrearIngreso, onSyncIngreso, onSyncUnidades, onSyncGastos }) {
+// 9-dic-2026 (Santiago: "uno casi que debería poder abrir el activo y ver qué conexiones tiene con ingresos, deudas o gastos;
+// así el sistema asocia y entiende"). Lo unido al activo, cuándo cuenta, y lo suelto que parece suyo para conectarlo con un toque.
+function ConexionesDelActivo({ user, deudas, activoId, onConectar }) {
+  const c = conexionesActivo(user || {}, deudas || [], activoId);
+  const plata = (v, mon) => (String(mon).toUpperCase() === "USD" ? "US$" : "$") + Math.round(Number(v) || 0).toLocaleString("es-CO");
+  const lnk = { background: "none", border: "none", color: T.txt3, textDecoration: "underline", cursor: "pointer", fontSize: 12, padding: "2px 0", whiteSpace: "nowrap" };
+  const btnC = { background: "none", border: `1px solid ${T.green}`, color: T.green, borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, padding: "4px 10px", whiteSpace: "nowrap" };
+  const fila = (key, izq, der, accion) => (
+    <div key={key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "6px 0", borderBottom: `1px solid ${T.border}` }}>
+      <div style={{ minWidth: 0 }}>{izq}</div><div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>{der}{accion}</div>
+    </div>
+  );
+  const nom = (txt, sub, apagado) => <><div style={{ fontSize: 13, color: apagado ? T.txt3 : T.txt }}>{txt}{apagado ? " (apagado)" : ""}</div>{sub ? <div style={{ fontSize: 12, color: T.txt3 }}>{sub}</div> : null}</>;
+  const quitar = (tipo, ref, dePat) => (dePat ? <span style={{ fontSize: 12, color: T.txt3, whiteSpace: "nowrap" }}>se edita en esta ficha</span> : onConectar ? <button type="button" style={lnk} onClick={() => onConectar(tipo, ref, null)}>Quitar conexión</button> : null);
+  const grupo = (titulo, filas, vacio) => (<div style={{ marginBottom: 10 }}><div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 2 }}>{titulo}</div>{filas.length ? filas : <div style={{ fontSize: 12, color: T.txt3, padding: "4px 0" }}>{vacio}</div>}</div>);
+  const nSueltos = c.sueltos.ingresos.length + c.sueltos.gastos.length + c.sueltos.deudas.length;
+  return (
+    <div id="inv-conexiones" style={{ gridColumn: "1/-1", background: T.bg3, border: `1px solid ${T.border}`, borderRadius: 12, padding: "14px 16px" }}>
+      <div style={{ fontSize: 12, fontWeight: 700, color: T.txt3, letterSpacing: 0.3, marginBottom: 4 }}>Conexiones de este activo</div>
+      <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 10 }}>Lo que está unido a este activo. Así la app sabe qué te paga, qué te cuesta y qué se va si lo vendes.</div>
+      {grupo("Ingresos", c.ingresos.map((x) => fila("i" + x.k, nom(x.nombre, x.cuando, x.apagado), <span style={{ fontSize: 13, color: T.green }}>{plata(x.mensual, x.moneda)}/mes</span>, quitar("ingreso", { k: x.k }, x.dePatrimonio))), "Ninguno.")}
+      {grupo("Gastos", c.gastos.map((x) => fila("g" + x.cat + x.idx, nom(x.nombre, x.cuando, x.apagado), <span style={{ fontSize: 13, color: T.red }}>−{plata(x.mensual, x.moneda)}/mes</span>, quitar("gasto", { cat: x.cat, idx: x.idx }, x.dePatrimonio))), "Ninguno.")}
+      {grupo("Deudas", c.deudas.map((x) => fila("d" + x.k, nom(x.nombre, `saldo ${plata(x.saldo, x.moneda)}`), <span style={{ fontSize: 13, color: T.red }}>−{plata(x.cuota, x.moneda)}/mes</span>, quitar("deuda", { k: x.k }, false))), "Ninguna.")}
+      {nSueltos > 0 && onConectar ? (
+        <div style={{ marginTop: 6, paddingTop: 8, borderTop: `1px dashed ${T.border}` }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 2 }}>Parecen de este activo (por el nombre) y están sueltos</div>
+          {c.sueltos.ingresos.map((x) => fila("si" + x.k, nom(x.nombre, "Ingreso"), <span style={{ fontSize: 13, color: T.txt2 }}>{plata(x.mensual, x.moneda)}/mes</span>, <button type="button" style={btnC} onClick={() => onConectar("ingreso", { k: x.k }, activoId)}>Conectar</button>))}
+          {c.sueltos.gastos.map((x) => fila("sg" + x.cat + x.idx, nom(x.nombre, "Gasto"), <span style={{ fontSize: 13, color: T.txt2 }}>{plata(x.mensual, x.moneda)}/mes</span>, <button type="button" style={btnC} onClick={() => onConectar("gasto", { cat: x.cat, idx: x.idx }, activoId)}>Conectar</button>))}
+          {c.sueltos.deudas.map((x) => fila("sd" + x.k, nom(x.nombre, `Deuda · saldo ${plata(x.saldo, x.moneda)}`), <span style={{ fontSize: 13, color: T.txt2 }}>{plata(x.cuota, x.moneda)}/mes</span>, <button type="button" style={btnC} onClick={() => onConectar("deuda", { k: x.k }, activoId)}>Conectar</button>))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export default function InversionesModule({ inversiones, owners, deudas, onUpdate, fmt, onImport, user, trm, plan, onUpgrade, onCrearIngreso, onSyncIngreso, onSyncUnidades, onSyncGastos, onConectar }) {
   // ── 14-sep-2026 · Rentabilidad por activo ────────────────────────────────
   // Primer uso del vínculo ingreso → activo. Antes un activo era solo un valor
   // de compra y uno actual: la plataforma no sabía si producía algo. Con el
@@ -829,6 +865,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
               <button onClick={() => setShowForm(false)} style={{ background: "none", border: "none", color: T.txt3, cursor: "pointer", fontSize: 18 }}>✕</button>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              {editId ? <ConexionesDelActivo user={user} deudas={deudas} activoId={editId} onConectar={onConectar} /> : null}
               <div style={{ gridColumn: "1/-1" }}>
                 <In l="Nombre" value={form.nombre} onChange={(v) => setForm((p) => ({ ...p, nombre: v }))} placeholder="Ej: Apartamento, Fondo, Acciones, Terreno" />
               </div>

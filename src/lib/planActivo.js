@@ -32,3 +32,11 @@ export function sincronizarGastosActivo(gas = {}, activoId, gastos = []) {
   return out;
 }
 
+
+/** Conecta (activoId) o desconecta (null) un ingreso, gasto o deuda. Devuelve [clave de datos, valor nuevo]. */
+export function conectar(user = {}, deudas = [], tipo, ref = {}, activoId) {
+  if (tipo === "ingreso") return ["ingresos", (user.ingresos || []).map((x, j) => (j === ref.k ? { ...x, activoId: activoId || undefined, sinActivo: activoId ? undefined : true } : x))];
+  if (tipo === "gasto") { const g = user.gas || user.gastos || {}; return ["gas", { ...g, [ref.cat]: (g[ref.cat] || []).map((x, j) => (j === ref.idx ? { ...x, activoId: activoId || undefined, sinActivo: activoId ? undefined : true } : x)) }]; }
+  if (tipo === "deuda") return ["deu", (deudas || []).map((x, j) => (j === ref.k ? { ...x, la: activoId || "", link: undefined, sinActivo: activoId ? false : true } : x))];
+  return null;
+}
