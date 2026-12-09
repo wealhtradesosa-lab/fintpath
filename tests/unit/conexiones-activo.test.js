@@ -43,3 +43,30 @@ describe("Conexiones de un activo", () => {
     expect(cuandoCuenta({ desdeMes: 3, hastaMes: 6 })).toBe("desde hoy · no termina · solo mar–jun");
   });
 });
+
+import { sincronizarUnidades, claveUnidad } from "../../src/lib/planActivo.js";
+describe("Varias unidades y conexiones (Codex, PR 204)", () => {
+  const lst = [
+    { id: "u1", nombre: "Casa 1", activoId: "f", desdePatrimonio: true, unidad: true, mensual: 1e6 },
+    { id: "u2", nombre: "Casa 2", activoId: "f", desdePatrimonio: true, unidad: true, mensual: 2e6 },
+    { id: "s1", nombre: "Salario", mensual: 9e6 },
+  ];
+  const claves = lst.slice(0, 2).map(claveUnidad);
+  const filas = [{ id: "u1", nombre: "Casa 1", mensual: 1.1e6 }, { id: "u2", nombre: "Casa 2", mensual: 2e6 }];
+  it("una renta conectada con la ficha abierta no se borra al guardar", () => {
+    const conectada = [...lst, { id: "c1", nombre: "Arriendo casa 3", activoId: "f", mensual: 3e6 }];
+    const n = sincronizarUnidades(conectada, "f", filas, claves);
+    expect(n.map((x) => x.id).sort()).toEqual(["c1", "s1", "u1", "u2"]);
+    expect(n.find((x) => x.id === "u1").mensual).toBe(1.1e6);
+  });
+  it("una renta desconectada con la ficha abierta no se vuelve a crear", () => {
+    const desconectada = lst.map((x) => (x.id === "u2" ? { ...x, activoId: undefined, sinActivo: true } : x));
+    const n = sincronizarUnidades(desconectada, "f", filas, claves);
+    expect(n.filter((x) => x.nombre === "Casa 2")).toHaveLength(1);
+    expect(n.find((x) => x.id === "u2").activoId).toBeUndefined();
+  });
+  it("una fila borrada del formulario sí se quita (como antes)", () => {
+    const n = sincronizarUnidades(lst, "f", filas.slice(0, 1), claves);
+    expect(n.map((x) => x.id).sort()).toEqual(["s1", "u1"]);
+  });
+});

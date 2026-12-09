@@ -40,3 +40,26 @@ export function conectar(user = {}, deudas = [], tipo, ref = {}, activoId) {
   if (tipo === "deuda") return ["deu", (deudas || []).map((x, j) => (j === ref.k ? { ...x, la: activoId || "", link: undefined, sinActivo: activoId ? false : true } : x))];
   return null;
 }
+
+/** 9-dic-2026: clave de una renta para saber si estaba en la ficha cuando se abrió (id, o nombre y monto si no tiene id). */
+export const claveUnidad = (x = {}) => (x && x.id ? "id:" + x.id : "n:" + String((x && x.nombre) || "") + "|" + (Number(x && x.mensual) || 0));
+
+/**
+ * Varias unidades que rentan en un mismo activo (22-nov-2026). Reemplaza las rentas ligadas al activo por las filas del formulario,
+ * conserva ids y lo que no se toca (una renta que varía mes a mes y no se editó queda igual).
+ * 9-dic-2026 (Codex, PR 204): `claves` = las rentas que había cuando se abrió la ficha. Una renta conectada después (desde
+ * «Conexiones de este activo») no estaba en el formulario y se conserva; una fila cuya renta se desconectó no se vuelve a crear.
+ */
+export function sincronizarUnidades(lst = [], activoId, us = [], claves = null) {
+  const snap = Array.isArray(claves) ? new Set(claves) : null;
+  const ligada = (x) => x && x.activoId === activoId && x.sim !== false;
+  const fuera = lst.filter((x) => !(ligada(x) && (!snap || snap.has(claveUnidad(x)))));
+  const porId = Object.fromEntries(lst.filter((x) => x && x.activoId === activoId).map((x) => [x.id, x]));
+  const todos = new Set(lst.filter((x) => x && x.id).map((x) => x.id));
+  const nuevas = us.filter((x) => !(x.id && todos.has(x.id) && !porId[x.id])).map((x, k) => {
+    const { variable, ...d } = x; const prev = d.id && porId[d.id];
+    if (prev && variable) return { ...prev, nombre: d.nombre, desdePatrimonio: true, unidad: true, ...("desdeAnio" in d ? { desdeAnio: d.desdeAnio } : {}), ...("finAnio" in d ? { finAnio: d.finAnio, finMes: d.finMes } : {}) };
+    return prev ? { ...prev, ...d, categoria: prev.categoria || d.categoria, fiscalCode: prev.fiscalCode || d.fiscalCode, owner: prev.owner || d.owner, frecuencia: "mensual", montosMensuales: undefined } : { ...d, id: "ing_" + Date.now() + "_" + k };
+  });
+  return [...fuera, ...nuevas];
+}

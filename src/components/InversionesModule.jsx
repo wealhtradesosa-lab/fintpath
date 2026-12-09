@@ -18,7 +18,7 @@ import SimToggleInfo from "./SimToggleInfo";
 import PageHeader from "./PageHeader";
 import { fiscalCodeParaTipo } from "../lib/invFiscalCode.js";
 import FechaFin, { FechaInicio, inicioParaGuardar, finParaGuardar } from "./FechaFin.jsx";
-import { planParaGuardar } from "../lib/planActivo.js";
+import { planParaGuardar, claveUnidad } from "../lib/planActivo.js";
 import { conexionesActivo } from "../lib/conexionesActivo.js";
 import { exportInversionesExcel } from "../lib/excelExport.js";
 import { exportPatrimonioPDF } from "../lib/pdfSectionExport.js";
@@ -458,6 +458,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       rentaMoneda: ing ? (ing.moneda || "COP") : "COP",
       _absorber: [], _rentasDistintas: !!inv.rentasDistintas,
       // Con 2 o más rentas ligadas (edificio, finca con varias casas) abre en «Varias unidades».
+      _unidadesClaves: (user?.ingresos || []).filter((x) => x && x.activoId === inv.id && x.sim !== false).map(claveUnidad),
       unidades: (() => { const lig = (user?.ingresos || []).filter((x) => x && x.activoId === inv.id && x.sim !== false); return lig.length >= 2 ? lig.map((x) => ({ id: x.id, nombre: x.nombre || "", valor: String(Math.round(Number(x.mensual) || 0)), moneda: x.moneda || "COP", desde: String(x.desdeMes || 1), hasta: String(x.hastaMes || 12), variable: x.frecuencia === "variable" })) : null; })(),
       recibePct: ing && ing.recibePct != null ? String(ing.recibePct) : "100",
       vigencia: ing ? (ing.frecuencia === "variable" ? "tramos" : ing.frecuencia === "anual" ? "anual" : (ing.vigenciaModo === "limitada" || (ing.desdeMes && ing.hastaMes && !(Number(ing.desdeMes) === 1 && Number(ing.hastaMes) === 12)) ? "meses" : "todo")) : "todo",
@@ -551,7 +552,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
           desdeMes: d, hastaMes: h, vigenciaModo: d === 1 && h === 12 ? undefined : "limitada",
           // Codex (PR 202): con varias unidades, cada renta conserva su año salvo que lo cambies aquí.
           ...(form._desdeAnioTocado ? inicioParaGuardar(form) : {}), ...(form._finTocado ? finParaGuardar(form) : {}) };
-      }));
+      }), editId ? form._unidadesClaves : null);
     } else if (onSyncIngreso) {
       if (form.genera === "si") {
         const esInmueble = ["Real Estate", "Local Comercial", "Bodega"].includes(form.tipo);
