@@ -29,8 +29,8 @@ export function conexionesActivo(user = {}, deudas = [], activoId) {
   const out = { ingresos: [], gastos: [], deudas: [], sueltos: { ingresos: [], gastos: [], deudas: [] } };
   if (!activoId) return out;
   const ing = user.ingresos || [], gas = user.gas || user.gastos || {}, inv = user.inv || [];
-  ing.forEach((i, k) => { if (i && i.activoId === activoId) out.ingresos.push({ k, nombre: i.nombre || i.categoria || "Ingreso", mensual: montoPromedioMensual(sinAnios(i)), moneda: i.moneda || "COP", cuando: cuandoCuenta(i), apagado: i.sim === false, dePatrimonio: !!i.desdePatrimonio }); });
-  Object.entries(gas).forEach(([cat, items]) => (items || []).forEach((g, idx) => { if (g && g.activoId === activoId) out.gastos.push({ cat, idx, nombre: g.c || g.n || g.nombre || cat, mensual: montoPromedioMensual(sinAnios(g)), moneda: g.moneda || "COP", cuando: cuandoCuenta(g), apagado: g.sim === false, dePatrimonio: !!g.desdePatrimonio }); }));
+  ing.forEach((i, k) => { if (i && i.activoId === activoId) out.ingresos.push({ k, nombre: i.nombre || i.categoria || "Ingreso", mensual: montoPromedioMensual(sinAnios(i)), moneda: i.moneda || "COP", cuando: cuandoCuenta(i), desdeAnio: Number(i.desdeAnio) || "", apagado: i.sim === false, dePatrimonio: !!i.desdePatrimonio }); });
+  Object.entries(gas).forEach(([cat, items]) => (items || []).forEach((g, idx) => { if (g && g.activoId === activoId) out.gastos.push({ cat, idx, nombre: g.c || g.n || g.nombre || cat, mensual: montoPromedioMensual(sinAnios(g)), moneda: g.moneda || "COP", cuando: cuandoCuenta(g), desdeAnio: Number(g.desdeAnio) || "", apagado: g.sim === false, dePatrimonio: !!g.desdePatrimonio }); }));
   (deudas || []).forEach((d, k) => { if (d && (d.la || d.link) === activoId) out.deudas.push({ k, nombre: d.n || d.nombre || "Deuda", cuota: Number(d.pg ?? d.pago) || 0, saldo: Number(d.mt ?? d.monto) || 0, moneda: d.moneda || "COP" }); });
   // Sueltos que por el nombre parecen de este activo (la misma regla que usa Mi futuro para «¿qué se va con la venta?»).
   const sug = sugerirVinculados(user, activoId);
@@ -44,4 +44,20 @@ export function conexionesActivo(user = {}, deudas = [], activoId) {
   return out;
 }
 
-export { conectar } from "./planActivo.js";
+/**
+ * 9-dic-2026 (Santiago: "donde sea uno esté, por ejemplo en activos, me permita relacionar un gasto existente o un ingreso
+ * existente, y poner fechas de inicio"). Todo lo que se puede conectar a este activo, no solo lo que se parece por el nombre:
+ * lo suelto y lo que hoy está en otro activo (dice en cuál). Lo apagado también sale, marcado.
+ */
+export function disponiblesParaConectar(user = {}, deudas = [], activoId) {
+  const out = { ingresos: [], gastos: [], deudas: [] };
+  if (!activoId) return out;
+  const inv = user.inv || [], nombreDe = Object.fromEntries(inv.filter(Boolean).map((a) => [a.id, a.n || a.nombre || "otro activo"]));
+  const dondeEsta = (id) => (id && nombreDe[id] ? `hoy en ${nombreDe[id]}` : "");
+  (user.ingresos || []).forEach((i, k) => { if (i && i.activoId !== activoId && !i.desdePatrimonio) out.ingresos.push({ k, nombre: i.nombre || i.categoria || "Ingreso", mensual: montoPromedioMensual(sinAnios(i)), moneda: i.moneda || "COP", donde: dondeEsta(i.activoId), apagado: i.sim === false }); });
+  Object.entries(user.gas || user.gastos || {}).forEach(([cat, items]) => (items || []).forEach((g, idx) => { if (g && g.activoId !== activoId && !g.desdePatrimonio) out.gastos.push({ cat, idx, nombre: g.c || g.n || g.nombre || cat, mensual: montoPromedioMensual(sinAnios(g)), moneda: g.moneda || "COP", donde: dondeEsta(g.activoId), apagado: g.sim === false }); }));
+  (deudas || []).forEach((d, k) => { const l = d && (d.la || d.link); if (d && l !== activoId && !d.pagada) out.deudas.push({ k, nombre: d.n || d.nombre || "Deuda", cuota: Number(d.pg ?? d.pago) || 0, moneda: d.moneda || "COP", donde: dondeEsta(l) }); });
+  return out;
+}
+
+export { conectar, fijarInicio } from "./planActivo.js";

@@ -19,7 +19,7 @@ import PageHeader from "./PageHeader";
 import { fiscalCodeParaTipo } from "../lib/invFiscalCode.js";
 import FechaFin, { FechaInicio, inicioParaGuardar, finParaGuardar } from "./FechaFin.jsx";
 import { planParaGuardar, claveUnidad } from "../lib/planActivo.js";
-import { conexionesActivo } from "../lib/conexionesActivo.js";
+import { conexionesActivo, disponiblesParaConectar } from "../lib/conexionesActivo.js";
 import { exportInversionesExcel } from "../lib/excelExport.js";
 import { exportPatrimonioPDF } from "../lib/pdfSectionExport.js";
 import { useRole, guardEdit } from "../lib/RoleContext.jsx";
@@ -234,8 +234,19 @@ function PlanDelActivo({ form, setForm }) {
 
 // 9-dic-2026 (Santiago: "uno casi que debería poder abrir el activo y ver qué conexiones tiene con ingresos, deudas o gastos;
 // así el sistema asocia y entiende"). Lo unido al activo, cuándo cuenta, y lo suelto que parece suyo para conectarlo con un toque.
-function ConexionesDelActivo({ user, deudas, activoId, onConectar }) {
+function ConexionesDelActivo({ user, deudas, activoId, onConectar, onInicio }) {
   const c = conexionesActivo(user || {}, deudas || [], activoId);
+  // 9-dic-2026 (Santiago: "donde sea uno esté, por ejemplo en activos, me permita relacionar un gasto existente o un ingreso
+  // existente, y poner fechas de inicio"). Conectar cualquier cosa que ya tienes (no solo lo que se parece por el nombre) y
+  // decir desde qué año cuenta.
+  const disp = disponiblesParaConectar(user || {}, deudas || [], activoId);
+  const [elige, setElige] = useState(""); const [empieza, setEmpieza] = useState("");
+  const hoyA = new Date().getFullYear(), aniosIni = Array.from({ length: 11 }, (_, k) => hoyA + k);
+  const selIni = (v, on, id) => <select id={id} value={v || ""} onChange={(e) => on(e.target.value)} aria-label="Empieza" style={{ background: T.bg2 || T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, color: T.txt, fontSize: 12, padding: "4px 6px" }}>
+    {aniosIni.map((a) => <option key={a} value={a === hoyA ? "" : String(a)}>{a === hoyA ? "Desde hoy" : `Desde ${a}`}</option>)}</select>;
+  const conectarElegido = () => { if (!elige || !onConectar) return; const [t, a, b] = elige.split("|");
+    const tipo = t === "i" ? "ingreso" : t === "g" ? "gasto" : "deuda", ref = t === "g" ? { cat: a, idx: Number(b) } : { k: Number(a) };
+    onConectar(tipo, ref, activoId, tipo === "deuda" ? undefined : empieza); setElige(""); setEmpieza(""); };
   const plata = (v, mon) => (String(mon).toUpperCase() === "USD" ? "US$" : "$") + Math.round(Number(v) || 0).toLocaleString("es-CO");
   const lnk = { background: "none", border: "none", color: T.txt3, textDecoration: "underline", cursor: "pointer", fontSize: 12, padding: "2px 0", whiteSpace: "nowrap" };
   const btnC = { background: "none", border: `1px solid ${T.green}`, color: T.green, borderRadius: 8, cursor: "pointer", fontSize: 12, fontWeight: 600, padding: "4px 10px", whiteSpace: "nowrap" };
@@ -252,9 +263,25 @@ function ConexionesDelActivo({ user, deudas, activoId, onConectar }) {
     <div id="inv-conexiones" style={{ gridColumn: "1/-1", background: T.bg3, border: `1px solid ${T.border}`, borderRadius: 12, padding: "14px 16px" }}>
       <div style={{ fontSize: 12, fontWeight: 700, color: T.txt3, letterSpacing: 0.3, marginBottom: 4 }}>Conexiones de este activo</div>
       <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 10 }}>Lo que está unido a este activo. Así la app sabe qué te paga, qué te cuesta y qué se va si lo vendes.</div>
-      {grupo("Ingresos", c.ingresos.map((x) => fila("i" + x.k, nom(x.nombre, x.cuando, x.apagado), <span style={{ fontSize: 13, color: T.green }}>{plata(x.mensual, x.moneda)}/mes</span>, quitar("ingreso", { k: x.k }, x.dePatrimonio))), "Ninguno.")}
-      {grupo("Gastos", c.gastos.map((x) => fila("g" + x.cat + x.idx, nom(x.nombre, x.cuando, x.apagado), <span style={{ fontSize: 13, color: T.red }}>−{plata(x.mensual, x.moneda)}/mes</span>, quitar("gasto", { cat: x.cat, idx: x.idx }, x.dePatrimonio))), "Ninguno.")}
+      {grupo("Ingresos", c.ingresos.map((x) => fila("i" + x.k, nom(x.nombre, x.cuando, x.apagado), <><span style={{ fontSize: 13, color: T.green }}>{plata(x.mensual, x.moneda)}/mes</span>{!x.dePatrimonio && onInicio ? selIni(x.desdeAnio, (v) => onInicio("ingreso", { k: x.k }, v)) : null}</>, quitar("ingreso", { k: x.k }, x.dePatrimonio))), "Ninguno.")}
+      {grupo("Gastos", c.gastos.map((x) => fila("g" + x.cat + x.idx, nom(x.nombre, x.cuando, x.apagado), <><span style={{ fontSize: 13, color: T.red }}>−{plata(x.mensual, x.moneda)}/mes</span>{!x.dePatrimonio && onInicio ? selIni(x.desdeAnio, (v) => onInicio("gasto", { cat: x.cat, idx: x.idx }, v)) : null}</>, quitar("gasto", { cat: x.cat, idx: x.idx }, x.dePatrimonio))), "Ninguno.")}
       {grupo("Deudas", c.deudas.map((x) => fila("d" + x.k, nom(x.nombre, `saldo ${plata(x.saldo, x.moneda)}`), <span style={{ fontSize: 13, color: T.red }}>−{plata(x.cuota, x.moneda)}/mes</span>, quitar("deuda", { k: x.k }, false))), "Ninguna.")}
+      {onConectar && (disp.ingresos.length + disp.gastos.length + disp.deudas.length) > 0 ? (
+        <div style={{ marginTop: 6, paddingTop: 8, borderTop: `1px dashed ${T.border}` }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 6 }}>Conectar algo que ya tienes</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+            <select id="inv-conectar-elige" value={elige} onChange={(e) => setElige(e.target.value)} style={{ flex: "1 1 220px", minWidth: 0, background: T.bg2 || T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, color: T.txt, fontSize: 13, padding: "8px 10px" }}>
+              <option value="">Elige un ingreso, gasto o deuda…</option>
+              {disp.ingresos.length ? <optgroup label="Ingresos">{disp.ingresos.map((x) => <option key={"i" + x.k} value={`i|${x.k}`}>{x.nombre} · {plata(x.mensual, x.moneda)}/mes{x.donde ? ` · ${x.donde}` : ""}{x.apagado ? " · apagado" : ""}</option>)}</optgroup> : null}
+              {disp.gastos.length ? <optgroup label="Gastos">{disp.gastos.map((x) => <option key={"g" + x.cat + x.idx} value={`g|${x.cat}|${x.idx}`}>{x.nombre} ({x.cat}) · {plata(x.mensual, x.moneda)}/mes{x.donde ? ` · ${x.donde}` : ""}{x.apagado ? " · apagado" : ""}</option>)}</optgroup> : null}
+              {disp.deudas.length ? <optgroup label="Deudas">{disp.deudas.map((x) => <option key={"d" + x.k} value={`d|${x.k}`}>{x.nombre} · cuota {plata(x.cuota, x.moneda)}{x.donde ? ` · ${x.donde}` : ""}</option>)}</optgroup> : null}
+            </select>
+            {elige && !elige.startsWith("d|") ? selIni(empieza, setEmpieza, "inv-conectar-empieza") : null}
+            <button type="button" disabled={!elige} onClick={conectarElegido} style={{ background: elige ? T.green : "transparent", color: elige ? "#000" : T.txt3, border: `1px solid ${elige ? T.green : T.border}`, borderRadius: 8, minHeight: 36, padding: "0 14px", fontSize: 13, fontWeight: 600, cursor: elige ? "pointer" : "default" }}>Conectar</button>
+          </div>
+          {elige && disp[elige[0] === "i" ? "ingresos" : elige[0] === "g" ? "gastos" : "deudas"].find((x) => (elige[0] === "g" ? `g|${x.cat}|${x.idx}` : `${elige[0]}|${x.k}`) === elige)?.donde ? <div style={{ fontSize: 12, color: T.txt3, marginTop: 4 }}>Se mueve a este activo y deja de estar en el otro.</div> : null}
+        </div>
+      ) : null}
       {nSueltos > 0 && onConectar ? (
         <div style={{ marginTop: 6, paddingTop: 8, borderTop: `1px dashed ${T.border}` }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 2 }}>Parecen de este activo (por el nombre) y están sueltos</div>
@@ -267,7 +294,7 @@ function ConexionesDelActivo({ user, deudas, activoId, onConectar }) {
   );
 }
 
-export default function InversionesModule({ inversiones, owners, deudas, onUpdate, fmt, onImport, user, trm, plan, onUpgrade, onCrearIngreso, onSyncIngreso, onSyncUnidades, onSyncGastos, onConectar }) {
+export default function InversionesModule({ inversiones, owners, deudas, onUpdate, fmt, onImport, user, trm, plan, onUpgrade, onCrearIngreso, onSyncIngreso, onSyncUnidades, onSyncGastos, onConectar, onInicio }) {
   // ── 14-sep-2026 · Rentabilidad por activo ────────────────────────────────
   // Primer uso del vínculo ingreso → activo. Antes un activo era solo un valor
   // de compra y uno actual: la plataforma no sabía si producía algo. Con el
@@ -866,7 +893,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
               <button onClick={() => setShowForm(false)} style={{ background: "none", border: "none", color: T.txt3, cursor: "pointer", fontSize: 18 }}>✕</button>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              {editId ? <ConexionesDelActivo user={user} deudas={deudas} activoId={editId} onConectar={onConectar} /> : null}
+              {editId ? <ConexionesDelActivo user={user} deudas={deudas} activoId={editId} onConectar={onConectar} onInicio={onInicio} /> : null}
               <div style={{ gridColumn: "1/-1" }}>
                 <In l="Nombre" value={form.nombre} onChange={(v) => setForm((p) => ({ ...p, nombre: v }))} placeholder="Ej: Apartamento, Fondo, Acciones, Terreno" />
               </div>
