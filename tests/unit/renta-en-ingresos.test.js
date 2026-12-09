@@ -2,7 +2,7 @@
 // si ese activo tiene gastos, los gastos se van para gastos"). En Mi futuro la renta de un activo va bruta en Ingresos, sus gastos
 // conectados en Gastos y su valor en «Valor de tus activos». El flujo de caja no cambia.
 import { describe, it, expect } from "vitest";
-import { proyectarFuturo10 } from "../../src/lib/futuro10.js";
+import { proyectarFuturo10, indexacionDe } from "../../src/lib/futuro10.js";
 import { filasDelPlan } from "../../src/components/PlanTabla.jsx";
 
 const u = { trm: 4200, inflacionPct: 4,
@@ -29,5 +29,21 @@ describe("Renta en Ingresos, gastos del activo en Gastos", () => {
       expect(M.sale[j] - f.gastos / 12).toBeCloseTo(loc.co[j], 0);
       expect(M.queda[j]).toBeCloseTo(f.cf / 12, 0);
     });
+  });
+});
+
+describe("Cambiar la renta desde la tabla: lo escrito es la renta antes de gastos", () => {
+  // Lo que hace «Aplicar» en la opción B: la renta escrita (bruta) menos los gastos conectados de ese año se guarda neta.
+  const r0 = proyectarFuturo10(u, {}), M0 = filasDelPlan(r0), loc0 = M0.act.find((x) => x.id === "loc");
+  const j = 1, bruta = 6e6, gc = loc0.co[j], ix = Math.pow(1 + indexacionDe({}) / 100, j);
+  const cfg = { rentasAnio: { loc: { [j + 1]: (bruta - gc) / ix } } };
+  const r = proyectarFuturo10(u, cfg), M = filasDelPlan(r), loc = M.act.find((x) => x.id === "loc");
+  it("los gastos conectados siguen en Gastos después del cambio", () => {
+    const g = M.gasAct.find((x) => x.deActivo === "loc");
+    expect(g.v[j]).toBeCloseTo(gc, -3);
+  });
+  it("Ingresos muestra la renta escrita y el flujo descuenta los gastos", () => {
+    expect(loc.v[j] + loc.co[j]).toBeCloseTo(bruta, -3);
+    expect(M.queda[j] - M0.queda[j]).toBeCloseTo((bruta - gc) - loc0.v[j], -3);
   });
 });

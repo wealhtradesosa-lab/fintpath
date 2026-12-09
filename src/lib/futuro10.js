@@ -1324,8 +1324,8 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
         // un año), para «Lo que cambia en tu bolsillo» año por año.
         const cambioRenta = a.cambio && !a.rentaReemplazada && a.rentaAntesCambio != null ? ((a.rentaAnual || 0) - a.rentaAntesCambio) * fr : 0;
         // 9-dic-2026: los gastos conectados que van descontados dentro de esta renta (para Ingresos brutos y Gastos aparte). Si la renta
-        // cambió en el plan o se reemplazó, ya no hay descuento.
-        const costoNeteado = !a.cambio && !a.rentaReemplazada && rentaBase > 0.5 ? (a.costoNeteadoAnual || 0) * fr : 0;
+        // se reemplazó o la vives tú, ya no hay descuento. Si la cambias en la tabla, lo que escribes es la renta antes de gastos y se guarda neta.
+        const costoNeteado = !a.rentaReemplazada && !(a.propioDesde && a.propioDesde <= t) && rentaBase > 0.5 ? (a.costoNeteadoAnual || 0) * fr : 0;
         return { id: a.id, nombre: a.nombre, clase: a.clase, costoNeteado, valor: a.valor + (a.reserva || 0), renta: rentaBase + rentaExtra + (a.ciclo && a.ciclo.destino === "flujo" ? cg : 0), rentaNueva: rentaExtra + cambioRenta, crece: (a.creceT || 0) + (a.ciclo && a.ciclo.destino !== "flujo" ? cg : 0), apartado: a.reserva || 0, entradas: (a.entradas || {})[t] || [] };
       }),
       { id: "c_liquidez", nombre: sinAuto ? tx("Reserva disponible (lo que no usaste)", "Available reserve (what you didn't use)") : tx("Liquidez y colchón", "Cash and cushion"), clase: "canasta", valor: colchon + canasta.liquidez, renta: 0, crece: creceCan.colchon + creceCan.liquidez },
