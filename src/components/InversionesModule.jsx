@@ -19,6 +19,7 @@ import PageHeader from "./PageHeader";
 import { fiscalCodeParaTipo } from "../lib/invFiscalCode.js";
 import FechaFin, { FechaInicio, inicioParaGuardar, finParaGuardar } from "./FechaFin.jsx";
 import { planParaGuardar, claveUnidad } from "../lib/planActivo.js";
+import { TIPOS_M2, valorPorM2, m2ParaGuardar } from "../lib/valorM2.js";
 import { conexionesActivo, disponiblesParaConectar } from "../lib/conexionesActivo.js";
 import { exportInversionesExcel } from "../lib/excelExport.js";
 import { exportPatrimonioPDF } from "../lib/pdfSectionExport.js";
@@ -465,6 +466,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       tipo: String(getType(inv) || "Real Estate"),
       fiscalCode: fiscalCodeParaTipo(getType(inv) || "Real Estate", inv.fiscalCode, (owners || []).find((o) => o.id === inv.owner)),
       pctTerreno: inv.pctTerreno != null ? String(inv.pctTerreno) : "",
+      m2: inv.m2 ? String(inv.m2) : "", valorM2: inv.valorM2 ? String(inv.valorM2) : "", porM2: false,
       va: String(getVArw(inv) || ""),
       vc: String(getVCrw(inv) || ""),
       costoFiscal: inv.costoFiscal != null ? String(inv.costoFiscal) : "",
@@ -546,6 +548,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       fiscalCode: fiscalCodeParaTipo(form.tipo, form.fiscalCode, (owners || []).find((o) => o.id === form.owner)),
       revisarFiscal: undefined,
       pctTerreno: form.pctTerreno !== "" && form.pctTerreno != null ? Math.max(0, Math.min(100, parseFloat(form.pctTerreno))) : undefined,
+      ...m2ParaGuardar(form),
       rentasDistintas: form._rentasDistintas ? true : undefined,
       venceAnio: TIPOS_CON_PLAZO.includes(form.tipo) && form.plazo === "si" && parseInt(form.venceAnio, 10) > 0 ? parseInt(form.venceAnio, 10) : undefined,
       aportesPlan: planParaGuardar(form).aportesPlan,
@@ -919,7 +922,23 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                 </details>
               )}
               <In l="¿En qué moneda está el valor?" value={form.moneda || "COP"} onChange={(v) => setForm((p) => ({ ...p, moneda: v }))} options={[{v:"COP",l:"COP (pesos)"},{v:"USD",l:"USD (se convierte a la TRM)"}]} />
-              <In l="¿Cuánto vale hoy?" value={form.va} onChange={(v) => setForm((p) => ({ ...p, va: v }))} type="number" placeholder="0" />
+              <div>
+                <In l="¿Cuánto vale hoy?" value={form.va} onChange={(v) => setForm((p) => ({ ...p, va: v, m2: "", valorM2: "" }))} type="number" placeholder="0" />
+                {/* 9-dic-2026 (Santiago): si no sabes el total pero sí los metros y el precio del m², se calcula. */}
+                {TIPOS_M2.includes(form.tipo) && (form.porM2 || (form.m2 && form.valorM2)
+                  ? <div style={{ marginTop: -6, marginBottom: 12, padding: "8px 10px", border: "1px solid " + T.border, borderRadius: 8 }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                        <In l="Metros cuadrados" value={form.m2 ?? ""} onChange={(v) => setForm((p) => { const t = valorPorM2(v, p.valorM2); return { ...p, m2: v, ...(t ? { va: String(t) } : {}) }; })} type="number" placeholder="Ej: 1.200" />
+                        <In l={`Valor del m² (${form.moneda || "COP"})`} value={form.valorM2 ?? ""} onChange={(v) => setForm((p) => { const t = valorPorM2(p.m2, v); return { ...p, valorM2: v, ...(t ? { va: String(t) } : {}) }; })} type="number" placeholder="Ej: 2.500.000" />
+                      </div>
+                      <div style={{ fontSize: 12, color: valorPorM2(form.m2, form.valorM2) ? T.green : T.txt3, marginTop: -4, lineHeight: 1.5 }}>
+                        {valorPorM2(form.m2, form.valorM2)
+                          ? `Vale ≈ ${(form.moneda === "USD" ? "US$" : "$") + valorPorM2(form.m2, form.valorM2).toLocaleString("es-CO")} (${parseFloat(form.m2).toLocaleString("es-CO")} m² × ${(form.moneda === "USD" ? "US$" : "$") + parseFloat(form.valorM2).toLocaleString("es-CO")}). Ya quedó en «¿Cuánto vale hoy?».`
+                          : "Escribe los metros y el valor del m²: el total se calcula solo."}
+                      </div>
+                    </div>
+                  : <button type="button" onClick={() => setForm((p) => ({ ...p, porM2: true }))} style={{ marginTop: -6, marginBottom: 12, background: "transparent", border: "none", padding: "4px 0", color: T.green, fontSize: 12.5, cursor: "pointer", textDecoration: "underline", textAlign: "left" }}>¿No sabes el total? Calcúlalo por metro cuadrado</button>)}
+              </div>
               <In l="¿Cuánto te costó?" value={form.vc} onChange={(v) => setForm((p) => ({ ...p, vc: v }))} type="number" placeholder="0" />
               {/* 6-dic-2026 (Santiago: "al poner un activo poder poner valor de compra, valor registrado en la declaración y posible valor de venta,
                   para estimar siempre la ganancia ocasional"). El costo fiscal (opcional) es el que usa el impuesto por vender; si no está, el de compra. */}
