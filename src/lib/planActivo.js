@@ -22,7 +22,15 @@ export function planParaGuardar(form = {}, activo = {}) {
     // Codex (PR 203): si lo apagaste en Gastos, sigue apagado al volver a guardar el activo.
     ...(g.sim === false ? { sim: false } : {}),
   }));
-  return { aportesPlan: aportesPlan.length ? aportesPlan : undefined, gastos };
+  // 9-dic-2026: ingresos del activo desde la ficha (además de la renta principal), cada uno desde y hasta su año. Marca desdePlan.
+  const ingresos = (form.ingresosActivo || []).filter((g) => (parseFloat(g.monto) || 0) > 0).map((g, k) => ({
+    id: g.id || `ipa_${activo.id || "x"}_${Date.now()}_${k}`, nombre: String(g.nombre || "").trim() || `Ingreso — ${activo.n || "activo"}`,
+    mensual: Math.abs(parseFloat(g.monto)) || 0, activoId: activo.id, desdePlan: true, owner: form.owner || "", moneda: "COP", tipo: "fijo",
+    categoria: inmueble ? "Arriendo" : "Rentas de capital", fiscalCode: inmueble ? "NOL_ARRIENDO_INMUEBLE" : "CAP_RENDIMIENTO_GENERICO",
+    frecuencia: "mensual", mesPago: 1, desdeMes: 1, hastaMes: 12, sim: g.sim === false ? false : true,
+    ...inicioParaGuardar({ desdeAnio: g.desdeAnio }), ...finParaGuardar({ finAnio: g.hastaAnio, finMes: 12 }),
+  }));
+  return { aportesPlan: aportesPlan.length ? aportesPlan : undefined, gastos, ingresos };
 }
 
 /** 9-dic-2026: reemplaza en Gastos los gastos que nacieron en Patrimonio para ese activo. Devuelve el objeto de gastos nuevo. */
@@ -53,7 +61,7 @@ export const claveUnidad = (x = {}) => (x && x.id ? "id:" + x.id : "n:" + String
  */
 export function sincronizarUnidades(lst = [], activoId, us = [], claves = null) {
   const snap = Array.isArray(claves) ? new Set(claves) : null;
-  const ligada = (x) => x && x.activoId === activoId && x.sim !== false;
+  const ligada = (x) => x && x.activoId === activoId && x.sim !== false && !x.desdePlan;
   const fuera = lst.filter((x) => !(ligada(x) && (!snap || snap.has(claveUnidad(x)))));
   const porId = Object.fromEntries(lst.filter((x) => x && x.activoId === activoId).map((x) => [x.id, x]));
   const todos = new Set(lst.filter((x) => x && x.id).map((x) => x.id));
@@ -81,4 +89,9 @@ export function aplicarAportesDelAnio(inv = {}, filas = [], { yaIncluido = false
   });
   deHoy.filter((f) => !(f.apId && quedan.has(f.apId))).forEach((f, k) => { out = registrarAporte(out, { año: y, mes: f.mes, monto: f.monto, yaIncluido, hoy: new Date(hoy.getTime() + k) }); });
   return out;
+}
+
+/** 9-dic-2026: reemplaza en Ingresos los ingresos que nacieron en la ficha (desdePlan) para ese activo. */
+export function sincronizarIngresosActivo(lst = [], activoId, nuevos = []) {
+  return [...(lst || []).filter((x) => !(x && x.desdePlan && x.activoId === activoId)), ...nuevos];
 }

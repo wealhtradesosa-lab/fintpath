@@ -144,3 +144,22 @@ describe("La plata que le metes este año desde la ficha (Codex, PR 205)", () =>
     expect(o.va).toBe(50e6); expect(o.aportes[0].yaIncluido).toBe(true);
   });
 });
+
+import { sincronizarIngresosActivo, sincronizarUnidades as sincU, claveUnidad as clU } from "../../src/lib/planActivo.js";
+describe("Ingresos desde la ficha del activo (9-dic-2026)", () => {
+  const Yi = new Date().getFullYear();
+  it("cada ingreso con su monto, desde y hasta, marcado desdePlan", () => {
+    const [a, b] = planParaGuardar({ tipo: "Negocio", ingresosActivo: [{ nombre: "Renta", monto: "5000000", desdeAnio: String(Yi + 1), hastaAnio: String(Yi + 5) }, { nombre: "Otra", monto: "1" }, { nombre: "Vacía", monto: "" }] }, { id: "neg" }).ingresos;
+    expect(a).toMatchObject({ nombre: "Renta", mensual: 5e6, activoId: "neg", desdePlan: true, desdeAnio: Yi + 1, finAnio: Yi + 5, finMes: 12, categoria: "Rentas de capital" });
+    expect(b.desdeAnio).toBeUndefined(); expect(b.finAnio).toBeUndefined();
+  });
+  it("al sincronizar reemplaza solo los de la ficha de ese activo", () => {
+    const lst = [{ id: "p", nombre: "Renta principal", activoId: "neg", desdePatrimonio: true }, { id: "v", nombre: "Viejo", activoId: "neg", desdePlan: true }, { id: "o", nombre: "De otro", activoId: "x", desdePlan: true }, { id: "s", nombre: "Salario" }];
+    expect(sincronizarIngresosActivo(lst, "neg", [{ id: "n", nombre: "Nuevo", activoId: "neg", desdePlan: true }]).map((x) => x.id)).toEqual(["p", "o", "s", "n"]);
+  });
+  it("las rentas de varias unidades no tocan los ingresos de la ficha", () => {
+    const lst = [{ id: "u1", nombre: "Casa 1", activoId: "f", desdePatrimonio: true, unidad: true, mensual: 1 }, { id: "u2", nombre: "Casa 2", activoId: "f", desdePatrimonio: true, unidad: true, mensual: 2 }, { id: "pl", nombre: "Renta futura", activoId: "f", desdePlan: true, mensual: 3 }];
+    const n = sincU(lst, "f", [{ id: "u1", nombre: "Casa 1", mensual: 1 }, { id: "u2", nombre: "Casa 2", mensual: 2 }], lst.filter((x) => !x.desdePlan).map(clU));
+    expect(n.map((x) => x.id).sort()).toEqual(["pl", "u1", "u2"]);
+  });
+});
