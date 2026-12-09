@@ -56,14 +56,14 @@ export function FechaInicio({ desdeAnio, onChange, tokens: T, que = "ingreso" })
   const sel = { width: "100%", background: T.bg3, border: "1px solid " + T.border, color: T.txt, padding: "10px 12px", borderRadius: 8, fontSize: 13, outline: "none" };
   return (
     <div style={{ gridColumn: "1/-1", background: T.bg3, borderRadius: 12, padding: "14px 16px" }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 10 }}>{que === "gasto" ? tx("¿Desde cuándo pagas este gasto?", "When does this expense start?") : tx("¿Desde cuándo recibes este ingreso?", "When does this income start?")}</div>
+      <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 10 }}>{que === "gasto" ? tx("¿Desde cuándo pagas este gasto?", "When does this expense start?") : que === "deuda" ? tx("¿Ya la tienes o empieza en un año futuro?", "Do you already have it, or does it start in a future year?") : tx("¿Desde cuándo recibes este ingreso?", "When does this income start?")}</div>
       <div style={{ display: "flex", gap: 8, marginBottom: futuro ? 10 : 0 }}>
         <button type="button" style={chip(!futuro)} onClick={() => onChange({ desdeAnio: "" })}>{tx("Ya, desde este año", "Already, this year")}</button>
         <button type="button" style={chip(futuro)} onClick={() => { if (!futuro) onChange({ desdeAnio: String(hoy + 1) }); }}>{que === "gasto" ? tx("Empieza en un año futuro", "Starts in a future year") : tx("Empieza en un año futuro", "Starts in a future year")}</button>
       </div>
       {futuro && (<>
         <select style={sel} aria-label={tx("Año en que empieza", "Start year")} value={String(desdeAnio)} onChange={(e) => onChange({ desdeAnio: e.target.value })}>{Array.from({ length: 10 }, (_, k) => String(hoy + 1 + k)).map((y) => <option key={y} value={y}>{tx("Empieza en", "Starts in")} {y}</option>)}</select>
-        <div style={{ fontSize: 12, color: T.txt3, marginTop: 8 }}>{que === "gasto" ? tx("Por ejemplo, la universidad de un hijo. No cuenta en tu mes ni en tu año de hoy; Mi futuro a 10 años lo pone desde ese año. Si tiene fin, ponlo abajo.", "E.g. a child's college. It doesn't count today; My 10-year future adds it from that year.") : tx("Por ejemplo, una pensión. No cuenta en tu mes ni en tu año de hoy; Mi futuro a 10 años la pone desde ese año.", "E.g. a pension. It doesn't count today; My 10-year future adds it from that year.")}</div>
+        <div style={{ fontSize: 12, color: T.txt3, marginTop: 8 }}>{que === "deuda" ? tx("Por ejemplo, un crédito que vas a sacar. Hoy no cuenta; Mi futuro a 10 años la suma desde ese año: el saldo y su cuota. La plata del crédito no se suma como liquidez: se supone que se usa en lo que financia.", "E.g. a loan you'll take. It doesn't count today; My 10-year future adds its balance and payment from that year.") : que === "gasto" ? tx("Por ejemplo, la universidad de un hijo. No cuenta en tu mes ni en tu año de hoy; Mi futuro a 10 años lo pone desde ese año. Si tiene fin, ponlo abajo.", "E.g. a child's college. It doesn't count today; My 10-year future adds it from that year.") : tx("Por ejemplo, una pensión. No cuenta en tu mes ni en tu año de hoy; Mi futuro a 10 años la pone desde ese año.", "E.g. a pension. It doesn't count today; My 10-year future adds it from that year.")}</div>
       </>)}
     </div>
   );

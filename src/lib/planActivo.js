@@ -50,6 +50,17 @@ export function conectar(user = {}, deudas = [], tipo, ref = {}, activoId) {
   return null;
 }
 
+/**
+ * 9-dic-2026 (Santiago: "y poner fechas de inicio"). Año desde el que cuenta un ingreso o un gasto conectado
+ * (desdeAnio, el mismo campo de «Empieza» en Ingresos y Egresos). anio vacío o ≤ este año = desde hoy.
+ */
+export function fijarInicio(user = {}, tipo, ref = {}, anio, hoy = new Date().getFullYear()) {
+  const a = Number(anio) > hoy ? Number(anio) : undefined;
+  if (tipo === "ingreso") return ["ingresos", (user.ingresos || []).map((x, j) => (j === ref.k ? { ...x, desdeAnio: a } : x))];
+  if (tipo === "gasto") { const g = user.gas || user.gastos || {}; return ["gas", { ...g, [ref.cat]: (g[ref.cat] || []).map((x, j) => (j === ref.idx ? { ...x, desdeAnio: a } : x)) }]; }
+  return null;
+}
+
 /** 9-dic-2026: clave de una renta para saber si estaba en la ficha cuando se abrió (id, o nombre y monto si no tiene id). */
 export const claveUnidad = (x = {}) => (x && x.id ? "id:" + x.id : "n:" + String((x && x.nombre) || "") + "|" + (Number(x && x.mensual) || 0));
 

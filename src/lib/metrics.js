@@ -289,7 +289,9 @@ export function calcularBase(d = {}, opts = {}) {
   const visible = (x) => x && x.sim !== false;
   const ingresos = (d.ingresos || []).filter(visible);
   const gastos = d.gastos || d.gas || {};
-  const deudas = (d.deudas || d.deu || []).filter(visible);
+  // 9-dic-2026 (Santiago: una deuda puede empezar en un año futuro, «un crédito que vas a sacar en 2027»). Hasta su año no
+  // cobra cuota ni suma saldo; Mi futuro la agrega el año en que empieza.
+  const deudas = (d.deudas || d.deu || []).filter(visible).filter((x) => !(num(x.desdeAnio) > aMed));
   const inv = (d.inv || []).filter(visible);
 
   // Lo que el ojo de las listas dejó fuera. No se suma (ocultar es una
@@ -299,7 +301,8 @@ export function calcularBase(d = {}, opts = {}) {
   const ocultos = { gastos: 0, nGastos: 0, ingresos: 0, nIngresos: 0 };
   Object.entries(d.gastos || d.gas || {}).forEach(([, items]) => {
     (items || []).forEach((g) => {
-      if (g && g.sim === false) { ocultos.gastos += mensualGasto(g, trm, mens); ocultos.nGastos++; }
+      // 9-dic-2026: un gasto que se paga con un crédito no está «oculto»: cuenta como la cuota de la deuda (lib/financiado.js).
+      if (g && g.sim === false && !g.financiadoPor) { ocultos.gastos += mensualGasto(g, trm, mens); ocultos.nGastos++; }
     });
   });
   (d.ingresos || []).forEach((i) => {
