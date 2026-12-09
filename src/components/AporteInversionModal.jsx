@@ -24,19 +24,19 @@ export default function AporteInversionModal({ inv, fm, T, onGuardar, onCerrar }
   const inp = { width: "100%", background: T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, padding: "9px 10px", color: T.txt, fontSize: 14 };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={tx("Le metí más plata", "I added money")} onClick={onCerrar}
+    <div role="dialog" aria-modal="true" aria-label={tx("Inversión adicional", "Additional investment")} onClick={onCerrar}
       style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
       <div onClick={(e) => e.stopPropagation()}
         style={{ background: T.bg2, border: `1px solid ${T.border}`, borderRadius: 14, padding: "20px 22px", width: "min(440px, 100%)", maxHeight: "90vh", overflowY: "auto" }}>
-        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, color: T.txt3 }}>{tx("Le metí más plata", "I added money")}</div>
+        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, color: T.txt3 }}>{tx("Inversión adicional", "Additional investment")}</div>
         <div style={{ fontSize: 20, fontWeight: 700, color: T.txt, marginTop: 2 }}>{inv.n || inv.nombre || tx("Inversión", "Investment")}</div>
-        <div style={{ fontSize: 12, color: T.txt3, marginTop: 2, marginBottom: 8 }}>{tx("Vale hoy", "Worth today")} {fmMon(valor)}</div>
+        <div style={{ fontSize: 12, color: T.txt3, marginTop: 2, marginBottom: 8 }}>{tx("Valor actual", "Current value")} {fmMon(valor)}</div>
         {/* 9-dic-2026 (Santiago: "registrar aporte no es claro, ¿aporte es qué?; eso confunde, hace ruido"). Se dice qué es y para qué. */}
-        <div style={{ fontSize: 12, color: T.txt2, lineHeight: 1.5, marginBottom: 16 }}>{tx("Para la plata que ya le pusiste a esta inversión este año (por ejemplo, 5 millones a un fondo en marzo). Sube lo que vale y en Mes a mes sale como inversión, no como gasto. Lo que piensas meterle en años futuros va en Editar → «Lo que viene para este activo».", "For money you already put into this investment this year (e.g. 5 million into a fund in March). It raises its value and shows in Month by month as an investment, not spending. What you plan to add in future years goes in Edit → \"What's coming for this asset\".")}</div>
+        <div style={{ fontSize: 12, color: T.txt2, lineHeight: 1.5, marginBottom: 16 }}>{tx("Registra el dinero que invertiste en este activo durante este año. Aumenta su valor y aparece en el flujo de caja de ese mes como inversión, no como gasto. Las inversiones de años futuros se registran en la ficha del activo, en «Plan de este activo».", "For money you already put into this investment this year (e.g. 5 million into a fund in March). It raises its value and shows in Month by month as an investment, not spending. What you plan to add in future years goes in Edit → \"What's coming for this asset\".")}</div>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
           <div>
-            <label style={lbl}>{tx("Cuánto le metiste", "How much you added")}{usd ? " (US$)" : ""}</label>
+            <label style={lbl}>{tx("Monto invertido", "Amount invested")}{usd ? " (US$)" : ""}</label>
             <NumberInput value={monto} onChange={setMonto} placeholder="0" style={inp} />
           </div>
           <div>
@@ -49,7 +49,7 @@ export default function AporteInversionModal({ inv, fm, T, onGuardar, onCerrar }
 
         <label style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, color: T.txt2, marginBottom: 8, cursor: "pointer" }}>
           <input type="checkbox" checked={yaIncluido} onChange={(e) => setYaIncluido(e.target.checked)} style={{ marginTop: 2 }} />
-          <span>{tx("Lo que vale hoy ya incluye esta plata (lo actualicé hace poco)", "Today's value already includes it")}</span>
+          <span>{tx("El valor actual ya incluye esta inversión", "Today's value already includes it")}</span>
         </label>
 
         {m > 0 && (
@@ -67,11 +67,11 @@ export default function AporteInversionModal({ inv, fm, T, onGuardar, onCerrar }
 
         {aportes.length > 0 && (
           <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.8, color: T.txt3, marginBottom: 4 }}>{tx(`Lo que le metiste en ${año}`, `What you added in ${año}`)}</div>
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.8, color: T.txt3, marginBottom: 4 }}>{tx(`Inversiones adicionales de ${año}`, `Additional investments in ${año}`)}</div>
             {aportes.map((a) => (
               <div key={a.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "5px 0", borderBottom: `1px solid ${T.border}`, fontSize: 13 }}>
                 <span style={{ color: T.txt2 }}>{MESES[a.mes - 1]?.l} · {fmMon(a.monto)}</span>
-                <button type="button" onClick={() => { if (confirm(tx("¿Quitar esta plata que le metiste?", "Remove this?"))) onGuardar(eliminarAporte(inv, a.id), true); }}
+                <button type="button" onClick={() => { if (confirm(tx("¿Eliminar esta inversión?", "Delete this investment?"))) onGuardar(eliminarAporte(inv, a.id), true); }}
                   style={{ background: "none", border: "none", color: T.txt3, fontSize: 12, cursor: "pointer", textDecoration: "underline" }}>{tx("Quitar", "Remove")}</button>
               </div>
             ))}

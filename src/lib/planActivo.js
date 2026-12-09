@@ -4,11 +4,12 @@
 // lo lee lib/futuro10.js) y sus gastos (administración, predial…), que se crean en Gastos ligados al activo.
 // ════════════════════════════════════════════════════════════════════════════
 import { inicioParaGuardar, finParaGuardar } from "../components/FechaFin.jsx";
+import { registrarAporte, eliminarAporte } from "./aportesInversion.js";
 
 /** 9-dic-2026: lo que el formulario guarda del plan del activo. */
 export function planParaGuardar(form = {}, activo = {}) {
   const hoy = new Date().getFullYear();
-  const aportesPlan = (form.aportesPlan || []).map((x) => ({ anio: parseInt(x.anio, 10) || hoy + 1, monto: Math.abs(parseFloat(x.monto)) || 0 })).filter((x) => x.monto > 0 && x.anio >= hoy);
+  const aportesPlan = (form.aportesPlan || []).map((x) => ({ anio: parseInt(x.anio, 10) || hoy + 1, monto: Math.abs(parseFloat(x.monto)) || 0 })).filter((x) => x.monto > 0 && x.anio > hoy); // 9-dic-2026: el año actual va a inv.aportes (aplicarAportesDelAnio)
   const inmueble = ["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo);
   const cat = inmueble && form.genera === "si" ? "Inmueble arrendado" : "Otro";
   const gastos = (form.gastosActivo || []).filter((g) => (parseFloat(g.monto) || 0) > 0).map((g, k) => ({
@@ -21,7 +22,15 @@ export function planParaGuardar(form = {}, activo = {}) {
     // Codex (PR 203): si lo apagaste en Gastos, sigue apagado al volver a guardar el activo.
     ...(g.sim === false ? { sim: false } : {}),
   }));
-  return { aportesPlan: aportesPlan.length ? aportesPlan : undefined, gastos };
+  // 9-dic-2026: ingresos del activo desde la ficha (además de la renta principal), cada uno desde y hasta su año. Marca desdePlan.
+  const ingresos = (form.ingresosActivo || []).filter((g) => (parseFloat(g.monto) || 0) > 0).map((g, k) => ({
+    id: g.id || `ipa_${activo.id || "x"}_${Date.now()}_${k}`, nombre: String(g.nombre || "").trim() || `Ingreso — ${activo.n || "activo"}`,
+    mensual: Math.abs(parseFloat(g.monto)) || 0, activoId: activo.id, desdePlan: true, owner: form.owner || "", moneda: "COP", tipo: "fijo",
+    categoria: inmueble ? "Arriendo" : "Rentas de capital", fiscalCode: inmueble ? "NOL_ARRIENDO_INMUEBLE" : "CAP_RENDIMIENTO_GENERICO",
+    frecuencia: "mensual", mesPago: 1, desdeMes: 1, hastaMes: 12, sim: g.sim === false ? false : true,
+    ...inicioParaGuardar({ desdeAnio: g.desdeAnio }), ...finParaGuardar({ finAnio: g.hastaAnio, finMes: 12 }),
+  }));
+  return { aportesPlan: aportesPlan.length ? aportesPlan : undefined, gastos, ingresos };
 }
 
 /** 9-dic-2026: reemplaza en Gastos los gastos que nacieron en Patrimonio para ese activo. Devuelve el objeto de gastos nuevo. */
@@ -63,7 +72,7 @@ export const claveUnidad = (x = {}) => (x && x.id ? "id:" + x.id : "n:" + String
  */
 export function sincronizarUnidades(lst = [], activoId, us = [], claves = null) {
   const snap = Array.isArray(claves) ? new Set(claves) : null;
-  const ligada = (x) => x && x.activoId === activoId && x.sim !== false;
+  const ligada = (x) => x && x.activoId === activoId && x.sim !== false && !x.desdePlan;
   const fuera = lst.filter((x) => !(ligada(x) && (!snap || snap.has(claveUnidad(x)))));
   const porId = Object.fromEntries(lst.filter((x) => x && x.activoId === activoId).map((x) => [x.id, x]));
   const todos = new Set(lst.filter((x) => x && x.id).map((x) => x.id));
@@ -73,4 +82,27 @@ export function sincronizarUnidades(lst = [], activoId, us = [], claves = null) 
     return prev ? { ...prev, ...d, categoria: prev.categoria || d.categoria, fiscalCode: prev.fiscalCode || d.fiscalCode, owner: prev.owner || d.owner, frecuencia: "mensual", montosMensuales: undefined } : { ...d, id: "ing_" + Date.now() + "_" + k };
   });
   return [...fuera, ...nuevas];
+}
+
+/**
+ * 9-dic-2026 (Codex, PR 205): la plata que en la ficha dices que le metes ESTE año (filas con año actual y mes) se guarda como
+ * inv.aportes (sale en Mes a mes y sube valor y costo), igual que el antiguo «Le metí más plata». Las filas que ya existían y no
+ * cambiaron se dejan; las que quitaste o cambiaste se deshacen y se vuelven a registrar.
+ */
+export function aplicarAportesDelAnio(inv = {}, filas = [], { yaIncluido = false, hoy = new Date() } = {}) {
+  const y = hoy.getFullYear();
+  const deHoy = (filas || []).filter((x) => Number(x.anio) === y && (parseFloat(x.monto) || 0) > 0).map((x) => ({ apId: x.apId, mes: Math.max(1, Math.min(12, parseInt(x.mes, 10) || hoy.getMonth() + 1)), monto: Math.abs(parseFloat(x.monto)) || 0 }));
+  let out = { ...inv };
+  const quedan = new Set();
+  (inv.aportes || []).filter((a) => a && Number(a.año) === y).forEach((a) => {
+    const igual = deHoy.find((f) => f.apId === a.id && f.monto === Number(a.monto) && f.mes === Number(a.mes));
+    if (igual) quedan.add(a.id); else out = eliminarAporte(out, a.id);
+  });
+  deHoy.filter((f) => !(f.apId && quedan.has(f.apId))).forEach((f, k) => { out = registrarAporte(out, { año: y, mes: f.mes, monto: f.monto, yaIncluido, hoy: new Date(hoy.getTime() + k) }); });
+  return out;
+}
+
+/** 9-dic-2026: reemplaza en Ingresos los ingresos que nacieron en la ficha (desdePlan) para ese activo. */
+export function sincronizarIngresosActivo(lst = [], activoId, nuevos = []) {
+  return [...(lst || []).filter((x) => !(x && x.desdePlan && x.activoId === activoId)), ...nuevos];
 }
