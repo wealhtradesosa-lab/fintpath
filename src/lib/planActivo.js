@@ -1,0 +1,30 @@
+// ════════════════════════════════════════════════════════════════════════════
+// Plan de un activo (9-dic-2026, Santiago: "al registrar ese activo dejar muy organizado lo que pasa para que el sistema
+// ya lo cargue en el resto de secciones"). En Patrimonio se anota lo que le vas a invertir en años futuros (aportesPlan,
+// lo lee lib/futuro10.js) y sus gastos (administración, predial…), que se crean en Gastos ligados al activo.
+// ════════════════════════════════════════════════════════════════════════════
+import { inicioParaGuardar } from "../components/FechaFin.jsx";
+
+/** 9-dic-2026: lo que el formulario guarda del plan del activo. */
+export function planParaGuardar(form = {}, activo = {}) {
+  const hoy = new Date().getFullYear();
+  const aportesPlan = (form.aportesPlan || []).map((x) => ({ anio: parseInt(x.anio, 10) || hoy + 1, monto: Math.abs(parseFloat(x.monto)) || 0 })).filter((x) => x.monto > 0 && x.anio >= hoy);
+  const inmueble = ["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo);
+  const cat = inmueble && form.genera === "si" ? "Inmueble arrendado" : "Otro";
+  const gastos = (form.gastosActivo || []).filter((g) => (parseFloat(g.monto) || 0) > 0).map((g, k) => ({
+    id: g.id || `gpa_${activo.id || "x"}_${Date.now()}_${k}`, cat: g.cat || cat,
+    c: String(g.nombre || "").trim() || `Gasto — ${activo.n || "activo"}`, m: Math.abs(parseFloat(g.monto)) || 0,
+    activoId: activo.id, desdePatrimonio: true, owner: form.owner || "", t: "f", freq: "mes", frecuencia: "mensual", mesPago: 1,
+    ...inicioParaGuardar({ desdeAnio: g.desdeAnio }),
+  }));
+  return { aportesPlan: aportesPlan.length ? aportesPlan : undefined, gastos };
+}
+
+/** 9-dic-2026: reemplaza en Gastos los gastos que nacieron en Patrimonio para ese activo. Devuelve el objeto de gastos nuevo. */
+export function sincronizarGastosActivo(gas = {}, activoId, gastos = []) {
+  const out = {};
+  Object.entries(gas || {}).forEach(([cat, items]) => { const l = (items || []).filter((g) => !(g && g.desdePatrimonio && g.activoId === activoId)); if (l.length) out[cat] = l; });
+  gastos.forEach(({ cat, ...g }) => { (out[cat] = out[cat] || []).push(g); });
+  return out;
+}
+

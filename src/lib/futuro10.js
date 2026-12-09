@@ -173,6 +173,18 @@ export function claseActivo(a) {
 // la Superintendencia Financiera (corte 3-nov-2026) ubica los CDT a 360 días entre 8,72 % y 13,4 %. Actualizar cada tanto.
 export const CDT_CO = { pct: 11.09, min: 8.72, max: 13.4, fecha: "noviembre de 2026" };
 export const tasaReservaDefecto = (rNom) => (esUS() ? rNom("rfCorto") : CDT_CO.pct / 100);
+/**
+ * 9-dic-2026: aportes que el usuario dejó anotados en el activo (Patrimonio → «¿Le vas a invertir más?»).
+ * aportesPlan: [{ anio: año calendario, monto: pesos de hoy }] → pagos del plan [{ anio: t (1 = este año), monto, aporte: true }].
+ * Fuera del horizonte no entran; si el escenario dice que el activo termina en un año, lo de ese año en adelante tampoco.
+ */
+export function aportesPlanDe(a = {}, N = 10, d = {}) {
+  const y0 = new Date().getFullYear();
+  const fin = d && d.accion === "termina" && n(d.desde) > 0 ? Math.round(n(d.desde)) : Infinity;
+  return (Array.isArray(a.aportesPlan) ? a.aportesPlan : [])
+    .map((x) => ({ anio: Math.round(n(x && x.anio)) - y0 + 1, monto: Math.max(0, n(x && x.monto)), aporte: true }))
+    .filter((x) => x.monto > 0.5 && x.anio >= 1 && x.anio <= N && x.anio < fin);
+}
 export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   const cfgM = migrarClaves(cfgIn, userIn);
   const cfg = conVencimientos(cfgM, userIn);
@@ -248,9 +260,14 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
         rentaMensual: mod.rentaNuevaMensual, rentaDesdeMes: mod.rentaNuevaDesdeMes,
         rentaPctAnual: total > 0 ? mod.rentaNuevaMensual * 12 / total * 100 : 0, valorizacionPct: crec == null ? null : crec * 100 };
     }
+    // 9-dic-2026 (Santiago: "al registrar ese activo dejar muy organizado lo que pasa para que el sistema ya lo cargue en el resto
+    // de secciones"; "un lote, en 1 año le invierto 600 mm"). Lo que en Patrimonio dices que le vas a invertir (aportesPlan, año
+    // calendario y monto en pesos de hoy) entra en todos los escenarios: en su año sale de tu liquidez y se suma al activo.
+    const pagosPlan = aportesPlanDe(a, N, d);
     activos.push({ id: a.id, nombre: a.n || a.nombre || tx("Activo", "Asset"), clase, valor, crec, rentaAnual, usd: fxA(a) !== 1, invertible: clase !== "vehiculo",
       invMonto: mod ? mod.inversionMonto : 0, invAnio: mod ? mod.inversionAnio : 0,
-      rentaNuevaAnual: mod ? mod.rentaNuevaMensual * 12 : 0, rentaDesdeMes: mod ? mod.rentaNuevaDesdeMes : 0, valorHoy: valor });
+      rentaNuevaAnual: mod ? mod.rentaNuevaMensual * 12 : 0, rentaDesdeMes: mod ? mod.rentaNuevaDesdeMes : 0, valorHoy: valor,
+      ...(pagosPlan.length ? { pagos: pagosPlan } : {}) });
   });
 
   // 24-oct-2026 (Santiago: "en Reinvierte necesito ver qué saldo me quedó de
@@ -1210,7 +1227,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       });
       if (falta > 0.5) retirar(falta);
       pg.deFuentes = Math.max(0, pm - Math.max(0, falta)); pg.fuentesTxt = partes.join(tx(" y ", " and "));
-      a.valor += pm; anota(a, t, "pago", pm);
+      a.valor += pm; anota(a, t, pg.aporte ? "aporte" : "pago", pm);
       alertas.push({ tipo: "pago_futuro", anio: t, texto: partes.length ? tx(`En ${anioCal(t)} pagas ${a.nombre}: ${partes.join(" y ")}${falta > 0.5 ? ", y el resto de tu liquidez" : ""}.`, `In ${anioCal(t)} you pay for ${a.nombre}: ${partes.join(" and ")}${falta > 0.5 ? ", and the rest from your cash" : ""}.`) : tx(`En ${anioCal(t)} pagas parte de ${a.nombre} con tu liquidez.`, `In ${anioCal(t)} you pay part of ${a.nombre} with your cash.`) });
     }));
     // Inversión adicional (se escribe en pesos de hoy; entra indexada al año): pasa de tu liquidez al activo. No cambia el patrimonio.
