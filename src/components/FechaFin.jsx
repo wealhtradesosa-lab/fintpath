@@ -49,7 +49,7 @@ export function inicioParaGuardar(form = {}) {
   return { desdeAnio: a > hoy ? a : undefined };
 }
 
-export function FechaInicio({ desdeAnio, onChange, tokens: T, que = "ingreso" }) {
+export function FechaInicio({ desdeAnio, onChange, tokens: T, que = "ingreso", desembolso = "", pagaGastos = [] }) {
   const hoy = new Date().getFullYear();
   const futuro = parseInt(desdeAnio, 10) > hoy;
   const chip = (on) => ({ flex: 1, padding: "9px 10px", borderRadius: 10, cursor: "pointer", fontSize: 13, fontWeight: 600, border: "1px solid " + (on ? T.green : T.border), background: on ? "rgba(0,200,5,0.1)" : "transparent", color: on ? T.green : T.txt2 });
@@ -63,7 +63,16 @@ export function FechaInicio({ desdeAnio, onChange, tokens: T, que = "ingreso" })
       </div>
       {futuro && (<>
         <select style={sel} aria-label={tx("Año en que empieza", "Start year")} value={String(desdeAnio)} onChange={(e) => onChange({ desdeAnio: e.target.value })}>{Array.from({ length: 10 }, (_, k) => String(hoy + 1 + k)).map((y) => <option key={y} value={y}>{tx("Empieza en", "Starts in")} {y}</option>)}</select>
-        <div style={{ fontSize: 12, color: T.txt3, marginTop: 8 }}>{que === "deuda" ? tx("Por ejemplo, un crédito que vas a sacar. Hoy no cuenta; Mi futuro a 10 años la suma desde ese año: el saldo y su cuota. La plata del crédito no se suma como liquidez: se supone que se usa en lo que financia.", "E.g. a loan you'll take. It doesn't count today; My 10-year future adds its balance and payment from that year.") : que === "gasto" ? tx("Por ejemplo, la universidad de un hijo. No cuenta en tu mes ni en tu año de hoy; Mi futuro a 10 años lo pone desde ese año. Si tiene fin, ponlo abajo.", "E.g. a child's college. It doesn't count today; My 10-year future adds it from that year.") : tx("Por ejemplo, una pensión. No cuenta en tu mes ni en tu año de hoy; Mi futuro a 10 años la pone desde ese año.", "E.g. a pension. It doesn't count today; My 10-year future adds it from that year.")}</div>
+        {que === "deuda" && (pagaGastos.length
+          ? <div style={{ fontSize: 12, color: T.txt2, marginTop: 10, lineHeight: 1.5 }}>{tx(`La plata de este crédito paga ${pagaGastos.join(", ")}: no entra a tu liquidez.`, `This loan pays for ${pagaGastos.join(", ")}: it doesn't go to your cash.`)}</div>
+          : <div style={{ marginTop: 12 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 8 }}>{tx("¿Qué haces con la plata del crédito?", "What do you do with the loan money?")}</div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" style={chip(desembolso !== "liquidez")} onClick={() => onChange({ desembolso: "" })}>{tx("La uso en algo que ya anoté", "I use it on something already entered")}</button>
+                <button type="button" style={chip(desembolso === "liquidez")} onClick={() => onChange({ desembolso: "liquidez" })}>{tx("Me la entregan: entra a mi liquidez", "I receive it: it goes to my cash")}</button>
+              </div>
+            </div>)}
+        <div style={{ fontSize: 12, color: T.txt3, marginTop: 8 }}>{que === "deuda" ? (desembolso === "liquidez" && !pagaGastos.length ? tx("Hoy no cuenta. En Mi futuro a 10 años, ese año te llega la plata del crédito a tu liquidez (la repartes como cualquier plata del año) y desde ahí cuentan el saldo y la cuota.", "It doesn't count today. In My 10-year future, that year the loan money arrives as cash and its balance and payment count from then.") : tx("Por ejemplo, un crédito que vas a sacar. Hoy no cuenta; Mi futuro a 10 años la suma desde ese año: el saldo y su cuota. La plata del crédito no se suma como liquidez: se supone que se usa en lo que financia.", "E.g. a loan you'll take. It doesn't count today; My 10-year future adds its balance and payment from that year.")) : que === "gasto" ? tx("Por ejemplo, la universidad de un hijo. No cuenta en tu mes ni en tu año de hoy; Mi futuro a 10 años lo pone desde ese año. Si tiene fin, ponlo abajo.", "E.g. a child's college. It doesn't count today; My 10-year future adds it from that year.") : tx("Por ejemplo, una pensión. No cuenta en tu mes ni en tu año de hoy; Mi futuro a 10 años la pone desde ese año.", "E.g. a pension. It doesn't count today; My 10-year future adds it from that year.")}</div>
       </>)}
     </div>
   );

@@ -1497,6 +1497,7 @@ function AnioPorAnio({ r, cfg, set, cuenta, anioSel, setAnioSel, nuevaEnAnio, re
     g.antes > 0.5 && tx(`lo que te sobró de ${anioCal(anio - 1)}`, `what was left from ${anioCal(anio - 1)}`),
     g.llegan.some((l) => l.tipo === "venta" || l.tipo === "vence") && tx("tus ventas", "your sales"),
     g.llegan.some((l) => l.tipo === "retiro") && tx("lo que retiras de tus inversiones", "what you withdraw from your investments"),
+    g.llegan.some((l) => l.tipo === "credito") && tx("tu crédito", "your loan"),
     g.llegan.some((l) => String(l.id).startsWith("reserva_")) && tx("lo que guardaste para este año", "what you kept for this year"),
   ].filter(Boolean));
   // El formulario de la reserva: se abre arriba con «Guardar en tu reserva» o en su fila con «Editar».
@@ -1589,7 +1590,7 @@ function AnioPorAnio({ r, cfg, set, cuenta, anioSel, setAnioSel, nuevaEnAnio, re
             {verOrigen && <div style={{ marginTop: 6 }}>
               {/* Lo que tienes, renglón por renglón: lo que traes y cada venta o plata que te llega. */}
               {g.antes > 0.5 && <Renglon l={tx(`Saldo que traes de ${nombreAnio(anio - 1)}`, `Balance carried from ${nombreAnio(anio - 1)}`)} v={g.antes} />}
-              {g.llegan.map((l, k) => <Renglon key={"ll" + k} l={(g.antes > 0.5 || k > 0 ? "+ " : "") + (l.tipo === "venta" || l.tipo === "reserva" ? l.nombre : l.tipo === "retiro" ? tx(`Sacas de ${l.nombre}${l.parcial ? " (una parte)" : ""}`, `Taken out of ${l.nombre}${l.parcial ? " (part of it)" : ""}`) : tx(`Te llega de ${l.nombre}`, `Arrives from ${l.nombre}`))} v={l.monto} nota={l.pagoDeuda > 0.5 ? tx(`Ya descontada su deuda (${plata(Math.round(l.pagoDeuda))}).`, `Its debt (${plata(Math.round(l.pagoDeuda))}) already deducted.`) : null} />)}
+              {g.llegan.map((l, k) => <Renglon key={"ll" + k} l={(g.antes > 0.5 || k > 0 ? "+ " : "") + (l.tipo === "venta" || l.tipo === "reserva" || l.tipo === "credito" ? l.nombre : l.tipo === "retiro" ? tx(`Sacas de ${l.nombre}${l.parcial ? " (una parte)" : ""}`, `Taken out of ${l.nombre}${l.parcial ? " (part of it)" : ""}`) : tx(`Te llega de ${l.nombre}`, `Arrives from ${l.nombre}`))} v={l.monto} nota={l.pagoDeuda > 0.5 ? tx(`Ya descontada su deuda (${plata(Math.round(l.pagoDeuda))}).`, `Its debt (${plata(Math.round(l.pagoDeuda))}) already deducted.`) : null} />)}
               {(g.antes > 0.5 ? 1 : 0) + g.llegan.length > 1 && <Renglon fuerte l={tx("= Lo que tienes", "= What you have")} v={g.tienes} />}
               {g.tienes <= 0.5 && <Renglon l={tx(anio === 1 ? "Lo que tienes (hoy no vendes nada)" : "Lo que tienes (no traes saldo ni te llega plata)", "What you have (nothing sold or carried)")} v={0} />}
               {g.faltaMes > 0.5 && <Renglon l={tx("− Lo que falta para vivir", "− Short on living costs")} v={g.faltaMes} col={C.am} nota={tx("Se aparta primero, antes de invertir.", "Set aside first, before investing.")} />}

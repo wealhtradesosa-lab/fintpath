@@ -288,6 +288,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   // 9-dic-2026: una deuda con «Empieza en» un año siguiente no existe hoy: entra al pozo el año en que empieza (deudasFuturas).
   const anioHoyDeu = new Date().getFullYear();
   const empiezaLuego = (d) => n(d && d.desdeAnio) > anioHoyDeu;
+  const financiaGasto = (id) => Object.values(userIn.gas || userIn.gastos || {}).some((items) => (items || []).some((g) => g && g.financiadoPor === id));
   const deudasFuturas = (user.deudas || user.deu || []).filter((d) => d && d.sim !== false && empiezaLuego(d) && n(d.mt) > 0)
     .map((d) => ({ d, t: n(d.desdeAnio) - anioHoyDeu + 1 })).filter((x) => x.t <= N);
   const deudasUser = (user.deudas || user.deu || []).filter((d) => d && d.sim !== false && !empiezaLuego(d));
@@ -955,6 +956,12 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       const mt = n(x.d.mt) * fxA(x.d), dv = { ...x.d, desdeAnio: undefined }; // desde aquí cuenta como una deuda de hoy
       deuda += mt; capitalVivo += mt; cuotaAnual += cuotaAnualDe(dv); deudasVivas.push(dv);
       deudasQueEntran.push({ id: x.d.id, nombre: x.d.n || x.d.nombre || tx("Deuda", "Debt"), anio: t, saldo: mt });
+      // 9-dic-2026 (Santiago, «en orden»): si el usuario dijo que la plata se la entregan (desembolso: "liquidez") y no paga
+      // ningún gasto, ese año llega como plata libre del año, igual que una venta; se reparte en el paso 2.
+      if (x.d.desembolso === "liquidez" && !financiaGasto(x.d.id) && mt > 0.5) {
+        Object.keys(canasta).forEach((k) => { canasta[k] += mt * mezcla[k] / 100; });
+        liberados.push({ id: "credito_" + x.d.id, nombre: tx(`Te desembolsan «${x.d.n || x.d.nombre || "tu crédito"}»`, `Loan "${x.d.n || x.d.nombre || "your loan"}" is paid out`), anio: t, monto: mt, tipo: "credito" });
+      }
       alertas.push({ tipo: "deuda_empieza", anio: t, texto: tx(`En ${anioCal(t)} empieza «${x.d.n || x.d.nombre || "una deuda"}»: debes ${mmTxt(mt)} y su cuota sale desde ese año.`, `In ${anioCal(t)} "${x.d.n || x.d.nombre || "a debt"}" starts: you owe ${mmTxt(mt)} and its payment starts that year.`) });
     });
     // 30-nov-2026: las deudas que se acabaron con sus cuotas el año anterior salen del pozo: su cuota deja de salir.
@@ -2521,7 +2528,7 @@ export function cuentaPorAnio(r, cfg = {}, fotos = null) {
       ? (bd.vendido > 0.5 ? ((r.vendidos || []).length && Math.abs((r.vendidos || []).reduce((sm, v) => sm + n(v.valor), 0) - bd.vendido) < 1
         ? (r.vendidos || []).filter((v) => n(v.valor) > 0.5).map((v) => ({ id: "venta_" + v.id, nombre: tx(`Vendes ${v.nombre}`, `You sell ${v.nombre}`), monto: n(v.valor), tipo: "venta" }))
         : [{ id: "ventas", nombre: tx(`Lo que vendes${(r.vendidos || []).length ? `: ${(r.vendidos || []).map((v) => v.nombre).join(", ")}` : ""}`, `What you sell${(r.vendidos || []).length ? `: ${(r.vendidos || []).map((v) => v.nombre).join(", ")}` : ""}`), monto: bd.vendido, tipo: "venta" }]) : [])
-      : (r.liberados || []).filter((l) => l.anio === anio && n(l.monto) > 0.5).map((l) => ({ ...l, tipo: String(l.id).endsWith("_retiro") ? "retiro" : "vence" }));
+      : (r.liberados || []).filter((l) => l.anio === anio && n(l.monto) > 0.5).map((l) => ({ ...l, tipo: l.tipo || (String(l.id).endsWith("_retiro") ? "retiro" : "vence") }));
     // Lo guardado para años siguientes al empezar este año (sin lo que vuelve este año).
     const apartadoAntes = apartados.filter((x) => x.hasta > anio).reduce((sm, x) => sm + x.monto * Math.pow(1 + tasa, anio - x.desde), 0);
     // Lo que guardaste para este año vuelve a tu capital, con lo que rindió.

@@ -49,3 +49,27 @@ describe("deuda que empieza en un año futuro", () => {
     expect(r.alertas.some((a) => a.tipo === "deuda_empieza" && a.anio === 3)).toBe(true);
   });
 });
+
+describe("crédito futuro que trae plata (desembolso: liquidez)", () => {
+  const hoy = new Date().getFullYear();
+  const base = { inv: [{ id: "c", tp: "Cash", va: 500e6, vc: 500e6 }], ingresos: [{ categoria: "Salario", mensual: 30e6 }], gas: { H: [{ c: "Vida", m: 10e6 }] }, trm: 4000 };
+  const deuda = (extra = {}) => ({ id: "f1", n: "Crédito 2028", mt: 200e6, pg: 4e6, ts: 12, desdeAnio: hoy + 2, ...extra });
+  it("si el usuario dice que se la entregan, llega ese año como plata del año", () => {
+    const r = proyectarFuturo10({ ...base, deu: [deuda({ desembolso: "liquidez" })] }, {});
+    const l = r.liberados.find((x) => x.id === "credito_f1");
+    expect(l && l.anio).toBe(3); expect(l.monto).toBeCloseTo(200e6, -3); expect(l.tipo).toBe("credito");
+  });
+  it("sin decirlo, no entra como liquidez", () => {
+    const r = proyectarFuturo10({ ...base, deu: [deuda()] }, {});
+    expect(r.liberados.some((x) => x.id === "credito_f1")).toBe(false);
+  });
+  it("si paga un gasto, no entra aunque diga liquidez (no cuenta doble)", () => {
+    const r = proyectarFuturo10({ ...base, gas: { H: [{ c: "Vida", m: 10e6 }, { c: "Carro", m: 5e6, financiadoPor: "f1", sim: false }] }, deu: [deuda({ desembolso: "liquidez" })] }, {});
+    expect(r.liberados.some((x) => x.id === "credito_f1")).toBe(false);
+  });
+  it("el patrimonio no cambia de golpe: entra la plata y la deuda a la vez", () => {
+    const a = proyectarFuturo10({ ...base, deu: [deuda({ desembolso: "liquidez" })] }, {}), b = proyectarFuturo10({ ...base, deu: [deuda()] }, {});
+    const f = (r) => r.filas.find((x) => x.anio === 3);
+    expect(f(a).patrimonio - f(b).patrimonio).toBeGreaterThan(150e6); // con la plata adentro el patrimonio no baja por la deuda
+  });
+});
