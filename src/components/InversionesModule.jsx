@@ -206,9 +206,9 @@ function PlanDelActivo({ form, setForm }) {
   const sub = { fontSize: 12, fontWeight: 700, color: T.txt2, margin: "4px 0 8px" };
   return (
     <div id="inv-plan-activo" style={{ marginTop: 10, padding: "11px 13px", borderRadius: 10, background: T.bg3, border: "1px solid " + T.border }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: T.txt3, letterSpacing: 0.3, marginBottom: 4 }}>Lo que viene para este activo</div>
-      <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 10 }}>Anótalo una vez: Mi futuro a 10 años lo carga solo, en todos tus escenarios. La renta, cuándo empieza y cuándo termina van arriba, en el ingreso.</div>
-      <div style={sub}>¿Le vas a invertir más plata?</div>
+      <div style={{ fontSize: 12, fontWeight: 700, color: T.txt3, letterSpacing: 0.3, marginBottom: 4 }}>Lo que pasa con este activo</div>
+      <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 10 }}>Lo que le vas a meter de plata y lo que te cuesta, cada uno con su año. Mi futuro a 10 años lo carga solo, en todos tus escenarios. La renta, desde cuándo y hasta cuándo, va arriba en «¿Este activo te genera un ingreso?».</div>
+      <div style={sub}>¿Le metes más plata? (este año o en años futuros)</div>
       {ap.map((x, i) => (
         <div key={"ap" + i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,2fr) auto", gap: 8, alignItems: "end" }}>
           <In l="Año" value={String(x.anio || hoy + 1)} onChange={(v) => setAp((l) => l.map((y, j) => (j === i ? { ...y, anio: v } : y)))} options={anios.map((a) => ({ v: String(a), l: String(a) }))} />
@@ -216,7 +216,7 @@ function PlanDelActivo({ form, setForm }) {
           {quitar(() => setAp((l) => l.filter((_, j) => j !== i)))}
         </div>
       ))}
-      {mas("+ Agregar una inversión futura", () => setAp((l) => [...l, { anio: String(hoy + 1), monto: "" }]))}
+      {mas("+ Agregar plata que le metes", () => setAp((l) => [...l, { anio: String(hoy + 1), monto: "" }]))}
       <div style={sub}>Gastos de este activo (administración, predial, mantenimiento…)</div>
       {gs.map((x, i) => (
         <div key={"gs" + i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1.8fr) minmax(0,1.3fr) minmax(0,1.1fr) minmax(0,1.2fr) auto", gap: 8, alignItems: "end" }}>
@@ -796,7 +796,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                           <button type="button" onClick={() => setAporteDe(inv.id)}
                             style={{ marginTop: 3, background: "rgba(59,130,246,0.12)", color: T.blue, border: "none", cursor: "pointer", fontSize: 11, fontWeight: 700,
                               padding: "2px 8px", borderRadius: 999, whiteSpace: "nowrap" }}>
-                            {`Aportes ${añoA}: ${inv.moneda === "USD" ? "US$" + Math.round(tot).toLocaleString("es-CO") : fm(tot)}`}
+                            {`Plata que le metiste en ${añoA}: ${inv.moneda === "USD" ? "US$" + Math.round(tot).toLocaleString("es-CO") : fm(tot)}`}
                           </button>
                         );
                       })()}
@@ -820,7 +820,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                       <td style={{ padding: pad, textAlign: "right", whiteSpace: "nowrap", fontSize: 12, color: m.debtTotal > 0 ? T.red : T.txt3 }}>{m.debtTotal>0?fm(m.debtTotal):"-"}</td>
                       <td style={{ padding: pad }}><div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
                       <button onClick={() => { if (!guardEdit(role)) return; onUpdate(items.map(x => x.id === inv.id ? {...x, sim: !(inv.sim!==false)} : x)); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 14, padding: "2px 6px" }} title={inv.sim===false?"Mostrar en simulador":"Ocultar del simulador"}><Interruptor on={inv.sim!==false} /></button>
-                      <MenuFila extra={[{ label: "Le metí más plata", icono: "aporte", onClick: () => { if (!guardEdit(role)) return; setAporteDe(inv.id); } }]} onEditar={() => openEdit(inv)} onEliminar={() => { if (!guardEdit(role)) return; if (confirm("¿Eliminar?")) onUpdate(items.filter((i) => i.id !== inv.id)); }} />
+                      <MenuFila onEditar={() => openEdit(inv)} onEliminar={() => { if (!guardEdit(role)) return; if (confirm("¿Eliminar?")) onUpdate(items.filter((i) => i.id !== inv.id)); }} />
                     </div></td>
                     </>) : (<>
                       <td style={{ padding: "12px 14px", fontSize: 12, color: T.txt3 }}>{tipo}</td>
@@ -831,7 +831,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                         <button onClick={() => { if (!guardEdit(role)) return; onUpdate(items.map(x => x.id === inv.id ? {...x, sim: !(inv.sim!==false)} : x)); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 14, padding: "2px 6px" }} title={inv.sim===false?"Mostrar en simulador":"Ocultar del simulador"}><Interruptor on={inv.sim!==false} /></button>
                       </td>
                       <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}><div style={{display:"flex",alignItems:"center",gap:4}}>
-                        <MenuFila extra={[{ label: "Le metí más plata", icono: "aporte", onClick: () => { if (!guardEdit(role)) return; setAporteDe(inv.id); } }]} onEditar={() => openEdit(inv)} onEliminar={() => { if (!guardEdit(role)) return; if (confirm("¿Eliminar?")) onUpdate(items.filter((i) => i.id !== inv.id)); }} />
+                        <MenuFila onEditar={() => openEdit(inv)} onEliminar={() => { if (!guardEdit(role)) return; if (confirm("¿Eliminar?")) onUpdate(items.filter((i) => i.id !== inv.id)); }} />
                       </div></td>
                     </>)}
                   </tr>
@@ -935,12 +935,14 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                 {/* 21-oct-2026 — Aquí nace el ingreso del activo (un solo origen).
                     Santiago: "activo Puerto Madero: cuánto vale, cuánto renta, y esa
                     renta si es todo el año o unos meses; también cuánto se valoriza". */}
-                <div style={{fontSize:12,fontWeight:700,color:T.txt2,marginBottom:10}}>¿Este activo te genera un ingreso (arriendo, dividendos, intereses)?</div>
+                <div style={{fontSize:12,fontWeight:700,color:T.txt2,marginBottom:10}}>¿Este activo te genera, o te va a generar, un ingreso (arriendo, renta, dividendos, intereses)?</div>
                 <div style={{display:"flex",gap:8,marginBottom:10}}>
                   {[["no","No"],["si","Sí"]].map(([v,l]) => <button key={v} type="button" onClick={() => setForm((p) => ({ ...p, genera: v, _faltaGenera: false }))} style={{flex:1,padding:"9px 12px",borderRadius:10,cursor:"pointer",fontSize:13,fontWeight:700,border:`1px solid ${form.genera===v?T.green:T.border}`,background:form.genera===v?"rgba(0,200,5,0.12)":"transparent",color:form.genera===v?T.green:T.txt2}}>{l}</button>)}
                 </div>
                 {/* 9-dic-2026 (Santiago: "¿genera un ingreso? se debe preguntar a cada activo que se registra"): ya no viene marcado en No; hay que responder. */}
                 {form._faltaGenera && <div role="alert" style={{fontSize:12,color:T.red,marginBottom:10}}>Responde Sí o No para poder guardar.</div>}
+                {/* 9-dic-2026 (Santiago: "¿dónde va el ingreso o renta?, ¿a partir de qué año?, ¿y hasta cuándo?"): con «No» no se veía que ahí está. */}
+                {form.genera !== "si" && <div style={{fontSize:12,color:T.txt3,marginBottom:10,lineHeight:1.5}}>Si empieza a rentar más adelante (por ejemplo, desde 2027), marca <b>Sí</b>: ahí pones cuánto, desde qué año y hasta cuándo.</div>}
                 {form.genera === "si" && (<>
                   {/* 22-nov-2026 (Santiago: "Puerto Madero tiene varias propiedades, unas rentan un valor,
                       otras otro, algunas solo unos meses; esa parte es compleja"). Un inmueble puede
@@ -1093,7 +1095,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                     if (!anual && !legacy) {
                       return (
                         <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.55 }}>
-                          Sin gastos vinculados. Agrégalos abajo, en «Lo que viene para este activo», o en{" "}
+                          Sin gastos vinculados. Agrégalos abajo, en «Lo que pasa con este activo», o en{" "}
                           <strong style={{ color: T.txt2 }}>Gastos</strong> eligiendo este activo: predial,
                           administración, seguros y mantenimiento, cada uno por separado.
                         </div>
