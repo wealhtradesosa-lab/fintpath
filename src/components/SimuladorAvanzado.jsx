@@ -131,7 +131,7 @@ const LEVELS = NIVELES.map((n) => ({
 
 const fadeStyle = typeof document !== "undefined" ? (() => { const s = document.createElement("style"); s.textContent = "@keyframes fadeIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}"; if (!document.querySelector("[data-finpath-anim]")) { s.setAttribute("data-finpath-anim","1"); document.head.appendChild(s); } return null; })() : null;
 
-function Slider({ label, value, base, max, color, onChange, sub, fx = 1 }) {
+export function Slider({ label, value, base, max, color, onChange, sub, fx = 1 }) {
   // fx: el slider trabaja en la moneda del dato; se muestra en pesos (y en la moneda elegida).
   // Commit 7 Tarea 3 (BUG FIX reportado): cuando base=0 (escenario tipico:
   // owner cuyo Optimizado real es \$0 porque el cap 40% Art. 336 satura
