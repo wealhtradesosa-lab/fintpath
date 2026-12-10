@@ -2,6 +2,7 @@ import { useState } from "react";
 import NumberInput from "./NumberInput";
 import { MESES, getMesActual } from "../lib/flowHelpers.js";
 import { tx, nombreMes } from "../lib/region.js";
+import PagarCon, { cuentaInicial } from "./PagarCon.jsx";
 import { simularAbono, registrarAbono, eliminarAbono, tablaYaTraeAbono } from "../lib/abonosDeuda.js";
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -21,7 +22,8 @@ const plazoTxt = (m) => {
   return tx(`${a} ${a === 1 ? "año" : "años"}${r ? ` y ${r} ${r === 1 ? "mes" : "meses"}` : ""}`, `${a}y ${r}m`);
 };
 
-export default function AbonoDeudaModal({ deuda, fm, T, onGuardar, onCerrar }) {
+export default function AbonoDeudaModal({ deuda, fm, T, onGuardar, onCerrar, cuentas = [], deudas = [], trm }) {
+  const [cuenta, setCuenta] = useState(() => cuentaInicial(cuentas, deuda.id));
   const { año, mes: mesHoy } = getMesActual();
   const [monto, setMonto] = useState("");
   const [mes, setMes] = useState(mesHoy);
@@ -61,7 +63,7 @@ export default function AbonoDeudaModal({ deuda, fm, T, onGuardar, onCerrar }) {
     const out = registrarAbono(deuda, { año, mes, monto: m, efecto, saldoYaDescontado: yaDescontado, ajustarTabla: traeAbono && ajustarTabla });
     const ab = out.abonos[out.abonos.length - 1];
     out.abonos = [...out.abonos.slice(0, -1), { ...ab, pagadoTotal: pagado, incluyeCuota: cuota > 0 && incluyeCuota }];
-    onGuardar(out);
+    onGuardar(out, false, { cuenta, monto: pagado });
   };
 
   return (
@@ -157,6 +159,7 @@ export default function AbonoDeudaModal({ deuda, fm, T, onGuardar, onCerrar }) {
           </div>
         )}
 
+        {pagado > 0 ? <PagarCon cuentas={cuentas} deudas={deudas} valor={cuenta} onChange={setCuenta} monto={pagado} moneda={deuda.moneda} trm={trm} fm={fm} T={T} id="ab-pagar-con" /> : null}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <button type="button" onClick={onCerrar} style={{ background: "transparent", border: `1px solid ${T.border}`, color: T.txt2, borderRadius: 8, padding: "8px 14px", fontSize: 13, cursor: "pointer" }}>{tx("Cancelar", "Cancel")}</button>
           <button type="button" onClick={guardar} disabled={!sim || excede || faltaCuota}

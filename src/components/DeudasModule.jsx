@@ -23,6 +23,8 @@ import FrecuenciaSelector from "./FrecuenciaSelector";
 import TablaMensual from "./TablaMensual";
 import AbonoDeudaModal from "./AbonoDeudaModal";
 import MarcarPagadaModal from "./MarcarPagadaModal";
+import { cuentasParaPagar, descontarPago } from "../lib/efectivo.js";
+import { PAGO_INGRESOS, PAGO_OTRO } from "./PagarCon.jsx";
 import BarraComposicion from "./BarraComposicion";
 import { MESES, costoCredito, montoPromedioMensual, montoDelMes, cuotaFija, tasaDesdeCuota } from "../lib/flowHelpers.js";
 import { tx, esUS, plata, pct as pctR, monedaBase, nombreMes } from "../lib/region.js";
@@ -98,7 +100,7 @@ const In = ({ l, value, onChange, type, placeholder, options }) => (
     </div>
   );
 
-export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fmt, onImport, user, plan, onUpgrade, trm, cashFlow = 0, onExtraADeudasChange, onIrAPatrimonio }) {
+export default function DeudasModule({ deudas, owners, inversiones, onUpdate, onUpdateInversiones, fmt, onImport, user, plan, onUpgrade, trm, cashFlow = 0, onExtraADeudasChange, onIrAPatrimonio }) {
   const MESES_NOM = Array.from({ length: 12 }, (_, i) => tx(nombreMes(i + 1).toLowerCase(), nombreMes(i + 1)));
 
   // 3-nov-2026: en EE. UU. la cifra sale en dólares con formato de EE. UU. (region.js);
@@ -178,7 +180,9 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
     input.click();
   };
   const [editId, setEditId] = useState(null);
-  const [pagadaDe, setPagadaDe] = useState(null); // 10-dic-2026: «Marcar pagada» en la ventana de FINPATHIA, no la del navegador
+  const [pagadaDe, setPagadaDe] = useState(null);
+  const sacaDeCuenta = (c) => !!(c && c !== PAGO_INGRESOS && c !== PAGO_OTRO && onUpdateInversiones && (inversiones || []).some((i) => i && i.id === c));
+  const devolverACuentas = (inv, pagos, concepto) => (inv || []).map((i) => { const m = pagos.filter((p) => p.cuentaId === i?.id).reduce((s0, p) => s0 + (Number(p.monto) || 0), 0); return m > 0 ? { ...i, va: Math.round((Number(i.va) || 0) + m), movimientos: [...(Array.isArray(i.movimientos) ? i.movimientos : []), { fecha: new Date().toISOString().slice(0, 10), concepto, monto: Math.round(m) }] } : i; }); // 10-dic-2026: «Marcar pagada» en la ventana de FINPATHIA, no la del navegador
   const [abonoDe, setAbonoDe] = useState(null); // 14-nov-2026: id de la deuda con el formulario de abono abierto
   const [cerrados, setCerrados] = useState({}); // 31-oct-2026: grupos colapsables
   const [busqueda, setBusqueda] = useState("");
@@ -1120,20 +1124,40 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
       const d = deudas.find((x) => x.id === abonoDe);
       if (!d) return null;
       return (
-        <AbonoDeudaModal deuda={d} fm={fm} T={T}
+        <AbonoDeudaModal deuda={d} fm={fm} T={T} trm={trm} deudas={deudas} cuentas={onUpdateInversiones ? cuentasParaPagar(inversiones, d.id) : []}
           onCerrar={() => setAbonoDe(null)}
-          onGuardar={(nueva, seguir) => { onUpdate(deudas.map((x) => (x.id === d.id ? nueva : x))); if (!seguir) setAbonoDe(null); }} />
+          onGuardar={(nueva, seguir, pago) => {
+            // 10-dic-2026: si el abono salió de una cuenta de Efectivo y cuentas, esa cuenta baja; si se quita el abono, vuelve.
+            let lista = nueva;
+            if (pago && sacaDeCuenta(pago.cuenta) && Array.isArray(nueva.abonos) && nueva.abonos.length) {
+              const r = descontarPago(inversiones, pago.cuenta, { monto: pago.monto, moneda: d.moneda, trm, concepto: tx(`Abono a ${d.n || "una deuda"}`, `Payment to ${d.n || "a debt"}`) });
+              const ab = nueva.abonos[nueva.abonos.length - 1];
+              lista = { ...nueva, abonos: [...nueva.abonos.slice(0, -1), { ...ab, pagoDe: { cuentaId: pago.cuenta, monto: Math.round(r.usado) } }] };
+              onUpdateInversiones(r.inv);
+            } else if (seguir && onUpdateInversiones) {
+              const quedan = new Set((nueva.abonos || []).map((a) => a.id));
+              const quitados = (d.abonos || []).filter((a) => !quedan.has(a.id) && a.pagoDe && a.pagoDe.monto > 0);
+              if (quitados.length) onUpdateInversiones(devolverACuentas(inversiones, quitados.map((a) => a.pagoDe), tx(`Abono quitado de ${d.n || "una deuda"}`, `Payment removed from ${d.n || "a debt"}`)));
+            }
+            onUpdate(deudas.map((x) => (x.id === d.id ? lista : x))); if (!seguir) setAbonoDe(null);
+          }} />
       );
     })()}
     {pagadaDe && (() => {
       const d = deudas.find((x) => x.id === pagadaDe);
       if (!d) return null;
       return (
-        <MarcarPagadaModal deuda={d} fm={fm} T={T}
+        <MarcarPagadaModal deuda={d} fm={fm} T={T} trm={trm} deudas={deudas} cuentas={onUpdateInversiones ? cuentasParaPagar(inversiones, d.id) : []}
           onCerrar={() => setPagadaDe(null)}
-          onGuardar={(ultimoMes) => {
+          onGuardar={(ultimoMes, cuenta) => {
+            // 10-dic-2026 (Santiago: "pagué Sufi con la herencia y siguen apareciendo los 80 mm"): el saldo sale de la cuenta elegida.
+            let pagoDe;
+            if (sacaDeCuenta(cuenta)) {
+              const r = descontarPago(inversiones, cuenta, { monto: Number(d.mt) || 0, moneda: d.moneda, trm, concepto: tx(`Pago de ${d.n || "una deuda"}`, `Payoff of ${d.n || "a debt"}`) });
+              onUpdateInversiones(r.inv); pagoDe = { cuentaId: cuenta, monto: Math.round(r.usado) };
+            }
             onUpdate(deudas.map((x) => (x.id === d.id
-              ? { ...x, pagada: true, pagadaMes: ultimoMes, pagadaEl: new Date().toISOString().slice(0, 10), hastaMes: ultimoMes, mt: 0 }
+              ? { ...x, pagada: true, pagadaMes: ultimoMes, pagadaEl: new Date().toISOString().slice(0, 10), hastaMes: ultimoMes, saldoAlPagar: Number(x.mt) || 0, pagoDe, mt: 0 }
               : x)));
             setPagadaDe(null);
           }} />
