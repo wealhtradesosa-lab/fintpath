@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { MESES, getMesActual } from "../lib/flowHelpers.js";
 import { tx, nombreMes } from "../lib/region.js";
+import PagarCon, { cuentaInicial } from "./PagarCon.jsx";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 10-dic-2026 — «Marcar pagada» con la ventana de FINPATHIA (Santiago: "mire lo
@@ -10,9 +11,11 @@ import { tx, nombreMes } from "../lib/region.js";
 // confirmar, en el mismo diseño de «Registrar abono».
 // ═══════════════════════════════════════════════════════════════════════════
 
-export default function MarcarPagadaModal({ deuda, fm, T, onGuardar, onCerrar }) {
+export default function MarcarPagadaModal({ deuda, fm, T, onGuardar, onCerrar, cuentas = [], deudas = [], trm }) {
   const { año, mes: mesHoy } = getMesActual();
   const [mes, setMes] = useState(mesHoy);
+  const [cuenta, setCuenta] = useState(() => cuentaInicial(cuentas, deuda.id));
+  const saldoDeuda = Number(deuda.mt) || 0;
   const cuota = Number(deuda.pg || deuda.pago || 0) || 0;
   const restantes = 12 - mes;
   const mesL = (x) => tx((MESES[x - 1]?.l || "").toLowerCase(), nombreMes(x));
@@ -45,6 +48,8 @@ export default function MarcarPagadaModal({ deuda, fm, T, onGuardar, onCerrar })
           {tx(`La cuota cuenta en tu flujo hasta ${mesL(mes)}. Desde el mes siguiente deja de descontarse.`, `The payment counts in your cash flow through ${mesL(mes)}. From the next month it stops being deducted.`)}
         </div>
 
+        {saldoDeuda > 0.5 ? <PagarCon cuentas={cuentas} deudas={deudas} valor={cuenta} onChange={setCuenta} monto={saldoDeuda} moneda={deuda.moneda} trm={trm} fm={fm} T={T} id="mp-pagar-con" /> : null}
+
         {cuota > 0 ? <div style={{ border: `1px solid ${T.border}`, borderRadius: 10, padding: "8px 12px", marginBottom: 16 }}>
           {fila(tx("Dejas de pagar al mes", "You stop paying monthly"), fm(cuota), true)}
           {fila(tx(`Lo que queda de ${año}`, `Rest of ${año}`), restantes > 0 ? tx(`${fm(cuota * restantes)} (${restantes} ${restantes === 1 ? "mes" : "meses"})`, `${fm(cuota * restantes)} (${restantes} mo)`) : tx("El año ya estaba cubierto", "This year was already covered"))}
@@ -53,7 +58,7 @@ export default function MarcarPagadaModal({ deuda, fm, T, onGuardar, onCerrar })
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <button type="button" onClick={onCerrar} style={{ background: "transparent", border: `1px solid ${T.border}`, color: T.txt2, borderRadius: 8, padding: "8px 14px", fontSize: 13, cursor: "pointer" }}>{tx("Cancelar", "Cancel")}</button>
-          <button type="button" onClick={() => onGuardar(mes)}
+          <button type="button" onClick={() => onGuardar(mes, saldoDeuda > 0.5 ? cuenta : null)}
             style={{ background: T.green, border: "none", color: "#000", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>{tx("Marcar pagada", "Mark paid")}</button>
         </div>
       </div>

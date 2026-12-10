@@ -264,7 +264,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // de secciones"; "un lote, en 1 año le invierto 600 mm"). Lo que en Patrimonio dices que le vas a invertir (aportesPlan, año
     // calendario y monto en pesos de hoy) entra en todos los escenarios: en su año sale de tu liquidez y se suma al activo.
     const pagosPlan = aportesPlanDe(a, N, d);
-    activos.push({ id: a.id, nombre: a.n || a.nombre || tx("Activo", "Asset"), clase, tipo: tipoActivo(a), valor, crec, rentaAnual, usd: fxA(a) !== 1, invertible: clase !== "vehiculo",
+    activos.push({ id: a.id, nombre: a.n || a.nombre || tx("Activo", "Asset"), clase, tipo: tipoActivo(a), uso: a.uso === "reserva" ? "reserva" : undefined, valor, crec, rentaAnual, usd: fxA(a) !== 1, invertible: clase !== "vehiculo",
       invMonto: mod ? mod.inversionMonto : 0, invAnio: mod ? mod.inversionAnio : 0,
       rentaNuevaAnual: mod ? mod.rentaNuevaMensual * 12 : 0, rentaDesdeMes: mod ? mod.rentaNuevaDesdeMes : 0, valorHoy: valor,
       // 9-dic-2026 (Santiago: "la renta sería un ingreso… si ese activo tiene gastos, los gastos se van para gastos"). La renta del activo
@@ -981,9 +981,11 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       const sacar = (v) => { const u = Math.min(Math.max(0, v), falta); falta -= u; return v - u; };
       colchon = sacar(colchon);
       canasta.liquidez = sacar(canasta.liquidez);
-      todos.filter((a) => a.clase === "liquido").forEach((a) => { a.valor = sacar(a.valor); });
+      todos.filter((a) => a.clase === "liquido" && a.uso !== "reserva").forEach((a) => { a.valor = sacar(a.valor); });
       canasta.renta = sacar(canasta.renta);
       canasta.crecimiento = sacar(canasta.crecimiento);
+      // 10-dic-2026: una cuenta marcada «Fondo de reserva» en Patrimonio se usa de último, solo si no queda otro dinero.
+      todos.filter((a) => a.clase === "liquido" && a.uso === "reserva").forEach((a) => { a.valor = sacar(a.valor); });
       if (falta > 0) { canasta.liquidez -= falta; faltaSinCubrirAnio += falta; if (liqAgotadaAnio == null) liqAgotadaAnio = t; }
     };
     // 22-nov-2026 (Santiago: "esta inversión dura 2 años: me devuelven el capital

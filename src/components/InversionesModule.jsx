@@ -1,3 +1,4 @@
+import { USOS, usoDe, esEfectivo, textoUso } from "../lib/efectivo.js";
 import DosFormasCargar from "./DosFormasCargar.jsx";
 import { useState, useMemo, useEffect } from "react";
 import AporteInversionModal from "./AporteInversionModal";
@@ -487,6 +488,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       tasa: String(inv.tasa || ""),
       plazo: Number(inv.venceAnio) > 0 ? "si" : "no", venceAnio: inv.venceAnio ? String(inv.venceAnio) : "", venceMes: inv.venceMes ? String(inv.venceMes) : "",
       valorizacionPct: inv.valorizacionPct != null ? String(inv.valorizacionPct) : "",
+      uso: usoDe(inv), destinoDeudaId: inv.destinoDeudaId || "",
       rentaOrigen: inv.rentaOrigen || "",
       tasaLegacy: !!inv.tasa && !inv.rentaOrigen,
       owner: inv.owner || "",
@@ -531,7 +533,8 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
 
   const handleSave = () => {
     if (!guardEdit(role)) return;
-    if (!form.genera) { setForm((p) => ({ ...p, _faltaGenera: true })); try { document.getElementById("inv-genera")?.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {} return; }
+    if (form.tipo === "Cash" && form.uso === "destinado" && !form.destinoDeudaId) { setForm((p) => ({ ...p, _faltaDestino: true })); try { document.getElementById("inv-uso")?.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {} return; }
+    if (!form.genera && form.tipo !== "Cash") { setForm((p) => ({ ...p, _faltaGenera: true })); try { document.getElementById("inv-genera")?.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {} return; }
     const va = Math.abs(parseFloat(form.va)) || 0;
     const tasa = parseFloat(form.tasa) || 0;
     // ALERTA ANTI-TYPO (20-jul-2026, Santiago): Puerto Madero quedó guardado
@@ -569,6 +572,9 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       rentasDistintas: form._rentasDistintas ? true : undefined,
       venceAnio: TIPOS_CON_PLAZO.includes(form.tipo) && form.plazo === "si" && parseInt(form.venceAnio, 10) > 0 ? parseInt(form.venceAnio, 10) : undefined,
       aportesPlan: planParaGuardar(form).aportesPlan,
+      // 10-dic-2026: para qué es el dinero de una cuenta de efectivo (lib/efectivo.js).
+      uso: form.tipo === "Cash" ? (form.uso || "disponible") : undefined,
+      destinoDeudaId: form.tipo === "Cash" && form.uso === "destinado" ? form.destinoDeudaId || undefined : undefined,
       venceMes: TIPOS_CON_PLAZO.includes(form.tipo) && form.plazo === "si" && parseInt(form.venceAnio, 10) > 0 ? Math.max(1, Math.min(12, parseInt(form.venceMes, 10) || 12)) : undefined,
     };
     // 9-dic-2026 (Codex, PR 205): la plata que le metes este año (con su mes) queda en inv.aportes, como hacía «Le metí más plata».
@@ -857,7 +863,8 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                       {inv.revisarFiscal && (
                         <div onClick={() => openEdit(inv)} style={{ fontSize: 11, fontWeight: 700, color: "#f59e0b", cursor: "pointer", marginBottom: 2 }}>Revisa: ¿qué tipo de inversión es? Elígelo para que tu renta quede bien calculada</div>
                       )}
-                      <div style={{ fontSize: 12, color: T.txt3 }}>{[loc, tipo, inv.tasa ? "renta " +fmtTasaEs(inv.tasa)+" anual" : "", inv.venceAnio ? `vence ${MES_CORTO[Number(inv.venceMes) || 12]} ${inv.venceAnio}` : ""].filter(Boolean).join(" • ")}</div>
+                      <div style={{ fontSize: 12, color: T.txt3 }}>{[loc, tipo, inv.tasa ? "renta " +fmtTasaEs(inv.tasa)+" anual" : "", inv.venceAnio ? `vence ${MES_CORTO[Number(inv.venceMes) || 12]} ${inv.venceAnio}` : "", esEfectivo(inv) ? textoUso(inv, user?.deu || user?.deudas || []) : ""].filter(Boolean).join(" • ")}</div>
+                      {esEfectivo(inv) && Array.isArray(inv.movimientos) && inv.movimientos.length ? (() => { const m = inv.movimientos[inv.movimientos.length - 1]; return <div style={{ fontSize: 11, color: T.txt3, marginTop: 2 }}>{`Último movimiento: ${m.concepto} ${m.monto < 0 ? "−" : "+"}${inv.moneda === "USD" ? "US$" + Math.abs(m.monto).toLocaleString("en-US") : fm(Math.abs(m.monto))} · ${m.fecha}`}</div>; })() : null}
                       {(()=>{
                         if(!inv.owner || inv.owner==="") return null;
                         if(inv.owner==="na") return <div style={{fontSize:11,color:"var(--fp-txt3)",marginTop:2}}>N/A</div>;
@@ -920,11 +927,11 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
               <button onClick={() => setShowForm(false)} style={{ background: "none", border: "none", color: T.txt3, cursor: "pointer", fontSize: 18 }}>✕</button>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              {editId ? <ConexionesDelActivo user={user} deudas={deudas} activoId={editId} onConectar={onConectar} onInicio={onInicio} /> : null}
+              {editId && form.tipo !== "Cash" ? <ConexionesDelActivo user={user} deudas={deudas} activoId={editId} onConectar={onConectar} onInicio={onInicio} /> : null}
               <div style={{ gridColumn: "1/-1" }}>
                 <In l="Nombre" value={form.nombre} onChange={(v) => setForm((p) => ({ ...p, nombre: v }))} placeholder="Ej: Apartamento, Fondo, Acciones, Terreno" />
               </div>
-              <In l="Ubicación" value={form.ubicacion} onChange={(v) => setForm((p) => ({ ...p, ubicacion: v }))} placeholder="Miami, FL" />
+              <In l={form.tipo === "Cash" ? "¿Dónde está? (banco o cuenta)" : "Ubicación"} value={form.ubicacion} onChange={(v) => setForm((p) => ({ ...p, ubicacion: v }))} placeholder={form.tipo === "Cash" ? "Ej.: Bancolombia, cuenta de ahorros" : "Miami, FL"} />
               <In l="Propietario fiscal (opcional)" value={form.owner} onChange={(v) => setForm((p) => ({ ...p, owner: v }))} options={[{v:"",l:"— Sin asignar (no calcula impuesto)"},{v:"own_1",l:"Personal"},{v:"na",l:"N/A — No aplica (exterior)"},...(owners||[]).filter(o=>o.id!=="own_1").map(o=>({v:o.id,l:(o.type==="juridica"?"":"")+o.name}))]} />
               <In l="Tipo" value={form.tipo} onChange={(v) => setForm((p) => ({ ...p, tipo: v, fiscalCode: fiscalCodeParaTipo(v, p.fiscalCode, (owners || []).find((o) => o.id === p.owner)) }))} options={["Real Estate", "Fondo de Inversión", "CDT", "Acciones", "Crypto", "Bodega", "Lote", "Vehículo", "Local Comercial", "Renta Fija", "Negocio", "Cash", "Otro"]} />
               {["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo) && (
@@ -947,10 +954,10 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
               )}
               <In l="¿En qué moneda está el valor?" value={form.moneda || "COP"} onChange={(v) => setForm((p) => ({ ...p, moneda: v }))} options={[{v:"COP",l:"COP (pesos)"},{v:"USD",l:"USD (se convierte a la TRM)"}]} />
               <In l="¿Cuánto vale hoy?" value={form.va} onChange={(v) => setForm((p) => ({ ...p, va: v }))} type="number" placeholder="0" />
-              <In l="¿Cuánto te costó?" value={form.vc} onChange={(v) => setForm((p) => ({ ...p, vc: v }))} type="number" placeholder="0" />
+              {form.tipo !== "Cash" && <In l="¿Cuánto te costó?" value={form.vc} onChange={(v) => setForm((p) => ({ ...p, vc: v }))} type="number" placeholder="0" />}
               {/* 6-dic-2026 (Santiago: "al poner un activo poder poner valor de compra, valor registrado en la declaración y posible valor de venta,
                   para estimar siempre la ganancia ocasional"). El costo fiscal (opcional) es el que usa el impuesto por vender; si no está, el de compra. */}
-              <div>{/* 9-dic-2026 (Santiago: "sale cortado, ¿se usa lo que qué?"): la explicación no cabía en la casilla; va debajo. */}<In l="Costo fiscal: como está en tu declaración (opcional)" value={form.costoFiscal ?? ""} onChange={(v) => setForm((p) => ({ ...p, costoFiscal: v }))} type="number" placeholder="Opcional" /><div style={{fontSize:11,color:T.txt3,marginTop:-6,marginBottom:12,lineHeight:1.5}}>Si lo dejas vacío, para calcular el impuesto al vender se usa el valor de compra.</div></div>
+              {form.tipo !== "Cash" && <div>{/* 9-dic-2026 (Santiago: "sale cortado, ¿se usa lo que qué?"): la explicación no cabía en la casilla; va debajo. */}<In l="Costo fiscal: como está en tu declaración (opcional)" value={form.costoFiscal ?? ""} onChange={(v) => setForm((p) => ({ ...p, costoFiscal: v }))} type="number" placeholder="Opcional" /><div style={{fontSize:11,color:T.txt3,marginTop:-6,marginBottom:12,lineHeight:1.5}}>Si lo dejas vacío, para calcular el impuesto al vender se usa el valor de compra.</div></div>}
               {/* ALERTA ANTI-TYPO (20-jul-2026, Santiago): Puerto Madero quedó
                   con valor $11.7M vs costo $4.5B → ganancia -$4.5B por ceros
                   faltantes. Si el valor actual es <10% del costo, avisamos. */}
@@ -985,7 +992,30 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                   </>)}
                 </div>
               )}
-              <div id="inv-genera" style={{gridColumn:"1/-1",background:T.bg3,borderRadius:12,padding:"14px 16px",border:form._faltaGenera?`1px solid ${T.red}`:undefined}}>
+              {form.tipo === "Cash" && (() => {
+                // 10-dic-2026 (Santiago: "al ingresar un cash disponible, ¿queda en disponible o reserva hasta que se use?").
+                const deudasVivas = (user?.deu || user?.deudas || []).filter((d) => d && d.pagada !== true && d.sim !== false);
+                const uso = form.uso || "disponible";
+                return <div id="inv-uso" style={{gridColumn:"1/-1",background:T.bg3,borderRadius:12,padding:"14px 16px",border:form._faltaDestino?`1px solid ${T.red}`:undefined}}>
+                  <div style={{fontSize:12,fontWeight:700,color:T.txt2,marginBottom:10}}>¿Qué vas a hacer con este dinero?</div>
+                  <div style={{display:"flex",flexWrap:"wrap",gap:8,marginBottom:8}}>
+                    {USOS.map((o) => <button key={o.v} type="button" onClick={() => setForm((p) => ({ ...p, uso: o.v, _faltaDestino: false }))} style={{flex:"1 1 140px",padding:"9px 12px",borderRadius:8,cursor:"pointer",fontSize:13,fontWeight:uso===o.v?700:500,background:uso===o.v?"rgba(0,200,5,0.12)":T.bg2,color:uso===o.v?T.green:T.txt2,border:`1px solid ${uso===o.v?T.green:T.border}`}}>{o.l}</button>)}
+                  </div>
+                  <div style={{fontSize:12,color:T.txt3,lineHeight:1.5}}>{(USOS.find((o) => o.v === uso) || USOS[0]).d} Cuando lo uses (por ejemplo, al marcar una deuda como pagada en Deudas), eliges esta cuenta y su valor baja aquí.</div>
+                  {uso === "destinado" && (deudasVivas.length
+                    ? <div style={{marginTop:10}}>
+                        <label htmlFor="inv-destino" style={{fontSize:12,color:T.txt3,marginBottom:4,display:"block"}}>¿Qué deuda vas a pagar con este dinero?</label>
+                        <select id="inv-destino" value={form.destinoDeudaId || ""} onChange={(e) => setForm((p) => ({ ...p, destinoDeudaId: e.target.value, _faltaDestino: false }))}
+                          style={{width:"100%",boxSizing:"border-box",background:T.bg2,border:`1px solid ${form._faltaDestino?T.red:T.border}`,borderRadius:8,padding:"9px 10px",color:T.txt,fontSize:14}}>
+                          <option value="">Elige la deuda</option>
+                          {deudasVivas.map((d) => <option key={d.id} value={d.id}>{d.n || d.nombre || "Deuda"}</option>)}
+                        </select>
+                        {form._faltaDestino ? <div style={{fontSize:12,color:T.red,marginTop:4}}>Elige la deuda que vas a pagar con este dinero.</div> : null}
+                      </div>
+                    : <div style={{fontSize:12,color:T.txt3,marginTop:8}}>No tienes deudas activas en Deudas. Elige «Disponible» o registra primero la deuda.</div>)}
+                </div>;
+              })()}
+              <div id="inv-genera" style={{display:form.tipo === "Cash" ? "none" : undefined,gridColumn:"1/-1",background:T.bg3,borderRadius:12,padding:"14px 16px",border:form._faltaGenera?`1px solid ${T.red}`:undefined}}>
                 {/* 21-oct-2026 — Aquí nace el ingreso del activo (un solo origen).
                     Santiago: "activo Puerto Madero: cuánto vale, cuánto renta, y esa
                     renta si es todo el año o unos meses; también cuánto se valoriza". */}
