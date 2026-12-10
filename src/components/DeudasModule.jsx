@@ -22,6 +22,7 @@ import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 import FrecuenciaSelector from "./FrecuenciaSelector";
 import TablaMensual from "./TablaMensual";
 import AbonoDeudaModal from "./AbonoDeudaModal";
+import MarcarPagadaModal from "./MarcarPagadaModal";
 import BarraComposicion from "./BarraComposicion";
 import { MESES, costoCredito, montoPromedioMensual, montoDelMes, cuotaFija, tasaDesdeCuota } from "../lib/flowHelpers.js";
 import { tx, esUS, plata, pct as pctR, monedaBase, nombreMes } from "../lib/region.js";
@@ -177,6 +178,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
     input.click();
   };
   const [editId, setEditId] = useState(null);
+  const [pagadaDe, setPagadaDe] = useState(null); // 10-dic-2026: «Marcar pagada» en la ventana de FINPATHIA, no la del navegador
   const [abonoDe, setAbonoDe] = useState(null); // 14-nov-2026: id de la deuda con el formulario de abono abierto
   const [cerrados, setCerrados] = useState({}); // 31-oct-2026: grupos colapsables
   const [busqueda, setBusqueda] = useState("");
@@ -629,43 +631,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
                       )}
                       {d.pagada !== true && (d.sim !== false) && (
                         <button
-                          onClick={() => {
-                            if (!guardEdit(role)) return;
-                            const mesHoy = new Date().getMonth() + 1;
-                            const cuota = Number(d.pg || d.pago || 0);
-                            // 15-sep-2026 (Santiago: "uno debería poner que quedó
-                            // en cero o hasta el mes que se pagó?"). La primera
-                            // versión asumía que el mes en curso ya no se pagaba
-                            // (hastaMes = mes - 1). Es la suposición equivocada
-                            // para el caso más común: uno paga la última cuota y
-                            // con esa queda saldado, así que ese mes SÍ cuenta.
-                            // Ninguna de las dos se puede deducir del dato, así
-                            // que se pregunta. Un mes de cuota mal contado
-                            // desplaza el flujo de todo el año.
-                            const resp = prompt(
-                              tx(`¿Cuál fue el ÚLTIMO mes que pagaste cuota de "${d.n || "esta deuda"}"?\n\n`, `What was the LAST month you made a payment on "${d.n || "this debt"}"?\n\n`) +
-                              MESES_NOM.map((m, i) => `${i + 1} = ${m}`).join("   ") +
-                              tx(`\n\nEse mes y los anteriores siguen contando en tu flujo; desde el siguiente deja de descontarse.`, `\n\nThat month and earlier still count in your cash flow; from the next one it stops being deducted.`),
-                              String(mesHoy)
-                            );
-                            if (resp === null) return;
-                            const ultimoMes = Math.min(12, Math.max(1, parseInt(resp, 10) || mesHoy));
-                            onUpdate(deudas.map(x => x.id === d.id
-                              ? { ...x, pagada: true, pagadaMes: ultimoMes, pagadaEl: new Date().toISOString().slice(0, 10), hastaMes: ultimoMes, mt: 0 }
-                              : x));
-                            if (cuota > 0) {
-                              const mesesRestantes = 12 - ultimoMes;
-                              const pl = (v) => (esUS() ? plata(v) : "$" + Math.round(v).toLocaleString("es-CO"));
-                              alert(
-                                tx(`Deuda saldada en ${MESES_NOM[ultimoMes - 1]}.\n\n`, `Debt paid off in ${MESES_NOM[ultimoMes - 1]}.\n\n`) +
-                                tx(`Liberas ${pl(cuota)} al mes.\n`, `You free up ${pl(cuota)} a month.\n`) +
-                                (mesesRestantes > 0
-                                  ? tx(`Quedan ${mesesRestantes} ${mesesRestantes === 1 ? "mes" : "meses"} del año sin esa cuota: ${pl(cuota * mesesRestantes)}.`, `${mesesRestantes} ${mesesRestantes === 1 ? "month" : "months"} left this year without that payment: ${pl(cuota * mesesRestantes)}.`)
-                                  : tx(`El año ya estaba cubierto; el alivio se ve completo el año entrante.`, `This year was already covered; you'll see the full relief next year.`)) +
-                                tx(`\nEn un año completo son ${pl(cuota * 12)}.`, `\nOver a full year that's ${pl(cuota * 12)}.`)
-                              );
-                            }
-                          }}
+                          onClick={() => { if (!guardEdit(role)) return; setPagadaDe(d.id); }}
                           title={tx("Marcar como pagada: ya la terminé de pagar", "Mark as paid off: I finished paying it")}
                           style={{ background: T.bg3, border: "1px solid " + T.border,
                             padding: "5px 8px", borderRadius: 6, cursor: "pointer",
@@ -1157,6 +1123,20 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
         <AbonoDeudaModal deuda={d} fm={fm} T={T}
           onCerrar={() => setAbonoDe(null)}
           onGuardar={(nueva, seguir) => { onUpdate(deudas.map((x) => (x.id === d.id ? nueva : x))); if (!seguir) setAbonoDe(null); }} />
+      );
+    })()}
+    {pagadaDe && (() => {
+      const d = deudas.find((x) => x.id === pagadaDe);
+      if (!d) return null;
+      return (
+        <MarcarPagadaModal deuda={d} fm={fm} T={T}
+          onCerrar={() => setPagadaDe(null)}
+          onGuardar={(ultimoMes) => {
+            onUpdate(deudas.map((x) => (x.id === d.id
+              ? { ...x, pagada: true, pagadaMes: ultimoMes, pagadaEl: new Date().toISOString().slice(0, 10), hastaMes: ultimoMes, mt: 0 }
+              : x)));
+            setPagadaDe(null);
+          }} />
       );
     })()}
     <Disclaimer variante="general" idioma={tx("es", "en")} T={T} compacto />
