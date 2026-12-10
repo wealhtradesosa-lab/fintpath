@@ -37,7 +37,9 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianG
 import { ChartGradients, ChartTooltip, axisProps, gridProps, CHART } from "../lib/chartTheme.jsx";
 import { snapshotPatrimonio, estimarAmortizacionAnual } from "../lib/proyeccionPatrimonio.js";
 import { montoDelMes, promedioMesActivo, getFrecuencia, MESES, getMesActual, rangoEfectivo } from "../lib/flowHelpers.js";
-import { cuotaDeudaDelMes, retencionDelMes, Slider } from "./SimuladorAvanzado";
+import { cuotaDeudaDelMes, retencionDelMes, Slider, FreedomBarLive } from "./SimuladorAvanzado";
+import { metricasPromedioAño } from "../lib/nivelVista.js";
+import { nivelLibertad } from "../lib/metrics.js";
 
 // 3-nov-2026: cifras y meses según la región de la sesión (region.js). Colombia
 // sale igual que antes; EE. UU. con formato $1,234 / $2.5M y meses en el idioma.
@@ -347,7 +349,11 @@ export function cuadro(filas, mesesIdx, imp, pagoMes) {
 // ═══════════════════════════════════════════════════════════════════════════
 export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNavigate }) {
   const añoHoy = getMesActual().año;
-  const [selId, setSelId] = useState(escenarios[0]?.id || null);
+  // 10-dic-2026 (Santiago: "empieza con un escenario ya creado cuando uno ni siquiera ha prendido,
+  // apagado o modificado nada… no es intuitivo"). Se abre en «tu año entrante igual que hoy», sin
+  // escenario. Solo se abre uno guardado si ya tiene cambios o interruptores tuyos.
+  const conTrabajo = (e) => (e?.cambios || []).length > 0 || Object.keys(e?.activos || {}).length > 0;
+  const [selId, setSelId] = useState(() => [...escenarios].reverse().find(conTrabajo)?.id || null);
   const [mesFoco, setMesFoco] = useState(null); // null = mes típico
   // 4-nov-2026 (Santiago: "se ve atacada gráficamente, no hay jerarquía; todo
   // tiene la misma importancia y uno no sabe por dónde empezar"). La respuesta
@@ -359,7 +365,9 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const [form, setForm] = useState(null);       // formulario de cambio abierto
 
 
-  const esc = escenarios.find((e) => e.id === selId) || null;
+  const escVirtual = useMemo(() => ({ id: null, nombre: tx(`Mi ${añoHoy + 1}`, `My ${añoHoy + 1}`), año: añoHoy + 1, cambios: [], virtual: true }), [añoHoy]);
+  const esc = escenarios.find((e) => e.id === selId) || escVirtual;
+  const [editarEsc, setEditarEsc] = useState(false);
   const año = esc?.año || añoHoy + 1;
   const cambiosRaw = esc?.cambios || [];
 
@@ -375,16 +383,22 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   }, [esc?.id]);
 
   const guardar = (lista) => onUpdate && onUpdate(lista);
-  const actualizar = (patch) => guardar(escenarios.map((e) => (e.id === selId ? { ...e, ...patch } : e)));
-  const nuevoEscenario = () => {
-    const b0 = construirBase(user);
-    const e = { id: uid(), nombre: tx(`Mi ${añoHoy + 1}`, `My ${añoHoy + 1}`), año: añoHoy + 1, cambios: [], activos: Object.fromEntries(b0.map((b) => [b.key, !b.vig?.termina])), conocidos: b0.map((b) => b.key), creado: new Date().toISOString() };
-    guardar([...escenarios, e]); setSelId(e.id); setMesFoco(null);
+  // Sin escenario guardado, el primer cambio lo crea (con la foto de hoy) y queda seleccionado.
+  const creadoAhora = useRef(false);
+  const actualizar = (patch) => {
+    if (esc.virtual) {
+      const b0 = construirBase(user);
+      const e = { id: uid(), nombre: esc.nombre, año: esc.año, cambios: [], activos: Object.fromEntries(b0.map((b) => [b.key, !b.vig?.termina])), conocidos: b0.map((b) => b.key), creado: new Date().toISOString(), ...patch };
+      creadoAhora.current = true;
+      guardar([...escenarios, e]); setSelId(e.id);
+      return;
+    }
+    guardar(escenarios.map((e) => (e.id === selId ? { ...e, ...patch } : e)));
   };
   const borrarEscenario = async () => {
     if (!esc || !(await confirmar(tx(`¿Borrar el escenario «${esc.nombre}»?`, `Delete the scenario "${esc.nombre}"?`), { peligro: true, si: tx("Borrar", "Delete") }))) return;
     const resto = escenarios.filter((e) => e.id !== selId);
-    guardar(resto); setSelId(resto[0]?.id || null);
+    guardar(resto); setSelId(null);
   };
 
   const base = useMemo(() => construirBase(user), [user]);
@@ -412,7 +426,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   // simulado. Es un «¿y si…?»: no se guarda en el escenario y vuelve a cero al cambiar de escenario.
   // Todo lo de abajo (respuesta, mes a mes, impuesto, Sankey, el año completo) usa estas filas.
   const [ajustes, setAjustes] = useState({});
-  useEffect(() => { setAjustes({}); }, [selId]);
+  useEffect(() => { if (creadoAhora.current) { creadoAhora.current = false; return; } setAjustes({}); }, [selId]);
   const filas = useMemo(() => aplicarAjustes(filasEsc, ajustes), [filasEsc, ajustes]);
   const nuevosHoy = base.filter(esNuevoHoy);
   const excluidos = base.filter((b) => !incluidosSet.has(b.key) && !esNuevoHoy(b));
@@ -448,6 +462,19 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const idxRegimen = MESES.map((_, i) => i).filter((i) => i + 1 >= mesRegimen);
   const tipico = useMemo(() => cuadro(filas, idxRegimen, impFut, pagoFut.porMes), [filas, idxRegimen.join(","), impFut, pagoFut]);
   const porMes = useMemo(() => MESES.map((m, i) => ({ mes: m.v, ...cuadro(filas, [i], impFut, pagoFut.porMes) })), [filas, impFut, pagoFut]);
+  // 10-dic-2026 (Santiago: "no muestra la barra de bienestar financiero"). La misma barra de Este año,
+  // medida con el año simulado (con cambios y sliders): la franja del mes es el mes típico y la del año,
+  // el promedio de los 12 meses.
+  const metFut = useMemo(() => {
+    if (esUS()) return null;
+    const u = usuarioFuturo(user, filas);
+    const año12 = metricasPromedioAño({ ingresos: u.ingresos, gastos: u.gas, deudas: u.deu, inv: u.inv, trm: user.trm }, { retencionMensual: impFut.rete / 12, impuestoNeto: impFut.neto / 12, trm: user.trm });
+    const idx = idxRegimen.length ? idxRegimen : MESES.map((_, i) => i);
+    const prom = (k) => idx.reduce((t, i) => t + (Number(año12.meses[i]?.[k]) || 0), 0) / idx.length;
+    const ip = prom("ip"), ob = prom("ob"), fl = prom("fl"), obEsencial = prom("obEsencial") || ob;
+    const mes = { ip, ob, fl, obEsencial, patrimonioNeto: año12.patrimonioNeto };
+    return { mes: { ...mes, nivel: nivelLibertad(mes) }, año: año12, mesMedido: idx[0] + 1 };
+  }, [user, filas, impFut, idxRegimen.join(",")]);
   const foco = mesFoco ? porMes[mesFoco - 1] : null;
   const vista = foco || tipico;
   const maxAbs = Math.max(1, ...porMes.map((m) => Math.abs(m.queda)));
@@ -729,18 +756,31 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
       <PageHeader label={tx("Simulador · futuro", "Simulator · next year")} title={tx("¿Me alcanza con la vida que viene?", "Will my money cover the year ahead?")}
         subtitle={tx(`Tu vida de hoy proyectada a ${año}, con los cambios que sabes que vienen. Tus datos reales no se tocan.`, `Your life today projected to ${año}, with the changes you know are coming. Your real data isn't touched.`)} />
 
-      {/* ── Escenario ── */}
+      {/* ── Tu año entrante ── */}
       <div style={card}>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <div style={F.label}>{tx("Escenario", "Scenario")}</div>
-          <select value={selId || ""} onChange={(e) => { setSelId(e.target.value); setMesFoco(null); }} style={{ ...input, width: "auto", minWidth: 180 }}>
-            {escenarios.length === 0 && <option value="">{tx("— ninguno —", "— none —")}</option>}
-            {escenarios.map((e) => <option key={e.id} value={e.id}>{e.nombre} · {e.año}</option>)}
-          </select>
-          <button style={btn(true)} onClick={nuevoEscenario}>{tx("+ Nuevo escenario", "+ New scenario")}</button>
-          {esc && <button style={btn(false)} onClick={borrarEscenario}>{tx("Borrar", "Delete")}</button>}
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between" }}>
+          <div style={{ flex: "1 1 320px", minWidth: 0 }}>
+            <div style={{ fontSize: 17, fontWeight: 600, color: C.text }}>
+              {esc.virtual ? tx(`Tu ${año}, igual que hoy`, `Your ${año}, same as today`) : tx(`Escenario guardado: ${esc.nombre}`, `Saved scenario: ${esc.nombre}`)}
+            </div>
+            <div style={{ ...F.body, marginTop: 4 }}>
+              {esc.virtual
+                ? tx(`Parte de los ingresos, gastos y deudas que tienes encendidos hoy. Mueve los sliders o agrega abajo lo que va a cambiar. Al agregar el primer cambio se guarda como escenario.`, `It starts from the income, expenses and debts you have turned on today. Move the sliders or add below what will change. Adding the first change saves it as a scenario.`)
+                : tx(`${cambios.length} ${cambios.length === 1 ? "cambio" : "cambios"} frente a hoy · ${esc.año}`, `${cambios.length} ${cambios.length === 1 ? "change" : "changes"} from today · ${esc.año}`)}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {escenarios.length > 0 && (
+              <select aria-label={tx("Escenario", "Scenario")} value={selId || ""} onChange={(e) => { setSelId(e.target.value || null); setMesFoco(null); setEditarEsc(false); }} style={{ ...input, width: "auto", minWidth: 200 }}>
+                <option value="">{tx(`Igual que hoy (sin cambios)`, `Same as today (no changes)`)}</option>
+                {escenarios.map((e) => <option key={e.id} value={e.id}>{e.nombre} · {e.año}</option>)}
+              </select>
+            )}
+            {!esc.virtual && <button style={btn(false)} onClick={() => setEditarEsc((v) => !v)}>{tx("Renombrar", "Rename")}</button>}
+            {!esc.virtual && <button style={btn(false)} onClick={borrarEscenario}>{tx("Borrar", "Delete")}</button>}
+          </div>
         </div>
-        {esc && (
+        {!esc.virtual && editarEsc && (
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
             <div style={{ flex: "1 1 220px" }}>
               <div style={F.label}>{tx("Nombre", "Name")}</div>
@@ -758,7 +798,6 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             </div>
           </div>
         )}
-        {!esc && <div style={{ ...F.body, marginTop: 10 }}>{tx("Crea un escenario para empezar. Arranca con tu vida de hoy; después le agregas los cambios.", "Create a scenario to start. It begins with your life today; then you add the changes.")}</div>}
       </div>
 
       {esc && (<>
@@ -896,6 +935,13 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
 
           {/* ── ¿Y si…? Sliders y gráfica del año, como en Este año ── */}
           <SimYSi filasEsc={filasEsc} idxRegimen={idxRegimen} ajustes={ajustes} setAjustes={setAjustes} porMes={porMes} año={año} />
+
+          {metFut && metFut.mes.ob > 0 && (
+            <div style={{ marginBottom: 20 }}>
+              <FreedomBarLive ip={metFut.mes.ip} ob={metFut.mes.ob} fl={metFut.mes.fl} nivel={metFut.mes.nivel} met={metFut.mes}
+                anio={metFut.año} mesMedido={metFut.mesMedido} ocultos={[]} simulado={false} onNavigate={onNavigate} />
+            </div>
+          )}
 
           {/* ── 2 · Por qué cambia ── */}
           {/* 28-oct-2026 (Santiago: "no sé de dónde sale que en 2027 tengo ingresos superiores a 150 M").
