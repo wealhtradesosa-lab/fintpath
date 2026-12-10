@@ -29,3 +29,17 @@ describe("La valorización de las propiedades se ve", () => {
     expect(html2).toContain("lo que escribiste en Patrimonio");
   });
 });
+
+describe("Revisión Codex PR 212", () => {
+  it("si el escenario cambia la tasa, la tabla dice que viene del escenario", () => {
+    const u = base(null), r = proyectarFuturo10(u, { crecHoy: { pm: 8 } });
+    const html = renderToString(<PlanTabla user={u} r={r} cfg={{ crecHoy: { pm: 8 } }} setCfg={() => {}} onIrPatrimonio={() => {}} />);
+    expect(html).toContain("Se valoriza 8 % al año");
+    expect(html).toContain("lo que pusiste en este escenario");
+  });
+  it("lo que se manda a la propiedad al cerrar el año no cuenta como pérdida por inflación", () => {
+    const u = base(null), r = proyectarFuturo10(u, { sobraDestinos: [{ id: "pm", pct: 100 }] });
+    const d = desglosePatrimonio(r);
+    expect(Math.abs(d.propiedadesReal)).toBeLessThan(1e6);
+  });
+});

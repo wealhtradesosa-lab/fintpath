@@ -33,13 +33,13 @@ const prTipos = () => [["simple", tx("Comprar una propiedad ya hecha", "Buy a fi
 export function filasDelPlan(r) {
   const F = (r.filas || []).slice(1), N = F.length;
   // Cada fila se reconoce por su llave (no por su nombre: dos ingresos pueden llamarse igual).
-  const junta = (lista) => { const m = new Map(); F.forEach((f, j) => (lista(f) || []).forEach((x) => { if (!m.has(x.id)) m.set(x.id, { id: x.id, key: x.key || null, nombre: x.nombre, v: Array(N).fill(0), val: Array(N).fill(0), cr: Array(N).fill(0), co: Array(N).fill(0), ent: Array.from({ length: N }, () => []) }); const o = m.get(x.id); if (x.entradas && x.entradas.length) o.ent[j] = x.entradas; o.v[j] += (x.m || 0) / 12; o.co[j] += (x.costo || 0) / 12; if (x.activoId) o.activoId = x.activoId; if (x.clase) o.clase = x.clase; if (x.valor != null) { o.val[j] = x.valor; o.cr[j] = x.crece || 0; } })); return [...m.values()]; };
+  const junta = (lista) => { const m = new Map(); F.forEach((f, j) => (lista(f) || []).forEach((x) => { if (!m.has(x.id)) m.set(x.id, { id: x.id, key: x.key || null, nombre: x.nombre, v: Array(N).fill(0), val: Array(N).fill(0), cr: Array(N).fill(0), co: Array(N).fill(0), ent: Array.from({ length: N }, () => []) }); const o = m.get(x.id); if (x.entradas && x.entradas.length) o.ent[j] = x.entradas; o.v[j] += (x.m || 0) / 12; o.co[j] += (x.costo || 0) / 12; if (x.activoId) o.activoId = x.activoId; if (x.clase) o.clase = x.clase; if (x.valor != null) { o.val[j] = x.valor; o.cr[j] = x.crece || 0; } if (x.crecPct != null && o.crecPct == null) o.crecPct = x.crecPct; if (x.crecOrigen && !o.crecOrigen) o.crecOrigen = x.crecOrigen; })); return [...m.values()]; };
   // 26-nov-2026 (Santiago: "solo agarró cesantías; ¿dónde quedó salario Sosa, salario Ana, honorarios?"). Los ingresos que marcaste como
   // «siguen llegando aunque dejes de trabajar» el motor los lleva con las rentas (rentasSueltas). Aquí van todos juntos en «Ingresos»:
   // los de trabajo y los que no vienen de una inversión. 9-dic-2026: las rentas de los activos también van en «Ingresos» (rentasB).
   const ing = junta((f) => (f.ingresosLab || []).map((x) => ({ id: "ing_" + (x.key || x.nombre), key: x.key, nombre: x.nombre, m: x.anual }))
     .concat((f.rentasSueltas || []).map((x) => ({ id: x.id, key: String(x.id).startsWith("ing_") ? String(x.id).slice(4) : null, nombre: x.nombre, m: x.renta, activoId: x.activoId || null }))));
-  const act = junta((f) => (f.porActivo || []).map((x) => ({ id: x.id, nombre: x.nombre, clase: x.clase, m: x.renta, costo: x.costoNeteado || 0, valor: x.valor, crece: x.crece, entradas: x.entradas })));
+  const act = junta((f) => (f.porActivo || []).map((x) => ({ id: x.id, nombre: x.nombre, clase: x.clase, m: x.renta, costo: x.costoNeteado || 0, valor: x.valor, crece: x.crece, crecPct: x.crecPct, crecOrigen: x.crecOrigen, entradas: x.entradas })));
   const gas = junta((f) => (f.gastosItems || []).filter((g) => !g.seFue).map((x) => ({ id: "gas_" + (x.key || x.nombre), key: x.key, nombre: x.nombre, m: x.anual }))
     .concat((f.gastosFut || []).map((x) => ({ id: "gfut_" + (x.idx != null ? x.idx : x.nombre) + "_" + x.nombre, nombre: x.nombre, m: x.anual }))));
   const deu = junta((f) => (f.cuotasItems || []).map((x) => ({ id: "deu_" + x.nombre, nombre: x.nombre, m: x.anual })));
@@ -666,15 +666,15 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   // 10-dic-2026 (Santiago: "conservo Puerto Madero y el escenario no crece mucho; ¿no se tiene en cuenta la valorización?"). Cada activo
   // dice a qué tasa se valoriza y de dónde sale esa tasa; si es el supuesto de la app (en propiedad raíz, solo la inflación), se puede cambiar.
   const subValor = (x) => {
-    const j = (x.val || []).findIndex((v, k) => v > 0.5 && (x.cr || [])[k] != null && (x.val[k] - x.cr[k]) > 0.5);
-    if (j < 0) return undefined;
-    const pct = (x.cr[j] / (x.val[j] - x.cr[j])) * 100;
+    if (x.crecPct == null || !(x.val || []).some((v) => v > 0.5)) return undefined;
+    const pct = Number(x.crecPct);
     const inv = (user.inv || []).find((i) => i && i.id === x.id);
-    const propia = inv && inv.valorizacionPct != null && String(inv.valorizacionPct).trim() !== "" && Number.isFinite(Number(inv.valorizacionPct));
     const inf = Number(inflacionDe(r)) || 0;
     const txt = Math.abs(pct) < 0.05 ? tx("No se valoriza", "No appreciation") : tx(`Se valoriza ${pct.toLocaleString("es-CO", { maximumFractionDigits: 1 })} % al año`, `Appreciates ${pct.toFixed(1)}% a year`);
-    const origen = !inv ? "" : propia ? tx(" (lo que escribiste en Patrimonio)", " (your figure)") : x.clase === "inmueble" || x.clase === "vivienda" ? tx(` (supuesto de la app: solo la inflación, ${inf.toLocaleString("es-CO")} %)`, " (app assumption: inflation only)") : tx(" (supuesto de la app)", " (app assumption)");
-    return <>{txt}{origen}{inv && onIrPatrimonio && !demo ? <> · <button type="button" style={{ ...lnk, padding: "4px 2px", fontSize: 12 }} onClick={onIrPatrimonio}>{tx("Cambiarla en Patrimonio", "Change it in Assets")}</button></> : null}</>;
+    const o = x.crecOrigen;
+    const origen = !inv ? "" : o === "escenario" ? tx(" (lo que pusiste en este escenario)", " (set in this scenario)") : o === "patrimonio" ? tx(" (lo que escribiste en Patrimonio)", " (your figure)") : o === "plano" ? tx(" (te paga su rendimiento; el capital no sube)", " (pays its return; capital stays flat)") : x.clase === "inmueble" || x.clase === "vivienda" ? tx(` (supuesto de la app: solo la inflación, ${inf.toLocaleString("es-CO")} %)`, " (app assumption: inflation only)") : tx(" (supuesto de la app)", " (app assumption)");
+    const cambiar = inv && onIrPatrimonio && !demo && (o === "app" || o === "patrimonio");
+    return <>{txt}{origen}{cambiar ? <> · <button type="button" style={{ ...lnk, padding: "4px 2px", fontSize: 12 }} onClick={onIrPatrimonio}>{tx("Cambiarla en Patrimonio", "Change it in Assets")}</button></> : null}</>;
   };
   // 10-dic-2026 (Santiago: "en 2029 no me da para vivir y no es claro identificar por qué"). Qué cambió frente al año anterior.
   const panelPorQue = (j, enAnio) => {
