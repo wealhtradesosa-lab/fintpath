@@ -142,14 +142,15 @@ const fmt = (v) => {
   return String(v);
 };
 
-export default function CsvImport({ onImport, onClose }) {
+export default function CsvImport({ onImport, onClose, inicial = null }) {
   // Fase 3 commit 8: gating reader. Guard único en handleConfirm — el flujo
   // de upload + parse con IA no se gateamos para evitar bloquear al reader
   // que solo quiere previsualizar lo que un admin podría importar después.
   // La escritura real ocurre en onImport(), llamado solo desde handleConfirm.
   const { role } = useRole();
-  const [step, setStep] = useState(1);        // 1=module, 2=upload, 3=preview
-  const [module, setModule] = useState(null);
+  // 10-dic-2026 (Santiago: "el botón de importar Excel debería estar solo donde se usa"). Abierto desde una sección, ya viene con su tipo.
+  const [step, setStep] = useState(inicial && MODULES[inicial] ? 2 : 1);        // 1=module, 2=upload, 3=preview
+  const [module, setModule] = useState(inicial && MODULES[inicial] ? inicial : null);
   const [parsed, setParsed] = useState([]);
   const [fileName, setFileName] = useState("");
   const [loading, setLoading] = useState(false);
@@ -242,7 +243,7 @@ export default function CsvImport({ onImport, onClose }) {
           <div>
             <p style={{ color: T.txt2, fontSize: 14, marginBottom: 20 }}>¿Qué tipo de datos contiene tu archivo?</p>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              {Object.entries(MODULES).map(([key, m]) => (
+              {Object.entries(MODULES).filter(([key]) => key !== "trading").map(([key, m]) => ( /* 10-dic-2026: acciones y ETF se importan como activos */
                 <button key={key} onClick={() => { setModule(key); setStep(2); }}
                   style={{ padding: 24, borderRadius: 12, border: `1px solid ${T.border}`, background: T.card, cursor: "pointer", textAlign: "left", transition: "border-color 0.2s" }}>
                   <div style={{ fontSize: 28, marginBottom: 10 }}>{m.icon}</div>
