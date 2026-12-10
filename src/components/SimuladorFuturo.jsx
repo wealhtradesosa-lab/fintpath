@@ -1475,7 +1475,7 @@ function SimYSi({ filasEsc, idxRegimen, ajustes, setAjustes, porMes, año }) {
   ].map(([kind, titulo, color]) => {
     const items = filasEsc
       .filter((f) => f.kind === kind)
-      .map((f) => ({ f, base: montoTipicoFila(f, idx) }))
+      .map((f) => ({ f, base: montoTipicoFila(f, idx) || montoTipicoFila(f, MESES.map((_, i) => i)) }))  // lo que solo cae antes del mes típico (un anual en marzo) también se mueve
       .filter((x) => x.base > 0)
       .sort((a, b) => b.base - a.base);
     return { kind, titulo, color, items };
@@ -1499,7 +1499,7 @@ function SimYSi({ filasEsc, idxRegimen, ajustes, setAjustes, porMes, año }) {
               {lista.map(({ f, base }) => {
                 const k = ajustes[f.key] ?? 1;
                 return (
-                  <Slider key={f.key} label={f.nombre} base={Math.round(base)} value={Math.round(base * k)} max={Math.round(base * 2)} color={g.color}
+                  <Slider key={f.key} label={f.nombre} base={Math.round(base)} value={Math.round(base * k)} max={Math.round(base * 2)} color={g.color} fmt={fm}
                     onChange={(v) => setAjustes((a) => ({ ...a, [f.key]: base > 0 ? v / base : 1 }))} />
                 );
               })}
