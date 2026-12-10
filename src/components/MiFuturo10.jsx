@@ -254,14 +254,16 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
         subtitle={modoCrear === "tabla" ? tx("Arma tu escenario en una sola pantalla: revisas lo que tienes año por año, decides qué vendes y en qué inviertes, y lo guardas. Tus datos reales no se tocan.", "Build your scenario on one screen: review what you have year by year, decide what you sell and where you invest, and save it. Your real data isn't touched.") : tx("Cinco pasos: decides sobre lo que tienes, agregas lo que viene, mueves tu plata, miras el resultado y lo guardas. Tus datos reales no se tocan.", "Five steps: decide on what you have, add what's coming, move your money, see the result and save it. Your real data isn't touched.")} />
       <div style={{ ...card, borderColor: C.am, fontSize: 12, color: C.tx2 }}>{avisoF10()}</div>
 
-      {!vistaProp && <>
+      {!vistaProp && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start" }}>
       <div role="tablist" aria-label={tx("Mi futuro a 10 años", "My 10-year future")} style={{ display: "flex", gap: 4, background: C.bg2, border: `1px solid ${C.bd}`, borderRadius: 999, padding: 4, marginBottom: 14, width: "fit-content", maxWidth: "100%", flexWrap: "wrap" }}>
-        {[["creados", `${tx("Escenarios creados", "Saved scenarios")}${escenarios.length ? ` (${escenarios.length})` : ""}`], ["crear", editandoEsc ? `${tx("Editando", "Editing")} «${editandoEsc.nombre}»` : tx("Crear o editar un escenario", "Create or edit a scenario")]].map(([k, l]) => (
+        {[["creados", `${tx("Escenarios creados", "Saved scenarios")}${escenarios.length ? ` (${escenarios.length})` : ""}`], ["crear", editandoEsc ? `${tx("Editando", "Editing")} «${editandoEsc.nombre}»` : tx("Escenario en construcción", "Scenario in progress")]].map(([k, l]) => (
           <button key={k} type="button" role="tab" aria-selected={vista === k} onClick={() => { setVista(k); setVerEsc(null); track("futuro10_vista", { vista: k }); }}
             style={{ minHeight: 40, padding: "0 16px", borderRadius: 999, border: "none", cursor: "pointer", fontSize: 13, fontWeight: vista === k ? 600 : 500, background: vista === k ? C.tx : "transparent", color: vista === k ? "var(--fp-card)" : C.tx2, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l}</button>
         ))}
       </div>
-      </>}
+      {/* 10-dic-2026 (Santiago: "no es muy visible ni intuitivo cómo crear un escenario nuevo"). Botón propio, en verde, junto a las pestañas. */}
+      {!demo && <button type="button" data-testid="f10-crear-nuevo-barra" onClick={crearNuevo} style={{ minHeight: 40, padding: "0 18px", borderRadius: 999, border: "none", background: "#00c805", color: "#000", fontSize: 13, fontWeight: 700, cursor: "pointer", marginBottom: 14, marginLeft: 8 }}>{tx("+ Crear escenario nuevo", "+ Create new scenario")}</button>}
+      </div>}
 
       {vista === "creados" && (verEsc ? <>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
