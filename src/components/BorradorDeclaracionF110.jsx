@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · BorradorDeclaracionF110.jsx
 //
@@ -323,8 +324,8 @@ export default function BorradorDeclaracionF110({ user, estimacion, onUpdateUser
     setEditingRenglon(null);
   };
 
-  const handleResetTodos = () => {
-    if (!confirm("¿Resetear TODOS los overrides de este borrador? Los renglones volverán a calcularse desde tus datos cargados.")) return;
+  const handleResetTodos = async () => {
+    if (!(await confirmar("¿Resetear TODOS los overrides de este borrador? Los renglones volverán a calcularse desde tus datos cargados."))) return;
     const overrides = { ...(user?.borradorDeclaracion || {}) };
     if (overrides[selectedOwnerId]) {
       delete overrides[selectedOwnerId][ano];

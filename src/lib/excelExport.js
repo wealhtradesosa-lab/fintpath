@@ -1,3 +1,4 @@
+import { avisar } from "./dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · excelExport.js — Exportación profesional a Excel por módulo
 //
@@ -152,7 +153,7 @@ export async function exportIngresosExcel(ingresos, owners, trm, en = false) {
   const X = en ? XL.en : XL.es;
   const items = (ingresos || []).filter((i) => i.sim !== false);
   if (items.length === 0) {
-    alert(X.sin(en ? "income items" : "ingresos"));
+    avisar(X.sin(en ? "income items" : "ingresos"));
     return;
   }
 
@@ -240,7 +241,7 @@ export async function exportGastosExcel(gastos, trm, en = false) {
   });
 
   if (flat.length === 0) {
-    alert(X.sin(en ? "expenses" : "gastos"));
+    avisar(X.sin(en ? "expenses" : "gastos"));
     return;
   }
 
@@ -304,7 +305,7 @@ export async function exportDeudasExcel(deudas, inversiones, owners, trm, en = f
   const X = en ? XL.en : XL.es;
   const items = (deudas || []).filter((d) => d.sim !== false && (d.mt || 0) > 0);
   if (items.length === 0) {
-    alert(X.sin(en ? "debts" : "deudas"));
+    avisar(X.sin(en ? "debts" : "deudas"));
     return;
   }
 
@@ -358,7 +359,7 @@ export async function exportInversionesExcel(inversiones, owners, trm, en = fals
   const X = en ? XL.en : XL.es;
   const items = (inversiones || []).filter((i) => i.sim !== false);
   if (items.length === 0) {
-    alert("No hay activos activos para exportar. Enciende al menos uno con el toggle ✅.");
+    avisar("No hay activos activos para exportar. Enciende al menos uno con el toggle ✅.");
     return;
   }
 

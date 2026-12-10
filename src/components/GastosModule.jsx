@@ -1,3 +1,4 @@
+import { avisar, confirmar } from "../lib/dialogos.js";
 import DosFormasCargar from "./DosFormasCargar.jsx";
 import FechaFin, { finParaGuardar, FechaInicio, inicioParaGuardar } from "./FechaFin.jsx";
 import { useState } from "react";
@@ -303,15 +304,15 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
               freq: d.frecuencia === "año" ? "año" : "mes",
             }));
             setShowForm(true);
-            alert("Factura leída" + (d.confianza === "alta" ? "" : " (revisa los datos)") + "\n\n" + (d.concepto || "") + ": $" + (d.monto || 0).toLocaleString("es-CO") + " — " + (d.categoria || ""));
+            avisar("Factura leída" + (d.confianza === "alta" ? "" : " (revisa los datos)") + "\n\n" + (d.concepto || "") + ": $" + (d.monto || 0).toLocaleString("es-CO") + " — " + (d.categoria || ""));
           } else {
-            alert("No se pudo leer la imagen. Intenta con una foto más clara.");
+            avisar("No se pudo leer la imagen. Intenta con una foto más clara.");
           }
           setScanning(false);
         };
         reader.readAsDataURL(file);
       } catch (err) {
-        alert("Error: " + err.message);
+        avisar("Error: " + err.message);
         setScanning(false);
       }
     };
@@ -592,9 +593,9 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
     setShowForm(true);
   };
 
-  const delCat = (cat) => {
+  const delCat = async (cat) => {
     if (!guardEdit(role)) return;
-    if (!confirm("¿Eliminar categoría " + cat + "?")) return;
+    if (!(await confirmar("¿Eliminar la categoría " + cat + "?", { peligro: true, si: "Eliminar" }))) return;
     const newGas = { ...gas };
     delete newGas[cat];
     onUpdate(newGas);

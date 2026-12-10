@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · Comparador de escenarios (Mi futuro a 10 años · Escenarios)
 //
@@ -156,7 +157,7 @@ export default function PlanComparador({ planes, inflacionPct = inflacionDefault
             {/* 24-oct-2026 (Santiago: "cada tarjeta debería tener su borrar, editar"). */}
             {!p.esHoy && (p.id ? (onEditar || onBorrar) : (onGuardarBorrador || onDescartarBorrador)) && <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
               {(p.id ? [["editar", tx("Editar", "Edit"), onEditar], ["borrar", tx("Borrar", "Delete"), onBorrar]] : [["guardar", tx("Guardar", "Save"), onGuardarBorrador], ["descartar", tx("Descartar", "Discard"), onDescartarBorrador]]).filter(([, , fn]) => fn).map(([k, t, fn]) => (
-                <button key={k} onClick={(e) => { e.stopPropagation(); if (k === "borrar" && typeof window !== "undefined" && window.confirm && !window.confirm(tx(`¿Borrar «${p.nombre}»?`, `Delete "${p.nombre}"?`))) return; fn(p.id); }}
+                <button key={k} onClick={async (e) => { e.stopPropagation(); if (k === "borrar" && !(await confirmar(tx(`¿Borrar «${p.nombre}»?`, `Delete "${p.nombre}"?`), { peligro: true, si: tx("Borrar", "Delete") }))) return; fn(p.id); }}
                   style={{ background: "none", border: `1px solid ${k === "borrar" || k === "descartar" ? INF.teja : INF.linea}`, borderRadius: 999, color: k === "borrar" || k === "descartar" ? INF.txTeja : INF.tx, fontSize: 12, padding: "4px 12px", cursor: "pointer" }}>{t}</button>))}
             </div>}
           </div>;

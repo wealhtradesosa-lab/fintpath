@@ -1,3 +1,4 @@
+import { confirmar } from "../../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // EscenariosCreados — «Mi futuro a 10 años › Escenarios creados»
 // 1-nov-2026 (Santiago: «los escenarios deberían tener una sección donde se
@@ -193,7 +194,7 @@ export default function EscenariosCreados({ planes, inflacionPct, onVer, onEdita
                 <span style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
                   {p.esHoy && <span style={{ fontSize: 11, fontWeight: 600, color: C.txt2, border: `1px solid rgba(var(--fp-ink),0.2)`, borderRadius: 999, padding: "2px 8px", whiteSpace: "nowrap" }}>{tx("Punto de partida", "Baseline")}</span>}
                   {p.recomendado && <span style={{ fontSize: 11, fontWeight: 600, color: C.pos, border: `1px solid ${C.pos}`, borderRadius: 999, padding: "2px 8px", whiteSpace: "nowrap" }}>{tx("Recomendado", "Recommended")}</span>}
-                  {onBorrar && !p.esHoy && <button type="button" className="fpi-caneca" title={tx("Borrar escenario", "Delete scenario")} aria-label={tx(`Borrar «${p.nombre}»`, `Delete "${p.nombre}"`)} onClick={() => { if (typeof window === "undefined" || window.confirm(tx(`¿Borrar «${p.nombre}»? No se puede deshacer.`, `Delete "${p.nombre}"? This can't be undone.`))) onBorrar(p.id); }}><Caneca /></button>}
+                  {onBorrar && !p.esHoy && <button type="button" className="fpi-caneca" title={tx("Borrar escenario", "Delete scenario")} aria-label={tx(`Borrar «${p.nombre}»`, `Delete "${p.nombre}"`)} onClick={async () => { if (await confirmar(tx(`¿Borrar «${p.nombre}»? No se puede deshacer.`, `Delete "${p.nombre}"? This can't be undone.`), { peligro: true, si: tx("Borrar", "Delete") })) onBorrar(p.id); }}><Caneca /></button>}
                 </span>
               </div>
               {/* 24-nov-2026 (Santiago: tres escenarios con la misma cifra). Si uno da exactamente lo mismo que otro, se dice: suele ser una copia. */}

@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 /**
  * IncomeModuleUS.jsx
  * CPA-grade US Income Tracker — IRC §§ 61, 71, 86, 101-140, 162, 199A, 469, 1221-1256
@@ -362,7 +363,7 @@ export default function IncomeModuleUS({ ingresos = [], onUpdate, trm = 1 , plan
     setEditing(null);
     setForm(EMPTY);
   };
-  const remove = (idx) => { if(confirm("Remove this income source?")) onUpdate(ingresos.filter((_,i)=>i!==idx)); };
+  const remove = (idx) => { confirmar("Remove this income source?").then((ok) => { if (ok) onUpdate(ingresos.filter((_,i)=>i!==idx)); }); };
 
   const selType = typeInfo(form.tipo);
 

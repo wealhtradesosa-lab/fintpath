@@ -1,3 +1,4 @@
+import { avisar, confirmar } from "../lib/dialogos.js";
 import { useMemo, useState } from "react";
 import { Pencil, Trash2 } from "./Iconos.jsx";
 import { fmtNumEs, fmtPctEs, fmtPlataEs } from "../lib/formato.js";
@@ -86,7 +87,7 @@ export default function MetasModule({
   const handleSave = () => {
     if (!guardEdit(role)) return;
     if (!(Number(form.monto) > 0)) {
-      alert("Indica un monto objetivo.");
+      avisar("Indica un monto objetivo.");
       return;
     }
     const item = {
@@ -554,8 +555,7 @@ export default function MetasModule({
                     <button
                       onClick={() => {
                         if (!guardEdit(role)) return;
-                        if (confirm("¿Eliminar?"))
-                          onUpdate(items.filter((i) => i.id !== meta.id));
+                        confirmar("¿Eliminar esta meta?", { peligro: true, si: "Eliminar" }).then((ok) => { if (ok) onUpdate(items.filter((i) => i.id !== meta.id)); });
                       }}
                       style={{
                         background: T.redDim,

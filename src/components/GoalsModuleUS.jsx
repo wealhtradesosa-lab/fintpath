@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 /**
  * GoalsModuleUS.jsx
  * CFP-grade US Financial Goals & Dashboard
@@ -284,7 +285,7 @@ export default function GoalsModuleUS({
     onUpdateGoals(list);
     setShowForm(false); setEditing(null); setForm(EMPTY_GOAL);
   };
-  const remove = (i) => { if (!guardEdit(role)) return; if(confirm("Remove this goal?")) onUpdateGoals(goals.filter((_,j)=>j!==i)); };
+  const remove = (i) => { if (!guardEdit(role)) return; confirmar("Remove this goal?").then((ok) => { if (ok) onUpdateGoals(goals.filter((_,j)=>j!==i)); }); };
 
   const selType = gtInfo(form.type);
 

@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · BuyVsInvest.jsx — ¿Comprar casa o arrendar e invertir?
 //
@@ -175,7 +176,7 @@ export default function BuyVsInvest({ isUS = false, guardado = null, onGuardar =
                   <Fila l="La casa se valoriza (supuesto)" v={`${x.valorizacionCasaAnual} % al año`} />
                   <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
                     <button type="button" onClick={() => abrirEscenario(e)} style={{ background: T.bg3, border: `1px solid ${T.border}`, borderRadius: 999, padding: "6px 16px", color: T.txt, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Abrir</button>
-                    <button type="button" onClick={() => { if (confirm(`¿Borrar el escenario "${e.nombre}"?`)) borrarEscenario(e.id); }} style={{ background: "transparent", border: "1px solid rgba(255,80,0,0.45)", borderRadius: 999, padding: "6px 16px", color: "var(--fp-neg)", cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Borrar</button>
+                    <button type="button" onClick={() => { confirmar(`¿Borrar el escenario "${e.nombre}"?`).then((ok) => { if (ok) borrarEscenario(e.id); }); }} style={{ background: "transparent", border: "1px solid rgba(255,80,0,0.45)", borderRadius: 999, padding: "6px 16px", color: "var(--fp-neg)", cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Borrar</button>
                   </div>
                 </div>
               );

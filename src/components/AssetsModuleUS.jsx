@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 /**
  * AssetsModuleUS.jsx
  * CPA + Wealth Advisor Grade — Assets & Liabilities
@@ -426,8 +427,8 @@ export default function AssetsModuleUS({ inversiones = [], deudas = [], onUpdate
     onUpdateLiabs(list);
     setShowForm(null); setEditing(null); setFormL(EMPTY_LIAB);
   };
-  const removeAsset = (i) => { if(confirm("Remove this asset?")) onUpdateAssets(inversiones.filter((_,j)=>j!==i)); };
-  const removeLiab  = (i) => { if(confirm("Remove this liability?")) onUpdateLiabs(deudas.filter((_,j)=>j!==i)); };
+  const removeAsset = (i) => { confirmar("Remove this asset?").then((ok) => { if (ok) onUpdateAssets(inversiones.filter((_,j)=>j!==i)); }); };
+  const removeLiab  = (i) => { confirmar("Remove this liability?").then((ok) => { if (ok) onUpdateLiabs(deudas.filter((_,j)=>j!==i)); }); };
 
   const selType = assetInfo(form.tp);
   const CAT_COLORS = {real_estate:T.or, equity:T.gn, crypto:T.cy, retirement:T.pr, business:T.bl, cash:T.tx2, other:T.tx3};

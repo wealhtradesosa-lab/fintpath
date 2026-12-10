@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · MiPlan — el plan patrimonial a 10 años, paso a paso
 //
@@ -254,7 +255,7 @@ function BarraEscenario({ todos, res, activoId, setActivoId, base, onNuevo, onVe
         </select>
         <button style={{ ...btn(false), padding: "6px 12px" }} onClick={onNuevo}>+ Nuevo</button>
         {onVerTodos && <button style={{ ...btn(false), padding: "6px 12px" }} onClick={onVerTodos}>Ver todos ({todos.length})</button>}
-        {onBorrar && todos.length > 1 && <button style={{ ...btn(false), padding: "6px 12px", color: C.danger, borderColor: C.danger }} onClick={() => { const e = todos.find((x) => x.id === r.id); if (e && (typeof window === "undefined" || window.confirm(`¿Borrar «${e.nombre}»? No se puede deshacer.`))) onBorrar(e); }}>Borrar este</button>}
+        {onBorrar && todos.length > 1 && <button style={{ ...btn(false), padding: "6px 12px", color: C.danger, borderColor: C.danger }} onClick={async () => { const e = todos.find((x) => x.id === r.id); if (e && (await confirmar(`¿Borrar «${e.nombre}»? No se puede deshacer.`, { peligro: true, si: "Borrar" }))) onBorrar(e); }}>Borrar este</button>}
       </div>
       <div style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "baseline" }}>
         <div><span style={F.label}>Año 10 </span><b style={{ ...F.monoLg, color: C.text }}>{fmM(r.puntos.patrimonioFinal)}</b><Imposible p={r.puntos} compacto /> <span style={{ ...F.caption, color: delta >= 0 ? C.ok : C.danger }}>{delta >= 0 ? "+" : "−"}{fmM(Math.abs(delta))}</span></div>
@@ -1021,7 +1022,7 @@ function PasoIntencion({ moldes, todos, res, base, perfil, onPerfil, onCrear, ac
               {rr && tieneAlgo(e) && <span style={F.caption}>· año 10: <b style={{ color: C.text }}>{fmM(rr.puntos.patrimonioFinal)}</b></span>}
               <span style={{ flex: 1 }} />
               <button style={{ ...btn(e.id === activoId), padding: "4px 12px" }} onClick={() => { setActivoId(e.id); onNext(); }}>Seguir con este</button>
-              <button style={{ ...btn(false), padding: "4px 10px", color: C.danger, borderColor: C.danger }} onClick={() => { if (typeof window === "undefined" || window.confirm(`¿Borrar «${e.nombre}»? No se puede deshacer.`)) onBorrar(e); }}>Borrar</button>
+              <button style={{ ...btn(false), padding: "4px 10px", color: C.danger, borderColor: C.danger }} onClick={async () => { if (await confirmar(`¿Borrar «${e.nombre}»? No se puede deshacer.`, { peligro: true, si: "Borrar" })) onBorrar(e); }}>Borrar</button>
             </div>); })}
         </div>}
 
@@ -2008,7 +2009,7 @@ export default function MiPlan({ user, perfil: perfilGuardado, fichas = {}, cami
                 <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
                   <button style={{ ...btn(true), padding: "4px 10px" }} onClick={() => { setActivoId(rr.id); setVista("armar"); setPaso(4); }}>Ver</button>
                   <button style={{ ...btn(false), padding: "4px 10px" }} onClick={() => { setActivoId(rr.id); setVista("armar"); setPaso(3); setSub(1); }}>Editar</button>
-                  <button style={{ ...btn(false), padding: "4px 10px", color: C.danger, borderColor: C.danger }} onClick={() => { const e = todos.find((x) => x.id === rr.id); if (e && (typeof window === "undefined" || window.confirm(`¿Borrar «${e.nombre}»? No se puede deshacer.`))) borrar(e); }}>Borrar</button>
+                  <button style={{ ...btn(false), padding: "4px 10px", color: C.danger, borderColor: C.danger }} onClick={async () => { const e = todos.find((x) => x.id === rr.id); if (e && (await confirmar(`¿Borrar «${e.nombre}»? No se puede deshacer.`, { peligro: true, si: "Borrar" }))) borrar(e); }}>Borrar</button>
                 </div>
               </div>
             ))}

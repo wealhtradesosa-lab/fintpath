@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · WizardTributario.jsx — Wizard conversacional tipo TurboTax
 //
@@ -211,12 +212,12 @@ export default function WizardTributario({ user, selectedOwnerId, onUpdateUser, 
                 return (
                   <button
                     key={o.id}
-                    onClick={() => {
+                    onClick={async () => {
                       if (activo) return;
                       // Si hay progreso (no estamos en intro), confirmar antes de cambiar
                       const hayProgreso = stepIndex > 0 || Object.keys(answers).length > Object.keys(precargInicial).length;
                       if (hayProgreso) {
-                        const ok = confirm(`¿Cambiar a "${o.name}"? Los cambios sin guardar de "${ownerName}" se perderán.`);
+                        const ok = await confirmar(`¿Cambiar a «${o.name}»? Los cambios sin guardar de "${ownerName}" se perderán.`);
                         if (!ok) return;
                       }
                       onCambiarOwner(o.id);
