@@ -438,7 +438,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       return;
     }
     const antes = a.valor;
-    if (!vacio(r.valorizacionNomPct)) a.crec = n(r.valorizacionNomPct) / 100;
+    if (!vacio(r.valorizacionNomPct)) { a.crec = n(r.valorizacionNomPct) / 100; a.crecOrigen = "escenario"; }
     // 24-oct-2026 (Santiago: "según el tipo de inversión la plataforma debe
     // saber si genera renta o se valoriza… en fondos o trade poner lo que
     // estima que rinde al año y si se reinvierte o se saca una parte").
@@ -451,7 +451,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     if (!esInm && (!vacio(r.rendimientoNomPct) || !vacio(r.pctRecibe))) {
       const rend = !vacio(r.rendimientoNomPct) ? n(r.rendimientoNomPct) / 100 : rendActual;
       const p = Math.min(1, Math.max(0, n(r.pctRecibe) / 100));
-      a.crec = rend * (1 - p); a.rentaPct = rend * p;
+      a.crec = rend * (1 - p); a.rentaPct = rend * p; a.crecOrigen = "escenario";
       if (!a.rentaReemplazada) { rentaVendida += a.rentaAnual || 0; a.rentaReemplazada = true; }
       rendimientoPct = rend * 100; pctRecibe = p * 100;
     }
@@ -829,7 +829,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     const v = rentaHoy[a.id]; if (v == null || v === "" || a.rentaReemplazada) return;
     const nueva = Math.max(0, n(v)) * 12, antes = n((bOp.rentaNetaPorActivo || {})[a.id]) * 12;
     ingresos += nueva - antes; pasivo += nueva - antes; a.rentaAnual = nueva; a.rentaCorregida = true;
-    if (nueva > 0 && a.crec != null && a.clase !== "inmueble" && a.clase !== "vehiculo") a.crec = Math.min(a.crec, inf); // el rendimiento ya llega como renta
+    if (nueva > 0 && a.crec != null && a.clase !== "inmueble" && a.clase !== "vehiculo") { if (a.crec > inf) a.crecOrigen = "renta"; a.crec = Math.min(a.crec, inf); } // el rendimiento ya llega como renta
   });
   // 22-nov-2026 (Santiago: "quiero dejar Puerto Madero para uso propio y me
   // sigue hablando de los ingresos… no puedo editar esa renta"). En el paso 1
@@ -951,7 +951,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   // debería poder elegir en el ingreso nuevo los activos existentes, y poner
   // cuánto se valoriza"). Un ingreso futuro puede salir de un activo tuyo;
   // si trae valorización, se aplica a ese activo.
-  fut.ingresos.forEach((x) => { const a = x.activoId && activos.find((y) => y.id === x.activoId); if (a && x.valorizacionNomPct != null) a.crec = x.valorizacionNomPct / 100; });
+  fut.ingresos.forEach((x) => { const a = x.activoId && activos.find((y) => y.id === x.activoId); if (a && x.valorizacionNomPct != null) { a.crec = x.valorizacionNomPct / 100; a.crecOrigen = "escenario"; } });
   fut.activos.forEach((x, k) => todos.push({ id: "futuro_" + k, nombre: x.nombre, clase: x.clase === "inmueble" ? "inmueble" : "otro", fuentesPago: x.fuentesPago, saltos: x.valorAlTerminar > 0 ? [{ t: x.entrega, valor: x.valorAlTerminar }] : [], valor: 0, crec: x.crec, entrega: x.entrega, pagos: x.pagos, usd: false, invertible: true, rentaNuevaAnual: x.rentaMensual * 12, rentaDesdeMes: 12 * (Math.max(1, x.rentaDesde) - 1) }));
   let expUSD = canasta.crecimiento > 0;
   for (let t = 1; t <= N; t++) {

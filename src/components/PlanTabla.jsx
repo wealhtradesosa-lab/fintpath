@@ -668,7 +668,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   // dice a qué tasa se valoriza y de dónde sale esa tasa; si es el supuesto de la app (en propiedad raíz, solo la inflación), se puede cambiar.
   // 10-dic-2026: bajo cada activo de «Tus activos», cuánto vale, cuánto se valoriza y sus gastos conectados (si las casillas muestran su renta).
   const lineaActivo = (x, noPaga) => {
-    const v = subValor(x), jv = sel, vale = (x.val || [])[jv] || 0, gc = ((x.co || [])[jv]) || 0;
+    const v = subValor(x), jv = sel, dj = enHoy && M.defl ? M.defl[jv] || 1 : 1, vale = ((x.val || [])[jv] || 0) / dj, gc = (((x.co || [])[jv]) || 0) / dj; // en «pesos de hoy», igual que las casillas (Codex, PR 214)
     if (!v && !(vale > 0.5) && !(gc > 0.5)) return null;
     return <div style={{ margin: "-4px 0 4px 14px", fontSize: 12, color: C.tx2, lineHeight: 1.5 }}>
       {!noPaga && vale > 0.5 ? <>{tx(`Vale ${plata(vale)} al terminar ${AN[jv]}`, `Worth ${plata(vale)} at the end of ${AN[jv]}`)}{v || gc > 0.5 ? " · " : ""}</> : null}
@@ -682,7 +682,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     const inf = Number(inflacionDe(r)) || 0;
     const txt = Math.abs(pct) < 0.05 ? tx("No se valoriza", "No appreciation") : tx(`Se valoriza ${pct.toLocaleString("es-CO", { maximumFractionDigits: 1 })} % al año`, `Appreciates ${pct.toFixed(1)}% a year`);
     const o = x.crecOrigen;
-    const origen = !inv ? "" : o === "escenario" ? tx(" (lo que pusiste en este escenario)", " (set in this scenario)") : o === "patrimonio" ? tx(" (lo que escribiste en Patrimonio)", " (your figure)") : o === "plano" ? tx(" (te paga su rendimiento; el capital no sube)", " (pays its return; capital stays flat)") : x.clase === "inmueble" || x.clase === "vivienda" ? tx(` (supuesto de la app: solo la inflación, ${inf.toLocaleString("es-CO")} %)`, " (app assumption: inflation only)") : tx(" (supuesto de la app)", " (app assumption)");
+    const origen = !inv ? "" : o === "escenario" ? tx(" (lo que pusiste en este escenario)", " (set in this scenario)") : o === "patrimonio" ? tx(" (lo que escribiste en Patrimonio)", " (your figure)") : o === "plano" ? tx(" (te paga su rendimiento; el capital no sube)", " (pays its return; capital stays flat)") : o === "renta" ? tx(" (lo que rinde ya te llega como renta)", " (its return already pays you as income)") : x.clase === "inmueble" || x.clase === "vivienda" ? tx(` (supuesto de la app: solo la inflación, ${inf.toLocaleString("es-CO")} %)`, " (app assumption: inflation only)") : tx(" (supuesto de la app)", " (app assumption)");
     const cambiar = inv && onIrPatrimonio && !demo && (o === "app" || o === "patrimonio");
     return <>{txt}{origen}{cambiar ? <> · <button type="button" style={{ ...lnk, padding: "4px 2px", fontSize: 12 }} onClick={onIrPatrimonio}>{tx("Cambiarla en Patrimonio", "Change it in Assets")}</button></> : null}</>;
   };
