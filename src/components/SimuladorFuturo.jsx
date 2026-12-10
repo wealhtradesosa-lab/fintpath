@@ -488,12 +488,12 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
     if (esUS()) return null;
     const u = usuarioFuturo(user, filas);
     const año12 = metricasPromedioAño({ ingresos: u.ingresos, gastos: u.gas, deudas: u.deu, inv: u.inv, trm: user.trm }, { retencionMensual: impFut.rete / 12, impuestoNeto: impFut.neto / 12, trm: user.trm });
-    const idx = idxRegimen.length ? idxRegimen : MESES.map((_, i) => i);
+    const idx = mesFoco ? [mesFoco - 1] : (idxRegimen.length ? idxRegimen : MESES.map((_, i) => i));
     const prom = (k) => idx.reduce((t, i) => t + (Number(año12.meses[i]?.[k]) || 0), 0) / idx.length;
     const ip = prom("ip"), ob = prom("ob"), fl = prom("fl"), obEsencial = prom("obEsencial") || ob;
     const mes = { ip, ob, fl, obEsencial, patrimonioNeto: año12.patrimonioNeto };
     return { mes: { ...mes, nivel: nivelLibertad(mes) }, año: año12, mesMedido: idx[0] + 1 };
-  }, [user, filas, impFut, idxRegimen.join(",")]);
+  }, [user, filas, impFut, idxRegimen.join(","), mesFoco]);
   const foco = mesFoco ? porMes[mesFoco - 1] : null;
   const vista = foco || tipico;
   const maxAbs = Math.max(1, ...porMes.map((m) => Math.abs(m.queda)));
@@ -861,6 +861,30 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         </div>}
 
         {paso === "resultado" && (<>
+        {/* 10-dic-2026 (Santiago: "poder elegir el mes donde quiere ver cómo está ese mes en cuanto a la
+            barra de bienestar y entradas y salidas, como pasa en el año presente"). */}
+        <div style={{ ...card, padding: "12px 16px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span style={{ ...F.h3, fontSize: 13 }}>{tx("¿Qué mes quieres ver?", "Which month do you want to see?")}</span>
+            <div role="tablist" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+              {[null, ...MESES.map((m) => m.v)].map((v) => {
+                const a = (mesFoco || null) === v;
+                const falta = v ? porMes[v - 1].queda < -0.5 : false;
+                return (
+                  <button key={v || "tip"} type="button" role="tab" aria-selected={a} onClick={() => setMesFoco(v)}
+                    style={{ padding: "5px 10px", borderRadius: R.pill, cursor: "pointer", fontSize: 12, fontWeight: a ? 700 : 500,
+                      background: a ? C.text : "transparent", color: a ? C.surface : falta ? C.danger : C.text,
+                      border: `1px solid ${a ? C.text : falta ? "rgba(255,80,0,0.45)" : C.border}` }}>
+                    {v ? mesL(v).slice(0, 3) : tx("Mes típico", "Typical month")}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div style={{ ...F.caption, marginTop: 6 }}>{mesFoco
+            ? tx(`Todo lo de abajo muestra ${mesF(mesFoco)} de ${año}: la respuesta, la barra de bienestar y por dónde se va tu dinero.`, `Everything below shows ${mesL(mesFoco)} ${año}: the answer, the wellbeing bar and where your money goes.`)
+            : tx(`Todo lo de abajo muestra el mes típico de ${año}. Los meses en rojo son los que faltan.`, `Everything below shows a typical month of ${año}. Months in red are short.`)}</div>
+        </div>
         {/* ── Veredicto ── */}
         <div style={card} ref={veredictoRef}>
           {/* ── 1 · La respuesta ── */}
@@ -982,7 +1006,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         </div>
 
           {/* ── ¿Y si…? Sliders y gráfica del año, como en Este año ── */}
-          <SimYSi porMes={porMes} año={año} />
+          <SimYSi porMes={porMes} año={año} mesFoco={mesFoco} onMes={setMesFoco} />
 
           {metFut && metFut.mes.ob > 0 && (
             <div style={{ marginBottom: 20 }}>
@@ -1601,7 +1625,7 @@ function GrupoImpuestos({ pago, año, porMes, onNavigate, onVerMes }) {
 // 10-dic-2026: las mismas perillas y la misma lectura que el simulador de este año, para el año
 // simulado. Cada ítem se mueve sobre su monto del mes típico; la gráfica muestra lo que entra y lo
 // que sale cada mes, y marca los meses en que falta.
-function SimYSi({ porMes, año }) {
+function SimYSi({ porMes, año, mesFoco = null, onMes }) {
   const datos = porMes.map((m) => ({ m: mesL(m.mes).slice(0, 3), entra: Math.round(m.ingresos - m.retencion), sale: Math.round(m.egresos) }));
   const faltan = porMes.filter((m) => m.queda < -0.5);
   const totalFalta = faltan.reduce((a, m) => a - m.queda, 0);
@@ -1610,8 +1634,9 @@ function SimYSi({ porMes, año }) {
       <div style={{ fontSize: 16, fontWeight: 600, color: C.text }}>{tx("Cómo se comporta tu año: lo que entra y lo que sale", "How your year behaves: what comes in and what goes out")}</div>
       <div style={{ ...F.caption, marginBottom: 8 }}>{tx(`Cada mes de ${año}, al mes`, `Each month of ${año}`)}</div>
       <ResponsiveContainer width="100%" height={260}>
-        <AreaChart data={datos}>
+        <AreaChart data={datos} onClick={(e) => { const i = e && e.activeTooltipIndex; if (onMes && i != null) onMes(Number(i) + 1); }} style={{ cursor: onMes ? "pointer" : undefined }}>
           <ChartGradients />
+          {mesFoco && <ReferenceLine x={datos[mesFoco - 1]?.m} stroke={C.text} strokeDasharray="4 4" />}
           <CartesianGrid {...gridProps} />
           <XAxis dataKey="m" {...axisProps} />
           <YAxis {...axisProps} width={104} tickFormatter={(v) => fm(v).replace(/ /g, "\u00A0")} />
