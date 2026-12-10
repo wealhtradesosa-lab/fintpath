@@ -60,6 +60,30 @@ export function filasDelPlan(r) {
   return { N, ing, act, gas, deu, gasAct, entra: F.map((f, j) => f.ingresos / 12 + coT[j]), sale: F.map((f, j) => f.gastos / 12 + coT[j]), imp: F.map((f) => (f.impuesto || 0) / 12), queda: F.map((f) => f.cf / 12), falta: F.map((f) => f.faltaSinCubrir || 0), pat: F.map((f) => f.patrimonio), deuda: F.map((f) => f.deuda || 0), activos: F.map((f) => f.activos || 0), deflFin: F.map((f) => f.deflactor || 1), defl: F.map((f) => f.deflactorFlujo || 1) };
 }
 
+/** 10-dic-2026 (Santiago: "en 2029 no me da para vivir y no es claro identificar por qué"; "me dice que genero −32 MM al mes").
+ *  Compara el flujo de caja del año j con el del año anterior, partida por partida (al año, con los precios de cada año):
+ *  qué ingreso dejó de entrar o bajó, qué gasto, cuota o impuesto empezó o subió. `efecto` es lo que esa partida le suma (+) o
+ *  le resta (−) al flujo. Las partidas pequeñas (inflación y ajustes) van juntas en «resto». */
+export function porQueCambiaFlujo(M, j, defl = () => 1) {
+  if (!M || !(j >= 1) || j >= M.N) return null;
+  // `defl(k)`: en «pesos de hoy», cada año se lleva a pesos de hoy ANTES de comparar (Codex, PR 210).
+  const anual = (v, k) => ((v && v[k]) || 0) * 12 / (defl(k) || 1);
+  const partidas = [];
+  const pon = (grupo, nombre, v, signo) => { const a = anual(v, j - 1), b = anual(v, j); if (Math.abs(b - a) > 0.5) partidas.push({ grupo, nombre, antes: a, ahora: b, efecto: signo * (b - a) }); };
+  (M.ing || []).forEach((x) => pon("ingreso", x.nombre, x.v, 1));
+  (M.act || []).forEach((x) => { const v = (x.v || []).map((q, k) => q + ((x.co && x.co[k]) || 0)); if (v.some((q) => q > 0.5)) pon("ingreso", tx(`Renta — ${x.nombre}`, `Income — ${x.nombre}`), v, 1); });
+  (M.gas || []).forEach((x) => pon("gasto", x.nombre, x.v, -1));
+  (M.gasAct || []).forEach((x) => pon("gasto", x.nombre, x.v, -1));
+  (M.deu || []).forEach((x) => pon("deuda", x.nombre, x.v, -1));
+  pon("impuesto", tx("Impuestos (estimado)", "Taxes (estimate)"), M.imp, -1);
+  const antes = anual(M.queda, j - 1), ahora = anual(M.queda, j), cambio = ahora - antes;
+  partidas.sort((a, b) => Math.abs(b.efecto) - Math.abs(a.efecto));
+  const umbral = Math.max(1, Math.abs(cambio) * 0.03);
+  const grandes = partidas.filter((q) => Math.abs(q.efecto) >= umbral).slice(0, 8);
+  const explicado = grandes.reduce((t0, q) => t0 + q.efecto, 0);
+  return { antes, ahora, cambio, partidas: grandes, resto: cambio - explicado };
+}
+
 /** La propiedad raíz del formulario, en lo que entiende el motor (plata en pesos de hoy). */
 export function armarPropiedadRaiz(f, anio, fac = 1) {
   const pr = { tipo: f.prTipo, plazo: Number(f.prPlazo) || 0, valEntregaPct: pct(f.prValE) || 0, rentaMensual: f.prFinal === "usa" ? 0 : leer(f.prRenta) / fac, final: f.prTipo === "asociativo" || f.prFinal === "vende" ? "vende" : "queda", vendeEn: Number(f.prVendeEn) || 0, repite: f.prRepite === "si", destino: f.prDestino, ventaModo: "pct" };
@@ -148,6 +172,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const [rm, setRm] = useState(null); // parte de «lo que te sobra cada mes» que se está escribiendo: { i, tipo, id, monto, nombre }
   const [verImp, setVerImp] = useState(false);
   const [vtaEd, setVtaEd] = useState(null), [vtaTxt, setVtaTxt] = useState("");
+  const [porQue, setPorQue] = useState(null); // 10-dic-2026: año cuyo cambio de flujo se explica (índice de la tabla)
   const [vgDesde, setVgDesde] = useState("1");
   const [edita, setEdita] = useState(null);
   const [editaR, setEditaR] = useState(null); // aporte («Invertirle más dinero») que se está editando   // 28-nov-2026 (Santiago: "lo que uno cree nuevo en las tablas… debe poder editarse, borrarse")
@@ -638,6 +663,33 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     : <button type="button" style={lnk} aria-label={aria} onClick={() => { setVtaEd(clave); setVtaTxt(actual > 0.5 || (actual === 0 && String(clave).startsWith("cf:")) ? miles(Math.round(actual)) : ""); }}>{etiqueta}</button>);
   const Linea = ({ a, b, fuerte, color, quitar }) => <div style={{ display: "flex", justifyContent: "space-between", gap: 16, fontSize: 14, fontWeight: fuerte ? 600 : 400, color: color || C.tx, alignItems: "center" }}><span>{a}{quitar ? " " : null}{quitar ? <button type="button" style={lnk} onClick={quitar}>{tx("Quitar", "Remove")}</button> : null}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{b}</span></div>;
   const corte = <div style={{ flex: "1 1 100%", height: 0 }} />;
+  // 10-dic-2026 (Santiago: "en 2029 no me da para vivir y no es claro identificar por qué"). Qué cambió frente al año anterior.
+  const panelPorQue = (j, enAnio) => {
+    const dv = enHoy && M.defl ? (k) => M.defl[k] || 1 : () => 1, y0 = AN[j - 1], y1 = AN[j];
+    const d = porQueCambiaFlujo(M, j, dv); if (!d) return null;
+    const A = (v) => plata(Math.abs(v));
+    const estado = (v, k) => (v >= 0 ? tx(`te sobran ${A(v, k)}`, `${A(v, k)} surplus`) : tx(`te faltan ${A(v, k)}`, `${A(v, k)} short`));
+    const frase = (q) => {
+      const a = A(q.antes), b = A(q.ahora);
+      if (q.grupo === "ingreso") return q.ahora < 0.5 ? tx(`${q.nombre}: deja de entrar (en ${y0} eran ${a} en el año)`, `${q.nombre}: stops (${a} in ${y0})`) : q.antes < 0.5 ? tx(`${q.nombre}: empieza a entrar (${b} en el año)`, `${q.nombre}: starts (${b})`) : tx(`${q.nombre}: pasa de ${a} a ${b} en el año`, `${q.nombre}: from ${a} to ${b}`);
+      const que = q.grupo === "deuda" ? tx("cuota de ", "payment on ") : "";
+      return q.ahora < 0.5 ? tx(`${que}${q.nombre}: deja de salir (en ${y0} eran ${a} en el año)`, `${que}${q.nombre}: ends (${a} in ${y0})`) : q.antes < 0.5 ? tx(`${que}${q.nombre}: empieza (${b} en el año)`, `${que}${q.nombre}: starts (${b})`) : tx(`${que}${q.nombre}: pasa de ${a} a ${b} en el año`, `${que}${q.nombre}: from ${a} to ${b}`);
+    };
+    const c = cuenta[j] || {};
+    return <div role="region" aria-label={tx(`Por qué cambia tu flujo de ${y1}`, `Why your ${y1} cash flow changes`)} style={{ margin: "4px 0 10px", border: `1px solid ${d.ahora < -0.5 ? "rgba(255,80,0,0.55)" : C.bd2}`, borderRadius: 10, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6, maxWidth: 820 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
+        <div style={{ fontSize: 15, fontWeight: 600, color: C.tx }}>{tx(`¿Por qué cambia tu flujo en ${y1}?`, `Why does your cash flow change in ${y1}?`)}</div>
+        <button type="button" style={lnk} onClick={() => setPorQue(null)}>{tx("Cerrar", "Close")}</button></div>
+      <div style={{ fontSize: 13, color: C.tx2, lineHeight: 1.5 }}>{tx(`En ${y0} ${estado(d.antes, j - 1)} en el año. En ${y1} ${estado(d.ahora, j)}. Cifras del año completo${enHoy ? ", en pesos de hoy" : ", con los precios de cada año"}.`, `In ${y0}: ${estado(d.antes, j - 1)} for the year. In ${y1}: ${estado(d.ahora, j)}.`)}</div>
+      <div style={{ fontSize: 13, fontWeight: 600, color: C.tx, marginTop: 4 }}>{tx(`Lo que cambió de ${y0} a ${y1}:`, `What changed from ${y0} to ${y1}:`)}</div>
+      {d.partidas.map((q, k) => <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 16, fontSize: 13, color: C.tx, lineHeight: 1.45 }}><span style={{ minWidth: 0 }}>{frase(q)}</span><span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: q.efecto < 0 ? C.rd : C.gn, fontWeight: 600 }}>{q.efecto < 0 ? "−" : "+"}{A(q.efecto)}</span></div>)}
+      {Math.abs(d.resto) > 0.5 ? <div style={{ display: "flex", justifyContent: "space-between", gap: 16, fontSize: 13, color: C.tx2 }}><span>{tx("Otros cambios menores (inflación y ajustes de cada año)", "Other minor changes (inflation and yearly adjustments)")}</span><span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{d.resto < 0 ? "−" : "+"}{A(d.resto)}</span></div> : null}
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 16, fontSize: 14, fontWeight: 600, color: C.tx, borderTop: `1px solid ${C.bd}`, paddingTop: 6 }}><span>{tx(`= Cambio en tu flujo del año`, `= Change in your yearly cash flow`)}</span><span style={{ fontVariantNumeric: "tabular-nums", color: d.cambio < 0 ? C.rd : C.gn }}>{d.cambio < 0 ? "−" : "+"}{A(d.cambio)}</span></div>
+      {d.ahora < -0.5 ? <div style={{ fontSize: 12.5, color: C.tx2, lineHeight: 1.5 }}>{(c.faltaSinCubrir || 0) > 0.5 || (M.falta[j] || 0) > 0.5
+        ? tx(`Tu capital disponible no alcanza a cubrir lo que falta en ${y1}.`, `Your available capital does not cover the ${y1} shortfall.`)
+        : tx(`Lo que falta en ${y1} sale de tu capital disponible de ese año${(c.pasa || 0) > 0.5 ? `, y aun así pasan ${plata(c.pasa / dv(j))} a ${AN[j + 1] || y1 + 1}` : ""}.`, `The ${y1} shortfall comes out of that year's available capital.`)}</div> : null}
+    </div>;
+  };
   const T = f.prTipo, prVende = T === "asociativo" || f.prFinal === "vende";
 
   return <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -748,7 +800,8 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
             <div style={{ fontSize: 12, color: C.tx2, lineHeight: 1.5, marginTop: 4 }}>{tx(`Se calcula con las reglas de hoy${imp.calibrado ? ", ajustado a lo que pagaste en tu declaración real" : ""}. Por lo que vendes: ${Math.round(TARIFA_GO * 100)} % de la ganancia (venta menos lo que te costó, según Patrimonio), suponiendo que lo tuviste dos años o más. No aplica el ajuste del costo por inflación ni beneficios como el de vivienda: con ellos puede ser menos. Los impuestos en otro país no se calculan: los escribes tú con tu contador, por cada inversión en otra moneda, y se descuentan del de Colombia hasta donde Colombia cobra por lo mismo. Es una estimación automática con los datos que cargaste, para planear: no es asesoría tributaria ni sirve para declarar. Los valores reales los debe calcular tu contador; FINPATHIA no se hace responsable por decisiones tomadas con estas cifras.`, "Calculated with today's rules. It excludes tax on asset sales and foreign taxes. A planning estimate, not for filing.")}</div>
           </div>; })() : null}</div> : null}
       <Fila fuerte linea nombre={tx("− Egresos al mes", "− Monthly outflows")} sub={tx(imp && imp.detalle && imp.detalle.length ? "Gastos, cuotas de deudas e impuestos de cada año, divididos en 12" : "Gastos y cuotas de deudas de cada año, divididos en 12", "Each year's expenses, debt payments and taxes, divided by 12")} celdas={cels(M.sale, { fuerte: true })} />
-      <Fila fuerte grande nombre={tx("= Flujo de caja al mes", "= Monthly cash flow")} sub={tx("Ingresos menos egresos. En verde, te sobra; en rojo, te falta", "Income minus outflows. Green: surplus; red: shortfall")} celdas={cels(M.queda, { res: true, alto: 52 })} />
+      <Fila fuerte grande nombre={tx("= Flujo de caja al mes", "= Monthly cash flow")} sub={tx("Ingresos menos egresos. En verde, te sobra; en rojo, te falta. Toca un año para ver por qué cambia frente al anterior.", "Income minus outflows. Green: surplus; red: shortfall. Tap a year to see why it changes from the previous one.")} celdas={cels(M.queda, { res: true, alto: 52, cada: (v, j) => (j > 0 ? { onClick: () => setPorQue((q) => (q === j ? null : j)), aria: tx(`Ver por qué cambia tu flujo de ${AN[j]}`, `See why your ${AN[j]} cash flow changes`) } : {}) })} />
+      {porQue != null ? panelPorQue(porQue) : null}
     </div></div></section>
     </DefCtx.Provider>
 
@@ -838,7 +891,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
                   : <>{tx(`Rinde ${String(tasaP).replace(".", ",")} % al año`, `Earns ${tasaP}% a year`)}{cfg.reservaTasaPct == null || cfg.reservaTasaPct === "" ? tx(" (como un CDT)", " (like a CD)") : ""}{demo ? null : <button type="button" style={lnk} onClick={() => { setVtaEd("rvt"); setVtaTxt(String(tasaP).replace(".", ",")); }}>{tx("Cambiar la tasa", "Change the rate")}</button>}</>}</span>
               </div>; })() : null}
             {card("capital", r.sinAutomaticos ? "B" : "A", r.sinAutomaticos ? tx(`De ventas te llegan en ${y}`, `From sales in ${y}`) : traes ? tx(`De ventas y lo que traes de ${y - 1}`, `From sales and carried from ${y - 1}`) : tx("De ventas te quedan", "Left from sales"), plata(r.sinAutomaticos ? ventasLlega : ya), r.sinAutomaticos && !(ventasLlega > 0.5) ? tx(`En ${y} no vendes nada`, `Nothing sold in ${y}`) : tx("¿Qué haces con esto? Toca aquí", "What do you do with it? Tap here"))}
-            {card("mes", r.sinAutomaticos ? "C" : "B", tx("De flujo de caja te sobran", "Cash-flow surplus"), `${plata(sobraM)} ${tx("al mes", "a month")}`, tx("¿Qué haces con esto? Toca aquí", "What do you do with it? Tap here"))}
+            {card("mes", r.sinAutomaticos ? "C" : "B", (g.faltaMes || 0) > 0.5 && sobraM > 0.5 ? tx("De lo apartado para vivir no usas", "Unused from the living set-aside") : tx("De flujo de caja te sobran", "Cash-flow surplus"), `${plata(sobraM)} ${tx("al mes", "a month")}`, (g.faltaMes || 0) > 0.5 && sobraM > 0.5 ? tx(`Porque lo que inviertes en ${y} te paga durante el año. ¿Qué haces con esto? Toca aquí`, "What do you do with it? Tap here") : tx("¿Qué haces con esto? Toca aquí", "What do you do with it? Tap here"))}
           </div>
         </div>; })()}
       {(vista2 || (Math.max(0, usable) > 1 || movidas.length ? "capital" : "mes")) === "mes" && edita == null && editaR == null ? null : !hayCapital && edita == null && editaR == null ? <div style={{ fontSize: 14, lineHeight: 1.55, color: C.tx }}>{tx(`En ${y} no tienes capital disponible para repartir. Aparece cuando vendes o liquidas algo en la tabla de arriba, o cuando te sobra plata de un año anterior. Elige otro año con los botones.`, `In ${y} you have no available capital to allocate. It appears when you sell something in the table above, or when money is left from an earlier year. Pick another year with the buttons.`)}</div>
@@ -861,7 +914,12 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
                 {pd > 0.5 ? <div style={{ paddingLeft: 14, fontSize: 12.5, color: C.tx2 }}>{tx(`Vale ${plata(l.monto + pd)}; con la venta pagas ${plata(pd)} de su deuda y te llega lo de la derecha.`, `Worth ${plata(l.monto + pd)}; the sale pays ${plata(pd)} of its debt.`)}</div> : null}
                 {sueltas.map((d) => <div key={d.id} style={{ paddingLeft: 14, fontSize: 12.5, color: C.am, lineHeight: 1.45 }}>{tx(`«${d.nombre}» (debes hoy ${plata(d.saldo || 0)}) no está conectada a ${l.nombre}: con la venta no se paga y su cuota sigue.`, `"${d.nombre}" isn't linked to ${l.nombre}: the sale doesn't pay it.`)} {demo ? null : <button type="button" style={{ ...lnk, fontSize: 12.5 }} onClick={() => pon((p) => ({ deudaDe: { ...(p.deudaDe || {}), [d.id]: l.id } }))}>{tx("Pagarla con esta venta", "Pay it with this sale")}</button>}</div>)}
               </div>; })}
-            {g.faltaMes > 0.5 ? <Linea a={tx(`− Apartas para lo que te falta para vivir en ${y}`, `− Set aside for your ${y} living shortfall`)} b={plata(g.faltaMes)} /> : null}
+            {g.faltaMes > 0.5 ? <Linea a={tx(`− Apartas para vivir en ${y}`, `− Set aside for living in ${y}`)} b={plata(g.faltaMes)} /> : null}
+            {/* 10-dic-2026 (Santiago: "por un lado me dice que necesito 372 MM para cubrir gastos y después en la tabla me sigue saliendo que falta 52 MM").
+                Lo apartado se calcula antes de lo que inviertes ese año; lo que esas inversiones pagan durante el año devuelve parte. */}
+            {g.faltaMes > 0.5 ? (() => { const neto = Math.max(0, -(Number(g.flujo) || 0)), vuelve = Math.max(0, g.faltaMes - neto); return vuelve > 0.5 ? <div style={{ fontSize: 12.5, color: C.tx2, lineHeight: 1.5, margin: "-2px 0 4px" }}>
+              {tx(`Es lo que te faltaría sin lo que inviertes en ${y}. Esa inversión te paga ${plata(vuelve)} durante el año (${plata(vuelve / 12)} al mes), así que lo que de verdad te falta para vivir es ${plata(neto)}: es el «No alcanza» de la tabla. Lo que no uses de lo apartado vuelve a tu Reserva disponible.`, `It's what you'd be short without your ${y} investment, which pays ${plata(vuelve)} during the year; your real shortfall is ${plata(neto)}.`)}
+            </div> : null; })() : null}
             <div style={{ borderTop: `1px solid ${C.bd2}`, margin: "2px 0" }} />
             {/* 6-dic-2026 (Santiago: "el 437 y el 600 deberían estar con la misma jerarquía para ver fácilmente qué se hizo con la plata").
                 Primero la plata del año; luego, en una sola lista numerada, lo que haces con ella: pagos de deuda en rojo, inversiones en amarillo. */}
@@ -1074,12 +1132,22 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     <section style={tarjeta}><div style={{ overflowX: "auto" }}><div style={cajaTabla}>
       <Anios />
       <T2 sub={tx("Plata para invertir, pagar deudas o guardar. Aquí las cifras son del año completo, no del mes.", "Money to invest, pay debts or keep. These are full-year figures, not monthly.")}>{tx("Así queda cada año: tu capital disponible", "How each year ends up: your available capital")}</T2>
-      <Fila nombre={tx("Traes del año anterior", "Carried from the previous year")} celdas={cels(cuenta.map((x) => x.antes), { caja: true })} />
+      <Fila nombre={tx("Traes del año anterior", "Carried from the previous year")} sub={r.sinAutomaticos && Number(r.tasaReserva) > 0 ? tx(`Lo que pasó del año anterior, más lo que rindió en tu Reserva disponible (${(Number(r.tasaReserva) * 100).toLocaleString("es-CO", { maximumFractionDigits: 1 })} % al año)`, `What carried over, plus what it earned in your available reserve`) : undefined} celdas={cels(cuenta.map((x) => x.antes), { caja: true })} />
       <Fila nombre={tx("+ Te llega por ventas y retiros", "+ From sales and withdrawals")} celdas={cels(cuenta.map((x) => x.llega), { caja: true })} />
-      <Fila nombre={tx("+ Te sobra o − te falta en el año", "+ Surplus or − shortfall during the year")} sub={tx("Tu flujo de caja al mes, por 12. Si te falta, sale de tu capital de ese año.", "Your monthly cash flow, times 12. A shortfall comes out of that year's capital.")} celdas={cels(cuenta.map((x) => x.flujo), { caja: true, cada: (v) => (v < -0.5 ? { tag: tx("Te falta", "Short"), tagColor: C.rd } : {}) })} />
+      <Fila nombre={tx("+ Lo que te sobra de tus ingresos, o − lo que no alcanzan a cubrir", "+ What your income leaves over, or − what it doesn't cover")} sub={tx("Tus ingresos del año menos tus gastos, cuotas e impuestos. Si no alcanzan, la diferencia sale de tu capital disponible. Toca un año para ver por qué cambia.", "Your yearly income minus spending, payments and taxes. Any shortfall comes out of your available capital. Tap a year to see why it changes.")} celdas={cels(cuenta.map((x) => x.flujo), { caja: true, cada: (v, j) => ({ ...(v < -0.5 ? { tag: tx("No alcanza", "Short"), tagColor: C.rd } : {}), ...(j > 0 ? { onClick: () => setPorQue((q) => (q === j ? null : j)), aria: tx(`Ver por qué cambia tu flujo de ${AN[j]}`, `See why your ${AN[j]} cash flow changes`) } : {}) }) })} />
+      {porQue != null ? panelPorQue(porQue, true) : null}
       <Fila nombre={tx("− Pagos, deudas y gastos que haces", "− Payments, debts and spending")} sub={tx("Lo que pagas de tu capital, más lo que gastas o abonas de lo que te sobra al mes", "Paid from capital, plus spending or debt payments from your monthly surplus")} celdas={cels(cuenta.map((x) => (x.comprometido || 0) + repDe(x, (q) => q.tipo === "gasto" || q.tipo === "deuda")), { caja: true })} />
       <Fila nombre={tx("− Inviertes ese año", "− Invested that year")} sub={tx("De tu capital, más lo que mandas a inversiones de lo que te sobra al mes", "From capital, plus what you send to investments from your monthly surplus")} celdas={cels(cuenta.map((x) => (x.movido || 0) + repDe(x, (q) => q.tipo === "inversion")), { caja: true })} />
       <Fila fuerte grande linea nombre={tx("= Pasa al año siguiente", "= Carries to next year")} sub={tx("Como capital disponible", "As available capital")} celdas={cels(cuenta.map((x) => x.pasa), { res: true, alto: 52 })} />
+      {(() => { const c = cuenta[sel] || {}, y = AN[sel], fl = Number(c.flujo) || 0; if (!(fl < -0.5)) return null;
+        // 10-dic-2026 (Santiago: "me dice que me faltan 360 MM pero que me sobran 308 MM"). Una sola frase que une las dos cifras.
+        const cubre = !((Number(c.faltaSinCubrir) || 0) > 0.5) && (Number(c.pasa) || 0) > -0.5;
+        return <div role="note" style={{ fontSize: 13.5, color: C.tx, lineHeight: 1.55, border: `1px solid ${cubre ? C.bd2 : "rgba(255,80,0,0.55)"}`, borderRadius: 10, padding: "10px 14px", margin: "8px 0 4px", maxWidth: 820 }}>
+          {tx(`En ${y} tus ingresos no alcanzan a cubrir tus gastos, cuotas e impuestos: faltan ${plata(-fl)} en el año (${plata(-fl / 12)} al mes). `, `In ${y} your income doesn't cover spending, payments and taxes: ${plata(-fl)} short for the year. `)}
+          {cubre
+            ? tx(`Lo cubres con tu capital disponible (${[(Number(c.antes) || 0) > 0.5 ? "lo que traías" : "", (Number(c.llega) || 0) > 0.5 ? "lo que te llega por ventas y retiros" : ""].filter(Boolean).join(" y ") || "lo que tienes"}) y te quedan ${plata(Number(c.pasa) || 0)} para ${AN[sel + 1] || y + 1}.`, `Your available capital covers it, and ${plata(Number(c.pasa) || 0)} carries to next year.`)
+            : tx(`Tu capital disponible no alcanza a cubrirlo: faltan ${plata(Number(c.faltaSinCubrir) || 0)}.`, `Your available capital doesn't cover it.`)}
+        </div>; })()}
       <div style={{ marginTop: 16, paddingTop: 14, borderTop: `2px solid ${C.bd2}` }}><T2 sub={tx("Lo que valen tus inversiones menos lo que debes.", "What your investments are worth minus what you owe.")}>{tx("Lo que tienes al terminar cada año", "What you have at the end of each year")}</T2></div>
       <Bloque abierto={!!abre.val} alternar={() => setAbre((a) => ({ ...a, val: !a.val }))} nombre={tx("Valor de tus activos", "Value of your assets")} sub={tx(`${M.act.length} activos · valor al terminar cada año, con su valorización`, `${M.act.length} assets · value at the end of each year, with appreciation`)} totales={cels(AN.map((_, j) => M.act.reduce((s, x) => s + x.val[j], 0)), { fuerte: true })}>{M.act.map((x) => <Fila key={x.id} hijo nombre={x.nombre} celdas={cels(x.val, { caja: true })} />)}</Bloque>
       <Fila fuerte nombre={tx("− Tus deudas", "− Your debts")} celdas={cels(AN.map((_, j) => M.act.reduce((s, x) => s + x.val[j], 0) - M.pat[j]).map((v) => (Math.abs(v) < 2 ? 0 : v)), { fuerte: true })} />

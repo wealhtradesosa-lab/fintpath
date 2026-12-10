@@ -78,7 +78,7 @@ describe("Cuando al mes te falta, el paso 2 lo dice primero y explica de dónde 
   });
   it("si de lo apartado sobra, lo dice como «de lo apartado», no como sobra del mes", () => {
     if ((g.mes || 0) > 0.5) { expect(txt).toContain("Te sobra al mes de lo apartado para vivir"); expect(txt).toContain("de lo apartado no usas"); }
-    expect(txt).toContain("+ Te sobra o − te falta en el año");
+    expect(txt).toContain("+ Lo que te sobra de tus ingresos, o − lo que no alcanzan a cubrir");
   });
 });
 
