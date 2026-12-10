@@ -2705,12 +2705,18 @@ export function desglosePatrimonio(r, inflacionPct = inflacionDe(r)) {
   const f = (r && r.filas) || [];
   if (!f.length) return null;
   const d = (t) => Math.pow(1 + n(inflacionPct) / 100, t);
-  let ahorro = 0, rendimiento = 0, inflacion = 0;
+  let ahorro = 0, rendimiento = 0, inflacion = 0, propiedades = 0;
   for (let t = 1; t < f.length; t++) {
     const prev = n(f[t - 1].patrimonio), cur = n(f[t].patrimonio), prod = n(f[t].produce) - n(f[t].ingFuturoSinActivo);
     rendimiento += prod / d(t);
     ahorro += (cur - prev - prod) / d(t);
     inflacion += prev * (1 / d(t - 1) - 1 / d(t));
+    // 10-dic-2026 (Santiago: "¿no se tiene en cuenta la valorización de las propiedades?"). Lo que tus propiedades suben por encima de
+    // la inflación, en pesos de hoy: parte de «lo que rinden tus activos».
+    (f[t].porActivo || []).filter((a) => a && (a.clase === "inmueble" || a.clase === "vivienda")).forEach((a) => {
+      const crece = n(a.crece), ini = n(a.valor) - crece;
+      propiedades += crece / d(t) - Math.max(0, ini) * (1 / d(t - 1) - 1 / d(t));
+    });
   }
   const fin = f[f.length - 1];
   return {
@@ -2718,7 +2724,7 @@ export function desglosePatrimonio(r, inflacionPct = inflacionDe(r)) {
     despuesDelPlan: f[1] ? n(f[1].patrimonio) / d(1) : n(f[0].patrimonio),
     fin: patrimonioFinalHoy(r, inflacionPct),
     anioFin: n(fin.anio),
-    ahorro, rendimiento, inflacion, rendimientoReal: rendimiento - inflacion,
+    ahorro, rendimiento, inflacion, rendimientoReal: rendimiento - inflacion, propiedadesReal: propiedades, hayPropiedades: f.some((x) => (x.porActivo || []).some((a) => a && (a.clase === "inmueble" || a.clase === "vivienda") && n(a.valor) > 0.5)),
     inflacionPct: n(inflacionPct),
   };
 }

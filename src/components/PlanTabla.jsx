@@ -10,7 +10,7 @@ import { mapaConexiones, cuentaDeActivo } from "../lib/conexiones.js";
 import { trmUsable } from "../lib/trm.js";
 import { tx, miles } from "../lib/region.js";
 import { TARIFA_GO } from "../lib/normaGananciaOcasional.js";
-import { supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy } from "../lib/futuro10.js";
+import { supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
 
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", bd2: "rgba(var(--fp-ink),0.2)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
 const plata = (v) => (v < -0.5 ? "−" : "") + "$" + miles(Math.abs(Math.round(v)));
@@ -135,7 +135,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const M = useMemo(() => filasDelPlan(r), [r]);
   const N = M.N, AN = useMemo(() => Array.from({ length: N }, (_, j) => anioCal(j + 1)), [N]);
   const [sel, setSel] = useState(Math.max(0, (Number(anioInicial) || 1) - 1));
-  const [abre, setAbre] = useState({ ing: undefined, inv: true, rei: true, bie: true, gas: undefined, deu: undefined, val: false }); // gas sin decidir: se abre solo si hay gastos que vienen // deu sin decidir: se abre solo si hay una deuda sin cuota ni año de pago
+  const [abre, setAbre] = useState({ ing: undefined, inv: true, rei: true, bie: true, gas: undefined, deu: undefined, val: true }); // gas sin decidir: se abre solo si hay gastos que vienen // deu sin decidir: se abre solo si hay una deuda sin cuota ni año de pago
   const [act, setAct] = useState(null); // { id, j }: la inversión y el año que se están cambiando
   const [f, setF] = useState(FORM0);
   const [aviso, setAviso] = useState(null); // { ok, txt }
@@ -663,6 +663,19 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     : <button type="button" style={lnk} aria-label={aria} onClick={() => { setVtaEd(clave); setVtaTxt(actual > 0.5 || (actual === 0 && String(clave).startsWith("cf:")) ? miles(Math.round(actual)) : ""); }}>{etiqueta}</button>);
   const Linea = ({ a, b, fuerte, color, quitar }) => <div style={{ display: "flex", justifyContent: "space-between", gap: 16, fontSize: 14, fontWeight: fuerte ? 600 : 400, color: color || C.tx, alignItems: "center" }}><span>{a}{quitar ? " " : null}{quitar ? <button type="button" style={lnk} onClick={quitar}>{tx("Quitar", "Remove")}</button> : null}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{b}</span></div>;
   const corte = <div style={{ flex: "1 1 100%", height: 0 }} />;
+  // 10-dic-2026 (Santiago: "conservo Puerto Madero y el escenario no crece mucho; ¿no se tiene en cuenta la valorización?"). Cada activo
+  // dice a qué tasa se valoriza y de dónde sale esa tasa; si es el supuesto de la app (en propiedad raíz, solo la inflación), se puede cambiar.
+  const subValor = (x) => {
+    const j = (x.val || []).findIndex((v, k) => v > 0.5 && (x.cr || [])[k] != null && (x.val[k] - x.cr[k]) > 0.5);
+    if (j < 0) return undefined;
+    const pct = (x.cr[j] / (x.val[j] - x.cr[j])) * 100;
+    const inv = (user.inv || []).find((i) => i && i.id === x.id);
+    const propia = inv && inv.valorizacionPct != null && String(inv.valorizacionPct).trim() !== "" && Number.isFinite(Number(inv.valorizacionPct));
+    const inf = Number(inflacionDe(r)) || 0;
+    const txt = Math.abs(pct) < 0.05 ? tx("No se valoriza", "No appreciation") : tx(`Se valoriza ${pct.toLocaleString("es-CO", { maximumFractionDigits: 1 })} % al año`, `Appreciates ${pct.toFixed(1)}% a year`);
+    const origen = !inv ? "" : propia ? tx(" (lo que escribiste en Patrimonio)", " (your figure)") : x.clase === "inmueble" || x.clase === "vivienda" ? tx(` (supuesto de la app: solo la inflación, ${inf.toLocaleString("es-CO")} %)`, " (app assumption: inflation only)") : tx(" (supuesto de la app)", " (app assumption)");
+    return <>{txt}{origen}{inv && onIrPatrimonio && !demo ? <> · <button type="button" style={{ ...lnk, padding: "4px 2px", fontSize: 12 }} onClick={onIrPatrimonio}>{tx("Cambiarla en Patrimonio", "Change it in Assets")}</button></> : null}</>;
+  };
   // 10-dic-2026 (Santiago: "en 2029 no me da para vivir y no es claro identificar por qué"). Qué cambió frente al año anterior.
   const panelPorQue = (j, enAnio) => {
     const dv = enHoy && M.defl ? (k) => M.defl[k] || 1 : () => 1, y0 = AN[j - 1], y1 = AN[j];
@@ -1149,7 +1162,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
             : tx(`Tu capital disponible no alcanza a cubrirlo: faltan ${plata(Number(c.faltaSinCubrir) || 0)}.`, `Your available capital doesn't cover it.`)}
         </div>; })()}
       <div style={{ marginTop: 16, paddingTop: 14, borderTop: `2px solid ${C.bd2}` }}><T2 sub={tx("Lo que valen tus inversiones menos lo que debes.", "What your investments are worth minus what you owe.")}>{tx("Lo que tienes al terminar cada año", "What you have at the end of each year")}</T2></div>
-      <Bloque abierto={!!abre.val} alternar={() => setAbre((a) => ({ ...a, val: !a.val }))} nombre={tx("Valor de tus activos", "Value of your assets")} sub={tx(`${M.act.length} activos · valor al terminar cada año, con su valorización`, `${M.act.length} assets · value at the end of each year, with appreciation`)} totales={cels(AN.map((_, j) => M.act.reduce((s, x) => s + x.val[j], 0)), { fuerte: true })}>{M.act.map((x) => <Fila key={x.id} hijo nombre={x.nombre} celdas={cels(x.val, { caja: true })} />)}</Bloque>
+      <Bloque abierto={!!abre.val} alternar={() => setAbre((a) => ({ ...a, val: !a.val }))} nombre={tx("Valor de tus activos", "Value of your assets")} sub={tx(`${M.act.length} activos · valor al terminar cada año, con su valorización · ya está sumado en el patrimonio neto`, `${M.act.length} assets · value at the end of each year, with appreciation · already included in net worth`)} totales={cels(AN.map((_, j) => M.act.reduce((s, x) => s + x.val[j], 0)), { fuerte: true })}>{M.act.map((x) => <Fila key={x.id} hijo nombre={x.nombre} sub={subValor(x)} celdas={cels(x.val, { caja: true })} />)}</Bloque>
       <Fila fuerte nombre={tx("− Tus deudas", "− Your debts")} celdas={cels(AN.map((_, j) => M.act.reduce((s, x) => s + x.val[j], 0) - M.pat[j]).map((v) => (Math.abs(v) < 2 ? 0 : v)), { fuerte: true })} />
       <Fila fuerte grande linea nombre={tx("= Patrimonio neto", "= Net worth")} celdas={cels(M.pat, { fuerte: true, caja: true, alto: 52 })} />
     </div></div></section>
