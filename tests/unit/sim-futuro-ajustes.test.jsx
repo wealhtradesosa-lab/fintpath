@@ -29,16 +29,18 @@ import SimuladorFuturo from "../../src/components/SimuladorFuturo.jsx";
 describe("Año entrante sin escenario", () => {
   const user = {
     trm: 4000, owners: [{ id: "own_1", name: "Personal", type: "natural" }],
-    ingresos: [{ id: "i1", nombre: "Arriendo local", categoria: "Arriendo", mensual: 10000000, moneda: "COP", frecuencia: "mensual", rentaPasiva: true }],
-    gastos: { Vivienda: [{ id: "g1", c: "Hogar", m: 6000000, moneda: "COP", frecuencia: "mensual" }] },
+    ingresos: [{ id: "i1", nombre: "Arriendo local", categoria: "Arriendo", mensual: 10000000, moneda: "COP", frecuencia: "mensual", rentaPasiva: true, owner: "own_1" }],
+    gastos: { Vivienda: [{ id: "g1", c: "Hogar", m: 6000000, moneda: "COP", frecuencia: "mensual", owner: "own_1" }] },
     deudas: [], inv: [],
   };
   it("abre «igual que hoy» con sliders y barra, sin pedir crear un escenario", () => {
     const html = renderToStaticMarkup(createElement(SimuladorFuturo, { user, escenarios: [], onUpdate: () => {} }));
     expect(html).toContain("igual que hoy");
     expect(html).not.toContain("Crea un escenario para empezar");
-    expect(html).toContain("Mueve cada valor");
+    expect(html).toContain("Cuánto al mes en 2027"); // el slider va en la misma fila del interruptor
     expect(html).toContain("Arriendo local");
+    expect(html).toContain("Persona natural");
+    expect(html).toContain("Impuesto de renta estimado de 2027");
     expect(html).toContain("1 · Ajusta tu 2027");
     expect(html).toContain("2 · Cómo queda tu 2027");
   });
@@ -46,7 +48,7 @@ describe("Año entrante sin escenario", () => {
     const html = renderToStaticMarkup(createElement(SimuladorFuturo, { user, escenarios: [], onUpdate: () => {}, pasoInicial: "resultado" }));
     expect(html).toContain("Nivel de Libertad");
     expect(html).toContain("lo que entra y lo que sale");
-    expect(html).not.toContain("Mueve cada valor");
+    expect(html).not.toContain("Cuánto al mes en 2027");
   });
   it("un escenario guardado sin cambios no se abre solo", () => {
     const html = renderToStaticMarkup(createElement(SimuladorFuturo, { user, escenarios: [{ id: "e1", nombre: "Mi 2027", año: 2027, cambios: [] }], onUpdate: () => {} }));
