@@ -163,7 +163,8 @@ describe("inversión que se reinvierte: recibir plata de ella o retirar una part
 
 // 27-nov-2026 (Santiago: "quité una inversión por error… debería era más bien como apagarse, por si algo";
 // el lote de la bodega mostraba 17 millones porque la renta de 8,5 estaba en dos aportes).
-describe("apagar en vez de quitar, y aportes con renta repetida", () => {
+// 10-dic-2026 (Santiago: "si ya fue eliminado, ya fue eliminado; no lo muestre más"): lo eliminado no vuelve a aparecer en la tabla.
+describe("lo eliminado no se muestra, y aportes con renta repetida", () => {
   const nueva = { nombre: "CDT", preset: "rfLargo", monto: 500e6, anio: 2, fuente: "venta", pctRecibe: 100 };
   const ap1 = { activoId: "ib", monto: 100e6, anio: 2, fuente: "venta", rentaMensual: 8.5e6, rentaDesdeMes: 12 }, ap2 = { activoId: "ib", monto: 50e6, anio: 3, fuente: "venta", rentaMensual: 8.5e6, rentaDesdeMes: 24 };
   const base = { decisiones: { or: { accion: "termina", desde: 2 } } };
@@ -172,13 +173,13 @@ describe("apagar en vez de quitar, y aportes con renta repetida", () => {
     const off = { ...base, nuevas: [{ preset: "_fuera", _apagada: nueva }] };
     expect(pat(off)).toEqual(pat({ ...base, nuevas: [] }));
     const html = pinta(off);
-    expect(html).toContain("Eliminadas en este escenario (1)"); expect(html).toContain("Inversión nueva: CDT"); expect(html).toContain("Recuperar");
+    expect(html).not.toContain("Eliminadas en este escenario"); expect(html).not.toContain("Recuperar");
     expect(html).not.toContain("Quitar esta inversión");
   });
   it("un aporte apagado cuenta igual que si no estuviera", () => {
     const off = { ...base, reinversiones: [ap1], aportesApagados: [ap2] };
     expect(pat(off)).toEqual(pat({ ...base, reinversiones: [ap1] }));
-    expect(pinta(off)).toContain("Eliminadas en este escenario (1)");
+    expect(pinta(off)).not.toContain("Eliminadas en este escenario");
   });
   it("dos aportes con renta nueva se suman: la tabla muestra el doble", () => {
     const r2 = proyectarFuturo10(user, { ...base, reinversiones: [ap1, ap2] }), r1 = proyectarFuturo10(user, { ...base, reinversiones: [ap1] });
