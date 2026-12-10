@@ -34,7 +34,7 @@ describe("año futuro: interruptores por escenario", () => {
   it("render: muestra apagados tachados y lo nuevo en «Nuevos en tus datos de hoy»", () => {
     // 10-dic-2026: un escenario sin nada tocado ya no se abre solo; este tiene un interruptor guardado.
     const esc = { id: "e1", nombre: "Mi 2027", año: 2027, cambios: [], activos: { "ing:salario": true }, conocidos: ["ing:salario", "gas:Vivienda:arriendo", "gas:Hogar:mayordomos"] };
-    const html = renderToString(createElement(SimuladorFuturo, { user, escenarios: [esc], onUpdate: () => {} }));
+    const html = renderToString(createElement(SimuladorFuturo, { user, escenarios: [esc], onUpdate: () => {}, pasoInicial: "ajustar" }));
     expect(html).toContain("Mayordomos");
     expect(html).toContain("apagado en el simulador de hoy");
     expect(html).toContain("cosa nueva");          // Administración Óscar no estaba al crear el escenario

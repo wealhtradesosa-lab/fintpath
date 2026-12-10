@@ -39,7 +39,14 @@ describe("Año entrante sin escenario", () => {
     expect(html).not.toContain("Crea un escenario para empezar");
     expect(html).toContain("Mueve cada valor");
     expect(html).toContain("Arriendo local");
+    expect(html).toContain("1 · Ajusta tu 2027");
+    expect(html).toContain("2 · Cómo queda tu 2027");
+  });
+  it("«Cómo queda» muestra la respuesta, la barra de bienestar y la gráfica de lo que entra y sale", () => {
+    const html = renderToStaticMarkup(createElement(SimuladorFuturo, { user, escenarios: [], onUpdate: () => {}, pasoInicial: "resultado" }));
     expect(html).toContain("Nivel de Libertad");
+    expect(html).toContain("lo que entra y lo que sale");
+    expect(html).not.toContain("Mueve cada valor");
   });
   it("un escenario guardado sin cambios no se abre solo", () => {
     const html = renderToStaticMarkup(createElement(SimuladorFuturo, { user, escenarios: [{ id: "e1", nombre: "Mi 2027", año: 2027, cambios: [] }], onUpdate: () => {} }));

@@ -347,7 +347,7 @@ export function cuadro(filas, mesesIdx, imp, pagoMes) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNavigate }) {
+export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNavigate, pasoInicial = null }) {
   const añoHoy = getMesActual().año;
   // 10-dic-2026 (Santiago: "empieza con un escenario ya creado cuando uno ni siquiera ha prendido,
   // apagado o modificado nada… no es intuitivo"). Se abre en «tu año entrante igual que hoy», sin
@@ -368,6 +368,10 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const escVirtual = useMemo(() => ({ id: null, nombre: tx(`Mi ${añoHoy + 1}`, `My ${añoHoy + 1}`), año: añoHoy + 1, cambios: [], virtual: true }), [añoHoy]);
   const esc = escenarios.find((e) => e.id === selId) || escVirtual;
   const [editarEsc, setEditarEsc] = useState(false);
+  // 10-dic-2026 (Santiago: "debería estar dividida en 2 secciones: una donde se ajustan cambios y la
+  // otra donde se ve cómo quedó el escenario"). Sin cambios todavía, se abre en «Ajusta»; con un
+  // escenario guardado, en «Cómo queda».
+  const [paso, setPaso] = useState(() => pasoInicial || ([...escenarios].reverse().find(conTrabajo) ? "resultado" : "ajustar"));
   const año = esc?.año || añoHoy + 1;
   const cambiosRaw = esc?.cambios || [];
 
@@ -801,9 +805,25 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
       </div>
 
       {esc && (<>
+        {/* ── Dos secciones: ajustar y ver cómo queda ── */}
+        <div role="tablist" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10, marginBottom: 16 }}>
+          {[
+            ["ajustar", tx(`1 · Ajusta tu ${año}`, `1 · Adjust your ${año}`), tx("Lo que cambia, los sliders y lo que cuenta de hoy", "What changes, the sliders and what counts from today")],
+            ["resultado", tx(`2 · Cómo queda tu ${año}`, `2 · How your ${año} turns out`), tx("La respuesta, la barra de bienestar y las gráficas", "The answer, the wellbeing bar and the charts")],
+          ].map(([id, t, sub]) => {
+            const a = paso === id;
+            return (
+              <button key={id} type="button" role="tab" aria-selected={a} onClick={() => setPaso(id)}
+                style={{ textAlign: "left", padding: "14px 16px", borderRadius: R.lg, cursor: "pointer", background: a ? "rgba(0,200,5,0.10)" : C.surface, border: `2px solid ${a ? C.ok : C.border}`, color: C.text }}>
+                <div style={{ fontSize: 16, fontWeight: 700 }}>{t}</div>
+                <div style={{ ...F.caption, marginTop: 2 }}>{sub}</div>
+              </button>
+            );
+          })}
+        </div>
         {/* Tira fija: el resultado a la vista mientras se edita abajo (10-oct-2026,
             Santiago: "uno le da Terminar y como que no pasa nada"). */}
-        {/* 5-nov-2026 (auditoría móvil): abajo, no arriba; arriba tapaba la barra de la app. */}{!veredictoVisible && <div style={{ position: "fixed", bottom: "max(12px, env(safe-area-inset-bottom))", left: "50%", transform: "translateX(-50%)", width: "min(720px, calc(100vw - 32px))", zIndex: 500, padding: "8px 12px", background: C.surface, border: `1px solid ${vista.queda >= 0 ? Cα.ok25 : "rgba(255,80,0,0.25)"}`, borderRadius: R.md, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, boxShadow: "0 6px 20px rgba(0,0,0,0.35)" }}>
+        {/* 5-nov-2026 (auditoría móvil): abajo, no arriba; arriba tapaba la barra de la app. */}{(paso === "ajustar" || !veredictoVisible) && <div role="button" tabIndex={0} onClick={() => setPaso("resultado")} onKeyDown={(e) => { if (e.key === "Enter") setPaso("resultado"); }} title={tx("Ver cómo queda", "See how it turns out")} style={{ cursor: "pointer", position: "fixed", bottom: "max(12px, env(safe-area-inset-bottom))", left: "50%", transform: "translateX(-50%)", width: "min(720px, calc(100vw - 32px))", zIndex: 500, padding: "8px 12px", background: C.surface, border: `1px solid ${vista.queda >= 0 ? Cα.ok25 : "rgba(255,80,0,0.25)"}`, borderRadius: R.md, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, boxShadow: "0 6px 20px rgba(0,0,0,0.35)" }}>
           <div style={{ ...F.caption, minWidth: 0 }}>
             <b style={{ color: C.text }}>{foco ? `${mesL(foco.mes)} ${año}` : tx(`Mes típico ${año}`, `Typical month ${año}`)}</b> · {cambios.length} {cambios.length === 1 ? tx("cambio", "change") : tx("cambios", "changes")}
           </div>
@@ -813,6 +833,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           </div>
         </div>}
 
+        {paso === "resultado" && (<>
         {/* ── Veredicto ── */}
         <div style={card} ref={veredictoRef}>
           {/* ── 1 · La respuesta ── */}
@@ -934,7 +955,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         </div>
 
           {/* ── ¿Y si…? Sliders y gráfica del año, como en Este año ── */}
-          <SimYSi filasEsc={filasEsc} idxRegimen={idxRegimen} ajustes={ajustes} setAjustes={setAjustes} porMes={porMes} año={año} />
+          <SimYSi parte="grafica" filasEsc={filasEsc} idxRegimen={idxRegimen} ajustes={ajustes} setAjustes={setAjustes} porMes={porMes} año={año} />
 
           {metFut && metFut.mes.ob > 0 && (
             <div style={{ marginBottom: 20 }}>
@@ -1062,10 +1083,10 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           </div>
           <div style={{ marginTop: 24, paddingTop: 16, borderTop: `1px solid ${C.border}` }}>
             <button type="button" onClick={() => setVerDetalle((v) => !v)} style={{ background: "none", border: 0, padding: 0, color: C.text, cursor: "pointer", fontSize: 15, fontWeight: 600 }}>
-              {verDetalle ? "▾ " : "▸ "}{tx("De dónde sale cada número: flujo e ítem por ítem", "Where each number comes from: flow and item by item")}
+              {verDetalle ? "▾ " : "▸ "}{tx("Ver de dónde sale cada número, ítem por ítem", "See where each number comes from, item by item")}
             </button>
           </div>
-          {verDetalle && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))", gap: 16, marginTop: 16, alignItems: "stretch" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))", gap: 16, marginTop: 16, alignItems: "stretch" }}>
         {(() => {
           const idx = foco ? [foco.mes - 1] : idxRegimen;
           const prom = (f) => idx.reduce((a, i) => a + (f.meses[i] || 0), 0) / (idx.length || 1);
@@ -1102,7 +1123,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             </div>
           );
         })()}
-          {(() => {
+          {verDetalle && (() => {
             const idx = foco ? [foco.mes - 1] : idxRegimen;
             const n = idx.length || 1;
             const valor = (f) => idx.reduce((a, i) => a + (f.meses[i] || 0), 0) / n;
@@ -1172,7 +1193,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
               </div>
             );
           })()}
-          </div>}
+          </div>
         </div>
 
         {/* ── 4 · El año completo ── */}
@@ -1256,6 +1277,9 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         </div>
 
         <Grupo titulo={tx("Arma tu escenario", "Build your scenario")} sub={tx("Aquí cambias lo que va a pasar; los resultados de arriba se actualizan solos.", "Change what's going to happen here; the results above update on their own.")} />
+        </>)}
+
+        {paso === "ajustar" && (<>
         {/* ── Cambios ── */}
         <div style={card}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
@@ -1357,6 +1381,9 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           )}
         </div>
 
+        {/* ── ¿Y si…? Sliders ── */}
+        <SimYSi parte="sliders" filasEsc={filasEsc} idxRegimen={idxRegimen} ajustes={ajustes} setAjustes={setAjustes} porMes={porMes} año={año} />
+
         {/* ── Base: la vida de hoy ── */}
         <div style={card}>
           <Sec n={tx("6 · Tu base", "6 · Your baseline")} titulo={tx(`Tu vida de hoy, llevada a ${año}`, `Your life today, carried into ${año}`)} />
@@ -1429,6 +1456,10 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             <div style={F.body}>{tx(`No hay nada encendido para simular. Revisa los interruptores "simular" en Ingresos, Egresos y Deudas${onNavigate ? "" : "."}`, `Nothing is turned on to simulate. Check the "simulate" switches in Income, Expenses and Debts${onNavigate ? "" : "."}`)}</div>
           )}
         </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 16 }}>
+          <button type="button" style={btn(true)} onClick={() => { setPaso("resultado"); if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" }); }}>{tx(`Ver cómo queda tu ${año} →`, `See how your ${año} turns out →`)}</button>
+        </div>
+        </>)}
       </>)}
     </div>
   );
@@ -1511,7 +1542,7 @@ function GrupoImpuestos({ pago, año, porMes, onNavigate, onVerMes }) {
 // 10-dic-2026: las mismas perillas y la misma lectura que el simulador de este año, para el año
 // simulado. Cada ítem se mueve sobre su monto del mes típico; la gráfica muestra lo que entra y lo
 // que sale cada mes, y marca los meses en que falta.
-function SimYSi({ filasEsc, idxRegimen, ajustes, setAjustes, porMes, año }) {
+function SimYSi({ parte = "ambos", filasEsc, idxRegimen, ajustes, setAjustes, porMes, año }) {
   const [verTodos, setVerTodos] = useState({});
   const idx = idxRegimen.length ? idxRegimen : MESES.map((_, i) => i);
   const grupos = [
@@ -1531,8 +1562,8 @@ function SimYSi({ filasEsc, idxRegimen, ajustes, setAjustes, porMes, año }) {
   const faltan = porMes.filter((m) => m.queda < -0.5);
   const totalFalta = faltan.reduce((a, m) => a - m.queda, 0);
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16, margin: "20px 0" }}>
-      <div style={{ background: C.raised, borderRadius: R.md, padding: 16 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16, margin: "0 0 16px" }}>
+      {parte !== "grafica" && <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: R.lg, padding: 18 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 10 }}>
           <div style={{ fontSize: 16, fontWeight: 600, color: C.text }}>{tx("¿Y si…? Mueve cada valor", "What if…? Move each value")}</div>
           <div style={F.caption}>{tx(`Mes típico de ${año}`, `Typical month in ${año}`)}</div>
@@ -1565,8 +1596,8 @@ function SimYSi({ filasEsc, idxRegimen, ajustes, setAjustes, porMes, año }) {
           </button>
         )}
         <div style={{ ...F.caption, marginTop: 8 }}>{tx("Esto es un «¿y si…?»: no cambia tu escenario ni tus datos.", "This is a what-if: it doesn't change your scenario or your data.")}</div>
-      </div>
-      <div style={{ background: C.raised, borderRadius: R.md, padding: 16, minWidth: 0 }}>
+      </div>}
+      {parte !== "sliders" && <div style={{ background: C.raised, borderRadius: R.md, padding: 16, minWidth: 0 }}>
         <div style={{ fontSize: 16, fontWeight: 600, color: C.text }}>{tx("Cómo se comporta tu año: lo que entra y lo que sale", "How your year behaves: what comes in and what goes out")}</div>
         <div style={{ ...F.caption, marginBottom: 8 }}>{tx(`Cada mes de ${año}, al mes`, `Each month of ${año}`)}</div>
         <ResponsiveContainer width="100%" height={260}>
@@ -1588,7 +1619,7 @@ function SimYSi({ filasEsc, idxRegimen, ajustes, setAjustes, porMes, año }) {
             ? tx(`Falta en ${faltan.map((m) => mesF(m.mes)).join(", ")}: ${fm(totalFalta)} en total. En esos meses sale más de lo que entra.`, `Short in ${faltan.map((m) => mesL(m.mes)).join(", ")}: ${fm(totalFalta)} in total. Those months more goes out than comes in.`)
             : tx(`Te alcanza todos los meses de ${año}.`, `It covers every month of ${año}.`)}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
