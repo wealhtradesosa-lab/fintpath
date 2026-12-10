@@ -261,9 +261,9 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
             style={{ minHeight: 40, padding: "0 16px", borderRadius: 999, border: "none", cursor: "pointer", fontSize: 13, fontWeight: vista === k ? 600 : 500, background: vista === k ? C.tx : "transparent", color: vista === k ? "var(--fp-card)" : C.tx2, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l}</button>
         ))}
       </div>
-      {/* 10-dic-2026 (Santiago: "no es muy visible ni intuitivo cómo crear un escenario nuevo"). Botón propio, en verde, junto a las pestañas. */}
-      {!demo && <button type="button" data-testid="f10-crear-nuevo-barra" onClick={crearNuevo} style={{ minHeight: 40, padding: "0 18px", borderRadius: 999, border: "none", background: "#00c805", color: "#000", fontSize: 13, fontWeight: 700, cursor: "pointer", marginBottom: 14, marginLeft: 8 }}>{tx("+ Crear escenario nuevo", "+ Create new scenario")}</button>}
       </div>}
+      {/* 10-dic-2026 (Santiago: "no es muy visible ni intuitivo cómo crear un escenario nuevo"). Botón propio, en verde, junto a las pestañas y también en el creador (Codex, PR 213: en la app las pestañas no se muestran). */}
+      {!demo && (!vistaProp || vista === "crear") && <button type="button" data-testid="f10-crear-nuevo-barra" onClick={crearNuevo} style={{ minHeight: 40, padding: "0 18px", borderRadius: 999, border: "none", background: "#00c805", color: "#000", fontSize: 13, fontWeight: 700, cursor: "pointer", marginBottom: 14 }}>{tx("+ Crear escenario nuevo", "+ Create new scenario")}</button>}
 
       {vista === "creados" && (verEsc ? <>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
