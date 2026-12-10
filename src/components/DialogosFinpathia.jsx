@@ -25,7 +25,7 @@ export default function DialogosFinpathia() {
   const lineas = String(d.texto || "").split("\n");
   return (
     <div role="dialog" aria-modal="true" aria-label={d.titulo || tx("Mensaje", "Message")}
-      onKeyDown={(e) => { if (e.key === "Escape") cancelar(); if (e.key === "Enter" && d.tipo !== "pedir") { e.preventDefault(); aceptar(); } }}
+      onKeyDown={(e) => { if (e.key === "Escape") cancelar(); if (e.key === "Enter" && d.tipo !== "pedir" && !(e.target && e.target.tagName === "BUTTON")) { e.preventDefault(); aceptar(); } /* un botón con el foco (Cancelar) responde solo a su propio Enter (Codex, PR 211) */ }}
       onClick={cancelar}
       style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 3000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
       <div onClick={(e) => e.stopPropagation()}
