@@ -27,3 +27,14 @@ describe("¿Por qué cambia tu flujo en un año?", () => {
   });
   it("no explica el primer año", () => { expect(porQueCambiaFlujo(M, 0)).toBeNull(); });
 });
+
+describe("En pesos de hoy, el cambio coincide con la diferencia de los saldos mostrados", () => {
+  const r = proyectarFuturo10(u, {}), M = filasDelPlan(r);
+  it("deflacta cada año antes de comparar", () => {
+    const defl = (k) => Math.pow(1.04, k);
+    const d = porQueCambiaFlujo(M, 2, defl);
+    expect(d.cambio).toBeCloseTo(d.ahora - d.antes, 0);
+    expect(d.ahora).toBeCloseTo(M.queda[2] * 12 / defl(2), 0);
+    expect(d.partidas.reduce((t, q) => t + q.efecto, 0) + d.resto).toBeCloseTo(d.cambio, 0);
+  });
+});
