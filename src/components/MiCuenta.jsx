@@ -1,3 +1,4 @@
+import { avisar, confirmar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · MiCuenta — perfil, configuración y miembros (Fase 3)
 //
@@ -240,21 +241,21 @@ function MiembrosTab({ supabase, accountId, role, displayName, plan, maxMembers,
 
   // ── Acciones de admin ──────────────────────────────────────────────────
   const handleRemove = async (userId, email) => {
-    if (!confirm(`¿Expulsar a ${email} de la cuenta? Va a perder acceso a todos los datos.`)) return;
+    if (!(await confirmar(`¿Expulsar a ${email} de la cuenta? Va a perder acceso a todos los datos.`, { peligro: true, si: "Expulsar" }))) return;
     try {
       const { error } = await supabase.rpc("remove_member", { p_account_id: accountId, p_user_id: userId });
       if (error) throw error;
       await loadAll();
       onChange?.();
     } catch (e) {
-      alert("No se pudo expulsar al miembro: " + (e.message || "error desconocido"));
+      avisar("No se pudo expulsar al miembro: " + (e.message || "error desconocido"));
     }
   };
 
   const handleRoleChange = async (userId, currentRole, email) => {
     const newRole = currentRole === "admin" ? "reader" : "admin";
     const verb = newRole === "admin" ? "promover a administrador" : "degradar a solo lectura";
-    if (!confirm(`¿${verb.charAt(0).toUpperCase() + verb.slice(1)} a ${email}?`)) return;
+    if (!(await confirmar(`¿${verb.charAt(0).toUpperCase() + verb.slice(1)} a ${email}?`))) return;
     try {
       const { error } = await supabase.rpc("update_member_role", {
         p_account_id: accountId,
@@ -265,18 +266,18 @@ function MiembrosTab({ supabase, accountId, role, displayName, plan, maxMembers,
       await loadAll();
       onChange?.();
     } catch (e) {
-      alert("No se pudo cambiar el rol: " + (e.message || "error desconocido"));
+      avisar("No se pudo cambiar el rol: " + (e.message || "error desconocido"));
     }
   };
 
   const handleRevoke = async (invitationId, email) => {
-    if (!confirm(`¿Revocar invitación a ${email}?`)) return;
+    if (!(await confirmar(`¿Revocar invitación a ${email}?`, { peligro: true, si: "Revocar" }))) return;
     try {
       const { error } = await supabase.rpc("revoke_invitation", { p_invitation_id: invitationId });
       if (error) throw error;
       await loadAll();
     } catch (e) {
-      alert("No se pudo revocar la invitación: " + (e.message || "error desconocido"));
+      avisar("No se pudo revocar la invitación: " + (e.message || "error desconocido"));
     }
   };
 
@@ -343,16 +344,16 @@ function MiembrosTab({ supabase, accountId, role, displayName, plan, maxMembers,
                       const rv = await fetchAuth("/api/mi-suscripcion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accion: "ver" }) });
                       const v = rv.ok ? await rv.json() : {};
                       if (v.via === "pago_unico") {
-                        alert(`Tu plan es de pago único: no hay cobros automáticos que cancelar.${v.hasta ? ` Tienes acceso hasta el ${fecha(v.hasta)}.` : ""} Si no renuevas, tu cuenta queda en modo consulta: ves todos tus datos y para editar renuevas.`);
+                        avisar(`Tu plan es de pago único: no hay cobros automáticos que cancelar.${v.hasta ? ` Tienes acceso hasta el ${fecha(v.hasta)}.` : ""} Si no renuevas, tu cuenta queda en modo consulta: ves todos tus datos y para editar renuevas.`);
                         return;
                       }
                       if (v.via === "mercado_pago") {
-                        if (v.cancelada) { alert(`Tu suscripción ya está cancelada. No te vamos a cobrar más.${v.hasta ? ` Tienes acceso hasta el ${fecha(v.hasta)}.` : ""}`); return; }
-                        if (!window.confirm("¿Cancelar tu suscripción de Mercado Pago?\n\nNo te volvemos a cobrar. Sigues con acceso completo 30 días. Después tu cuenta queda en modo consulta: ves todos tus datos y para editar vuelves a pagar.")) return;
+                        if (v.cancelada) { avisar(`Tu suscripción ya está cancelada. No te vamos a cobrar más.${v.hasta ? ` Tienes acceso hasta el ${fecha(v.hasta)}.` : ""}`); return; }
+                        if (!(await confirmar("¿Cancelar tu suscripción de Mercado Pago?\n\nNo te volvemos a cobrar. Sigues con acceso completo 30 días. Después tu cuenta queda en modo consulta: ves todos tus datos y para editar vuelves a pagar.", { peligro: true, si: "Cancelar la suscripción", no: "Volver" }))) return;
                         const rc = await fetchAuth("/api/mi-suscripcion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accion: "cancelar" }) });
                         const c = await rc.json();
-                        if (!rc.ok) { alert(c.error || "No pudimos cancelar. Escríbenos a soporte@finpathia.com."); return; }
-                        alert(`Listo, cancelada. No te vamos a cobrar más.${c.hasta ? ` Tienes acceso completo hasta el ${fecha(c.hasta)}.` : ""}`);
+                        if (!rc.ok) { avisar(c.error || "No pudimos cancelar. Escríbenos a soporte@finpathia.com."); return; }
+                        avisar(`Listo, cancelada. No te vamos a cobrar más.${c.hasta ? ` Tienes acceso completo hasta el ${fecha(c.hasta)}.` : ""}`);
                         onChange && onChange();
                         return;
                       }
@@ -369,17 +370,17 @@ function MiembrosTab({ supabase, accountId, role, displayName, plan, maxMembers,
                       const data = await res.json();
                       if (!res.ok) {
                         if (data.error === "no_stripe_customer") {
-                          alert("No tienes una suscripción activa que cancelar. Si estás en la prueba gratis, no hay nada que hacer: al terminar tu cuenta queda en modo consulta, sin cobros. Dudas: soporte@finpathia.com.");
+                          avisar("No tienes una suscripción activa que cancelar. Si estás en la prueba gratis, no hay nada que hacer: al terminar tu cuenta queda en modo consulta, sin cobros. Dudas: soporte@finpathia.com.");
                         } else if (data.error === "portal_not_configured") {
-                          alert("El portal de Stripe no está configurado todavía. Soporte ya fue notificado.");
+                          avisar("El portal de Stripe no está configurado todavía. Soporte ya fue notificado.");
                         } else {
-                          alert("Error abriendo portal: " + (data.message || data.error || "desconocido"));
+                          avisar("Error abriendo portal: " + (data.message || data.error || "desconocido"));
                         }
                         return;
                       }
                       window.location.href = data.url;
                     } catch (e) {
-                      alert("Error de red abriendo portal: " + e.message);
+                      avisar("Error de red abriendo portal: " + e.message);
                     }
                   }}
                   style={{

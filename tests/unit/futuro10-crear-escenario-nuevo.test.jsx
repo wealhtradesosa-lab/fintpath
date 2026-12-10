@@ -23,7 +23,7 @@ describe("guardar es explícito", () => {
   });
   it("«Crear escenario nuevo» pregunta antes de perder cambios y arranca desde lo que tienes hoy", () => {
     expect(src).toMatch(/onCrear=\{crearNuevo\}/);
-    const cuerpo = src.slice(src.indexOf("const crearNuevo = () => {"), src.indexOf("const descartarBorrador = () => {"));
+    const cuerpo = src.slice(src.indexOf("const crearNuevo = async () => {"), src.indexOf("const descartarBorrador = () => {"));
     expect(cuerpo).toMatch(/puedeDejar\(/);
     expect(cuerpo).toMatch(/\{ \.\.\.CONFIG_INICIAL, escenario: cfg\.escenario \}/);
   });

@@ -1,3 +1,4 @@
+import { avisar } from "./dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · pdfExport.js — Generador de PDFs profesionales del borrador
 //
@@ -49,7 +50,7 @@ export async function exportarBorradorPDF(user, owner, estimacion, ano = 2025) {
   ]);
 
   if (!owner) {
-    alert("Selecciona un owner fiscal antes de exportar.");
+    avisar("Selecciona un owner fiscal antes de exportar.");
     return;
   }
 
@@ -62,7 +63,7 @@ export async function exportarBorradorPDF(user, owner, estimacion, ano = 2025) {
     : generarBorradorF210(user, owner, estimacion, ano);
 
   if (!renglones || renglones.length === 0) {
-    alert("No hay datos suficientes para generar el PDF.");
+    avisar("No hay datos suficientes para generar el PDF.");
     return;
   }
 

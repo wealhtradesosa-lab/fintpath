@@ -1,3 +1,4 @@
+import { avisar, confirmar } from "../lib/dialogos.js";
 import DosFormasCargar from "./DosFormasCargar.jsx";
 import { FechaInicio, inicioParaGuardar } from "./FechaFin.jsx";
 import { gastosQuePaga } from "../lib/financiado.js";
@@ -155,7 +156,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
             leido.mt ? ok.push(tx("Saldo: ", "Balance: ") + cop(leido.mt))   : falta.push(tx("saldo", "balance"));
             leido.pg ? ok.push(tx("Cuota: ", "Payment: ") + cop(leido.pg))   : falta.push(tx("cuota", "payment"));
             leido.ts ? ok.push(tx("Tasa: ", "Rate: ") +tasaFmt(leido.ts)+" "+etqTasa()) : falta.push(tx("tasa", "rate"));
-            alert(
+            avisar(
               tx("Documento leído", "Document read") + (d.confianza === "alta" ? "" : tx(" (confianza " + (d.confianza || "media") + " — revisa los datos)", " (" + ({ media: "medium", baja: "low" }[d.confianza] || d.confianza || "medium") + " confidence — check the fields)")) +
               "\n\n" + ok.join("\n") +
               (falta.length ? tx("\n\nNo pude leer: ", "\n\nCouldn't read: ") + falta.join(", ") + tx(".\nEsos campos conservan el valor que ya tenías — revísalos a mano.", ".\nThose fields keep their previous value — check them by hand.") : "")
@@ -163,7 +164,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
           } else {
             const det = data.error || data.errorMessage || "";
             const esTimeout = /timed out|timeout/i.test(det);
-            alert(esTimeout
+            avisar(esTimeout
               ? tx("El documento tardó demasiado en procesarse. Prueba de nuevo, o sube una foto/captura de la página del extracto (pesa menos y se lee más rápido).", "The document took too long to process. Try again, or upload a photo/screenshot of the statement page (smaller and faster to read).")
               : tx("No se pudo leer el documento.", "Couldn't read the document.") + (det ? tx("\n\nDetalle: ", "\n\nDetails: ") + det : "") + tx("\n\nSi es una foto, prueba una más clara; si es un PDF, que no supere ~4 MB y no esté protegido con contraseña.", "\n\nIf it's a photo, try a sharper one; if it's a PDF, keep it under ~4 MB and without a password."));
           }
@@ -171,7 +172,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
         };
         reader.readAsDataURL(file);
       } catch (err) {
-        alert(tx("Error: ", "Error: ") + err.message);
+        avisar(tx("Error: ", "Error: ") + err.message);
         setScanning(false);
       }
     };
@@ -638,7 +639,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
                             color: T.txt2, fontSize: 12, fontWeight: 600,
                             whiteSpace: "nowrap" }}>{tx("Marcar pagada", "Mark paid")}</button>
                       )}
-                      <MenuFila onEditar={() => openEdit(d)} onEliminar={() => { if (!guardEdit(role)) return; if (confirm(tx("¿Eliminar este registro?", "Delete this record?"))) onUpdate(items.filter((i) => i.id !== d.id)); }} />
+                      <MenuFila onEditar={() => openEdit(d)} onEliminar={() => { if (!guardEdit(role)) return; confirmar(tx("¿Eliminar esta deuda?", "Delete this debt?"), { peligro: true, si: tx("Eliminar", "Delete") }).then((ok) => { if (ok) onUpdate(items.filter((i) => i.id !== d.id)); }); }} />
                     </div></td>
                   </tr>
                 );

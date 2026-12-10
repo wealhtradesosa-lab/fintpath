@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // Ahorro en Bitcoin (Colombia) — paso a paso.
 //
@@ -243,7 +244,7 @@ export default function PensionBTC({ trm: pTrm, guardado, onGuardar, pensiones =
                   {/* 4-nov-2026 (Santiago: "el botón Borrar parece apagado"): dos botones
                       con borde; Borrar en naranja y con confirmación. */}
                   <button type="button" onClick={() => abrir(e)} disabled={e.id === escAbierto} style={{ background: T.bg3, border: `1px solid ${T.border}`, borderRadius: 999, padding: "6px 16px", color: T.txt, cursor: "pointer", fontSize: 13, fontWeight: 600, opacity: e.id === escAbierto ? 0.5 : 1 }}>{e.id === escAbierto ? "Abierto" : "Abrir"}</button>
-                  <button type="button" onClick={() => { if (confirm(`¿Borrar el escenario "${e.nombre}"?`)) borrar(e.id); }} style={{ background: "transparent", border: "1px solid rgba(255,80,0,0.45)", borderRadius: 999, padding: "6px 16px", color: "var(--fp-neg)", cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Borrar</button>
+                  <button type="button" onClick={() => { confirmar(`¿Borrar el escenario "${e.nombre}"?`).then((ok) => { if (ok) borrar(e.id); }); }} style={{ background: "transparent", border: "1px solid rgba(255,80,0,0.45)", borderRadius: 999, padding: "6px 16px", color: "var(--fp-neg)", cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Borrar</button>
                 </div>
               </div>
             ))}

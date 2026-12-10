@@ -1,3 +1,4 @@
+import { avisar, confirmar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · AsignarTitularMasivo.jsx (v2)
 //
@@ -150,16 +151,16 @@ export default function AsignarTitularMasivo({ hallazgo, user, onUpdateUser, onC
   const selectAll = () => setSeleccionados(new Set(itemsAfectados.map(it => it.id)));
   const deselectAll = () => setSeleccionados(new Set());
 
-  const handleAplicar = () => {
+  const handleAplicar = async () => {
     if (!user) return;
-    if (seleccionados.size === 0) { alert("Selecciona al menos un item."); return; }
+    if (seleccionados.size === 0) { avisar("Selecciona al menos un item."); return; }
     const idSet = seleccionados;
     let newUser = JSON.parse(JSON.stringify(user));
 
     if (modo === "asignar") {
       let targetOwnerId = ownerDestinoId;
       if (crearNuevo) {
-        if (!nuevoName.trim()) { alert("Pon un nombre para el nuevo titular fiscal."); return; }
+        if (!nuevoName.trim()) { avisar("Pon un nombre para el nuevo titular fiscal."); return; }
         const nuevoId = "own_" + Date.now();
         newUser.owners = [...(newUser.owners || []), {
           id: nuevoId,
@@ -170,7 +171,7 @@ export default function AsignarTitularMasivo({ hallazgo, user, onUpdateUser, onC
         }];
         targetOwnerId = nuevoId;
       }
-      if (!targetOwnerId) { alert("Selecciona a quién asignar los items."); return; }
+      if (!targetOwnerId) { avisar("Selecciona a quién asignar los items."); return; }
       aplicarCambioBatch(newUser, tipo, categoriaGasto, idSet, (it) => ({ ...it, owner: targetOwnerId }));
     }
     else if (modo === "exterior") {
@@ -181,7 +182,7 @@ export default function AsignarTitularMasivo({ hallazgo, user, onUpdateUser, onC
       }));
     }
     else if (modo === "eliminar") {
-      const ok = confirm(`¿Eliminar definitivamente ${idSet.size} ${idSet.size === 1 ? tipoLabel.sing : tipoLabel.plur}? Esta acción NO se puede deshacer.`);
+      const ok = await confirmar(`¿Eliminar definitivamente ${idSet.size} ${idSet.size === 1 ? tipoLabel.sing : tipoLabel.plur}? Esta acción NO se puede deshacer.`, { peligro: true, si: "Eliminar" });
       if (!ok) return;
       eliminarBatch(newUser, tipo, categoriaGasto, idSet);
     }

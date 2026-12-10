@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // DECLARACION UPLOAD — Plan Tributario → tab "Declaración completa"
 // ─────────────────────────────────────────────────────────────────────────
@@ -142,7 +143,7 @@ export default function DeclaracionUpload({ owners, onSaveToOwner, isPro, onUpse
     }
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (!guardEdit(role)) return;
     if (!parsed || !selectedOwner) return;
 
@@ -161,13 +162,13 @@ export default function DeclaracionUpload({ owners, onSaveToOwner, isPro, onUpse
     const yaExisteMismoAno = existentes.some(d => Number(d?.anoGravable) === ano);
     if (!yaExisteMismoAno && existentes.length >= 4) {
       const masVieja = [...existentes].sort((a, b) => (Number(a?.anoGravable) || 0) - (Number(b?.anoGravable) || 0))[0];
-      const ok = window.confirm(
+      const ok = await confirmar(
         `Ya tienes 4 declaraciones guardadas para ${selectedOwner.name}. Se descartará la más vieja (año ${masVieja?.anoGravable || "?"}) para guardar esta nueva (año ${ano}).\n\n¿Continuar?`
       );
       if (!ok) return;
     }
     if (yaExisteMismoAno) {
-      const ok = window.confirm(
+      const ok = await confirmar(
         `Ya tienes una declaración cargada del año ${ano} para ${selectedOwner.name}. Se reemplazará por la nueva.\n\n¿Continuar?`
       );
       if (!ok) return;

@@ -1,3 +1,4 @@
+import { avisar } from "../lib/dialogos.js";
 import { useState } from "react";
 import { fetchAuth } from "../lib/apiFetch";
 
@@ -92,10 +93,10 @@ export default function AdvisorWorkspace({ advisorProfile, clients, onOpenClient
       if (j.invitation_url) {
         setGeneratedLink(j.invitation_url);
       } else {
-        alert(j.error || "No se pudo generar la invitación. Intenta de nuevo.");
+        avisar(j.error || "No se pudo generar la invitación. Intenta de nuevo.");
       }
     } catch (e) {
-      alert("Error: " + e.message);
+      avisar("Error: " + e.message);
     } finally {
       setSending(false);
     }

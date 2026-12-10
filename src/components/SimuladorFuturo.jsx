@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · SimuladorFuturo — "¿Me alcanza con la vida que viene?"
 //
@@ -365,8 +366,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
     const e = { id: uid(), nombre: tx(`Mi ${añoHoy + 1}`, `My ${añoHoy + 1}`), año: añoHoy + 1, cambios: [], activos: Object.fromEntries(b0.map((b) => [b.key, !b.vig?.termina])), conocidos: b0.map((b) => b.key), creado: new Date().toISOString() };
     guardar([...escenarios, e]); setSelId(e.id); setMesFoco(null);
   };
-  const borrarEscenario = () => {
-    if (!esc || !window.confirm(tx(`¿Borrar el escenario "${esc.nombre}"?`, `Delete the scenario "${esc.nombre}"?`))) return;
+  const borrarEscenario = async () => {
+    if (!esc || !(await confirmar(tx(`¿Borrar el escenario «${esc.nombre}»?`, `Delete the scenario "${esc.nombre}"?`), { peligro: true, si: tx("Borrar", "Delete") }))) return;
     const resto = escenarios.filter((e) => e.id !== selId);
     guardar(resto); setSelId(resto[0]?.id || null);
   };

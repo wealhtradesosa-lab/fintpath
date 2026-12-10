@@ -1,3 +1,4 @@
+import { avisar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · AplicarOportunidadModal.jsx
 //
@@ -232,7 +233,7 @@ export default function AplicarOportunidadModal({ oportunidad, user, onUpdateUse
       setExito(true);
     } catch (err) {
       console.error("Error aplicando oportunidad:", err);
-      alert("Hubo un error aplicando la oportunidad. Prueba manualmente desde Configuración.");
+      avisar("Hubo un error aplicando la oportunidad. Prueba manualmente desde Configuración.");
     } finally {
       setAplicando(false);
     }

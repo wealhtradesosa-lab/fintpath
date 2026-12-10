@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 import DosFormasCargar from "./DosFormasCargar.jsx";
 import { useState, useMemo, useEffect } from "react";
 import AporteInversionModal from "./AporteInversionModal";
@@ -529,7 +530,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
     setShowForm(true);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!guardEdit(role)) return;
     if (!form.genera) { setForm((p) => ({ ...p, _faltaGenera: true })); try { document.getElementById("inv-genera")?.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {} return; }
     const va = Math.abs(parseFloat(form.va)) || 0;
@@ -539,7 +540,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
     // implica una pérdida >90% vs el costo, casi siempre faltan ceros.
     const vcCheck = Math.abs(parseFloat(form.vc)) || 0;
     if (va > 0 && vcCheck > 0 && va < vcCheck * 0.1) {
-      const ok = window.confirm(
+      const ok = await confirmar(
         `REVISA LOS CEROS\n\nValor actual: $${va.toLocaleString("es-CO")}\nCosto de compra: $${vcCheck.toLocaleString("es-CO")}\n\nEsto implica una pérdida del ${fmtPctEs((100 - (va / vcCheck) * 100), 0)}. Si el activo vale MÁS de lo que costó, probablemente faltan ceros en el Valor Actual (tip: usa el shortcut "11700m" = $11.700.000.000).\n\n¿Guardar así de todas formas?`
       );
       if (!ok) return;
@@ -874,7 +875,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                       <td style={{ padding: pad, textAlign: "right", whiteSpace: "nowrap", fontSize: 12, color: m.debtTotal > 0 ? T.red : T.txt3 }}>{m.debtTotal>0?fm(m.debtTotal):"-"}</td>
                       <td style={{ padding: pad }}><div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
                       <button onClick={() => { if (!guardEdit(role)) return; onUpdate(items.map(x => x.id === inv.id ? {...x, sim: !(inv.sim!==false)} : x)); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 14, padding: "2px 6px" }} title={inv.sim===false?"Mostrar en simulador":"Ocultar del simulador"}><Interruptor on={inv.sim!==false} /></button>
-                      <MenuFila onEditar={() => openEdit(inv)} onEliminar={() => { if (!guardEdit(role)) return; if (confirm("¿Eliminar?")) onUpdate(items.filter((i) => i.id !== inv.id)); }} />
+                      <MenuFila onEditar={() => openEdit(inv)} onEliminar={() => { if (!guardEdit(role)) return; confirmar("¿Eliminar este activo?", { peligro: true, si: "Eliminar" }).then((ok) => { if (ok) onUpdate(items.filter((i) => i.id !== inv.id)); }); }} />
                     </div></td>
                     </>) : (<>
                       <td style={{ padding: "12px 14px", fontSize: 12, color: T.txt3 }}>{tipo}</td>
@@ -885,7 +886,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                         <button onClick={() => { if (!guardEdit(role)) return; onUpdate(items.map(x => x.id === inv.id ? {...x, sim: !(inv.sim!==false)} : x)); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 14, padding: "2px 6px" }} title={inv.sim===false?"Mostrar en simulador":"Ocultar del simulador"}><Interruptor on={inv.sim!==false} /></button>
                       </td>
                       <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}><div style={{display:"flex",alignItems:"center",gap:4}}>
-                        <MenuFila onEditar={() => openEdit(inv)} onEliminar={() => { if (!guardEdit(role)) return; if (confirm("¿Eliminar?")) onUpdate(items.filter((i) => i.id !== inv.id)); }} />
+                        <MenuFila onEditar={() => openEdit(inv)} onEliminar={() => { if (!guardEdit(role)) return; confirmar("¿Eliminar este activo?", { peligro: true, si: "Eliminar" }).then((ok) => { if (ok) onUpdate(items.filter((i) => i.id !== inv.id)); }); }} />
                       </div></td>
                     </>)}
                   </tr>

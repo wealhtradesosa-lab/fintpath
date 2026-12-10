@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import DialogosFinpathia from "./components/DialogosFinpathia.jsx";
 import "./tema.css";
 
 // 28-oct-2026 — "Algo salió mal" al cambiar de sección. Cada publicación
@@ -58,7 +59,10 @@ class ErrorBoundary extends React.Component {
 }
 
 ReactDOM.createRoot(document.getElementById("root")).render(
-  React.createElement(ErrorBoundary, null, React.createElement(App))
+  React.createElement(React.Fragment, null,
+    React.createElement(ErrorBoundary, null, React.createElement(App)),
+    // 10-dic-2026: avisos y confirmaciones con el diseño de FINPATHIA (lib/dialogos.js).
+    React.createElement(DialogosFinpathia))
 );
 
 // 29-oct-2026 — Aviso de versión nueva. Con despliegues seguidos, una pestaña abierta

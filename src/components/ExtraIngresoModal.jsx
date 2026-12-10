@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 import { useState } from "react";
 import NumberInput from "./NumberInput";
 import { MESES, getMesActual } from "../lib/flowHelpers.js";
@@ -129,8 +130,8 @@ export default function ExtraIngresoModal({ ingresos, inicialId, convertirId, fm
                 </span>
                 <span style={{ display: "flex", gap: 14 }}>
                   {x.id !== editId && <button type="button" onClick={() => cargar(x)} style={link}>{tx("Corregir", "Edit")}</button>}
-                  <button type="button" style={link} onClick={() => {
-                    if (!confirm(tx("¿Quitar este ingreso único?", "Remove?"))) return;
+                  <button type="button" style={link} onClick={async () => {
+                    if (!(await confirmar(tx("¿Quitar este ingreso único?", "Remove this one-time income?"), { peligro: true, si: tx("Quitar", "Remove") }))) return;
                     if (x.id === editId) limpiar();
                     onGuardar(eliminarExtraIngreso(ingresos, ini.id, x.id), true);
                   }}>{tx("Quitar", "Remove")}</button>

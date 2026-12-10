@@ -1,3 +1,4 @@
+import { avisar } from "./dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · pdfSectionExport.js — PDF por módulo (Patrimonio, Ingresos,
 // Gastos, Deudas)
@@ -260,7 +261,7 @@ export async function exportPatrimonioPDF(inversiones, owners, trm, en = false) 
   const t = en ? L.en : L.es; LOC = t.loc; TAGLINE = t.tagline;
   const items = (inversiones || []).filter((i) => i.sim !== false);
   if (items.length === 0) {
-    alert(t.sinItems(en ? "assets" : "activos"));
+    avisar(t.sinItems(en ? "assets" : "activos"));
     return;
   }
 
@@ -345,7 +346,7 @@ export async function exportIngresosPDF(ingresos, owners, trm, en = false) {
   const t = en ? L.en : L.es; LOC = t.loc; TAGLINE = t.tagline;
   const items = (ingresos || []).filter((i) => i.sim !== false);
   if (items.length === 0) {
-    alert(t.sinItems(en ? "income items" : "ingresos"));
+    avisar(t.sinItems(en ? "income items" : "ingresos"));
     return;
   }
 
@@ -430,7 +431,7 @@ export async function exportGastosPDF(gastos, trm, en = false) {
   });
 
   if (flat.length === 0) {
-    alert(t.sinItems(en ? "expenses" : "gastos"));
+    avisar(t.sinItems(en ? "expenses" : "gastos"));
     return;
   }
 
@@ -502,7 +503,7 @@ export async function exportDeudasPDF(deudas, inversiones, owners, trm, en = fal
   // Una deuda saldada no es una deuda.
   const items = (deudas || []).filter((d) => d.sim !== false && (d.mt || 0) > 0);
   if (items.length === 0) {
-    alert(t.sinItems(en ? "debts" : "deudas"));
+    avisar(t.sinItems(en ? "debts" : "deudas"));
     return;
   }
 

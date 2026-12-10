@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 // FINPATHIA · Mi futuro a 10 años. Sección independiente del Simulador.
 // Motor: src/lib/futuro10.js. Escenarios guardados en user_data.data.futuro10.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -196,16 +197,16 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
     setEditandoId(nuevo.id); setNombreEsc(nuevo.nombre);
   };
   // Antes de dejar cambios sin guardar, pregunta. Devuelve true si se puede seguir.
-  const puedeDejar = (siguiente) => {
-    if (!sinGuardar || demo || typeof window === "undefined" || !window.confirm) return true;
+  const puedeDejar = async (siguiente) => {
+    if (!sinGuardar || demo) return true;
     const dueno = editando ? tx(`en «${editando.nombre}»`, `in "${editando.nombre}"`) : tx("en el escenario nuevo que estás armando", "in the new scenario you're building");
-    return window.confirm(tx(`Tienes cambios sin guardar ${dueno}. Si ${siguiente}, se pierden. ¿Seguir de todas formas?`, `You have unsaved changes ${dueno}. If you ${siguiente}, they'll be lost. Continue anyway?`));
+    return confirmar(tx(`Tienes cambios sin guardar ${dueno}. Si ${siguiente}, se pierden. ¿Seguir de todas formas?`, `You have unsaved changes ${dueno}. If you ${siguiente}, they'll be lost. Continue anyway?`));
   };
   const guardar = guardarActual;
-  const editarEsc = (id) => { const e = escenarios.find((x) => x.id === id); if (!e) return; if (id !== editandoId && !puedeDejar(tx(`abres «${e.nombre}»`, `open "${e.nombre}"`))) return; setVista("crear"); if (id !== editandoId || !sinGuardar) setCfg(migrarClaves(migrarModifica({ ...CONFIG_INICIAL, ...e.config }), user)); setEditandoId(e.id); setNombreEsc(e.nombre || ""); setDescEsc(e.descripcion || ""); setErrorGuardar(""); ir(1); };
+  const editarEsc = async (id) => { const e = escenarios.find((x) => x.id === id); if (!e) return; if (id !== editandoId && !(await puedeDejar(tx(`abres «${e.nombre}»`, `open "${e.nombre}"`)))) return; setVista("crear"); if (id !== editandoId || !sinGuardar) setCfg(migrarClaves(migrarModifica({ ...CONFIG_INICIAL, ...e.config }), user)); setEditandoId(e.id); setNombreEsc(e.nombre || ""); setDescEsc(e.descripcion || ""); setErrorGuardar(""); ir(1); };
   // «Crear escenario nuevo» arranca desde lo que tienes hoy. Con cambios sin guardar pregunta; si dices que no, sigues con ellos.
-  const crearNuevo = () => {
-    if (sinGuardar && !puedeDejar(tx("creas uno nuevo", "create a new one"))) { setVista("crear"); window.scrollTo?.({ top: 0, behavior: "smooth" }); return; }
+  const crearNuevo = async () => {
+    if (sinGuardar && !(await puedeDejar(tx("creas uno nuevo", "create a new one")))) { setVista("crear"); window.scrollTo?.({ top: 0, behavior: "smooth" }); return; }
     const limpio = { ...CONFIG_INICIAL, escenario: cfg.escenario };
     setCfg(limpio);
     if (!demo && onGuardar) { ultimoGuardado.current = JSON.stringify(limpio); onGuardar({ ...(guardadoRef.current || guardado), borrador: limpio, borradorDe: null }); }

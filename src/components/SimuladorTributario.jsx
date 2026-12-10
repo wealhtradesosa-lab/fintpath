@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 import { useState, useMemo } from "react";
 import { fmtNumEs, fmtPctEs, fmtPlataEs } from "../lib/formato.js";
 import NumberInput from "./NumberInput";
@@ -803,8 +804,8 @@ export default function SimuladorTributario({ trm, user, onNavigate, onUpdate })
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4, gap: 8, flexWrap: "wrap" }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: T.orange }}>Revisión de precisión fiscal</div>
               {onUpdate && warns.some(w => w.fiscalCodeSugerido) && (
-                <button onClick={() => {
-                  if (!confirm(`Aprobar la clasificación sugerida para ${warns.filter(w => w.fiscalCodeSugerido).length} ítem(s)?\n\nSe persiste el fiscalCode inferido en cada item. Puedes revertir editando el item manualmente.`)) return;
+                <button onClick={async () => {
+                  if (!(await confirmar(`¿Aprobar la clasificación sugerida para ${warns.filter(w => w.fiscalCodeSugerido).length} ítem(s)?\n\nSe persiste el fiscalCode inferido en cada item. Puedes revertir editando el item manualmente.`)) return;
                   aprobarGrupo(warns.filter(w => w.fiscalCodeSugerido));
                 }} style={{ background: T.green + "22", border: "1px solid " + T.green, color: T.green, padding: "5px 12px", borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer" }}>
                   ✓ Aprobar todos ({warns.filter(w => w.fiscalCodeSugerido).length})

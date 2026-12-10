@@ -1,3 +1,4 @@
+import { confirmar } from "../lib/dialogos.js";
 import { useState } from "react";
 import NumberInput from "./NumberInput";
 import { MESES, getMesActual } from "../lib/flowHelpers.js";
@@ -211,7 +212,7 @@ export default function ExtraGastoModal({ gastos, inicial, fm, T, trm, onGuardar
             {extrasAct.map((x) => (
               <div key={x.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "5px 0", borderBottom: `1px solid ${T.border}`, fontSize: 13 }}>
                 <span style={{ color: T.txt2 }}>{MESES[x.mes - 1]?.l} · {fm(extraEnPesos(x, actual.g, trm))}{x.moneda === "USD" ? ` (US$${Math.round(x.monto).toLocaleString("es-CO")})` : ""}{x.nota ? ` · ${x.nota}` : ""}</span>
-                <button type="button" onClick={() => { if (confirm(tx("¿Quitar este extra?", "Remove?"))) onGuardar(eliminarExtra(gastos, actual.cat, actual.idx, x.id), true); }}
+                <button type="button" onClick={() => { confirmar(tx("¿Quitar este extra?", "Remove?")).then((ok) => { if (ok) onGuardar(eliminarExtra(gastos, actual.cat, actual.idx, x.id), true); }); }}
                   style={{ background: "none", border: "none", color: T.txt3, fontSize: 12, cursor: "pointer", textDecoration: "underline" }}>{tx("Quitar", "Remove")}</button>
               </div>
             ))}
