@@ -131,7 +131,9 @@ const LEVELS = NIVELES.map((n) => ({
 
 const fadeStyle = typeof document !== "undefined" ? (() => { const s = document.createElement("style"); s.textContent = "@keyframes fadeIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}"; if (!document.querySelector("[data-finpath-anim]")) { s.setAttribute("data-finpath-anim","1"); document.head.appendChild(s); } return null; })() : null;
 
-function Slider({ label, value, base, max, color, onChange, sub, fx = 1 }) {
+export function Slider({ label, value, base, max, color, onChange, sub, fx = 1, fmt }) {
+  // 10-dic-2026: quien lo use fuera de este simulador pasa su propio formato (no hereda la moneda de vista).
+  const fm_ = fmt || fm;
   // fx: el slider trabaja en la moneda del dato; se muestra en pesos (y en la moneda elegida).
   // Commit 7 Tarea 3 (BUG FIX reportado): cuando base=0 (escenario tipico:
   // owner cuyo Optimizado real es \$0 porque el cap 40% Art. 336 satura
@@ -152,8 +154,8 @@ function Slider({ label, value, base, max, color, onChange, sub, fx = 1 }) {
           {label} {sub && <span style={{ fontSize: 11, color: T.txt3 }}>{sub}</span>}
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {diff !== 0 && <span style={{ fontSize: 11, color: diff > 0 ? T.gn : T.rd, fontWeight: 600 }}>{diff > 0 ? "+" : ""}{fm(diff * fx)}</span>}
-          <span style={{ fontSize: 12, fontWeight: 700, color }}>{fm(value * fx)}</span>
+          {diff !== 0 && <span style={{ fontSize: 11, color: diff > 0 ? T.gn : T.rd, fontWeight: 600 }}>{diff > 0 ? "+" : ""}{fm_(diff * fx)}</span>}
+          <span style={{ fontSize: 12, fontWeight: 700, color }}>{fm_(value * fx)}</span>
         </div>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>

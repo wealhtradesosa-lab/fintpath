@@ -33,11 +33,13 @@ import PageHeader from "./PageHeader";
 import { estimarImpuestoReferente, pagosDeclaracion } from "../lib/impuestoReferente";
 import { C, Cα, F, R } from "../lib/designTokens";
 import SankeyFlujo from "./SankeyFlujo";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from "recharts";
+import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from "recharts";
 import { ChartGradients, ChartTooltip, axisProps, gridProps, CHART } from "../lib/chartTheme.jsx";
 import { snapshotPatrimonio, estimarAmortizacionAnual } from "../lib/proyeccionPatrimonio.js";
 import { montoDelMes, promedioMesActivo, getFrecuencia, MESES, getMesActual, rangoEfectivo } from "../lib/flowHelpers.js";
-import { cuotaDeudaDelMes, retencionDelMes } from "./SimuladorAvanzado";
+import { cuotaDeudaDelMes, retencionDelMes, Slider, FreedomBarLive } from "./SimuladorAvanzado";
+import { metricasPromedioAño } from "../lib/nivelVista.js";
+import { nivelLibertad } from "../lib/metrics.js";
 
 // 3-nov-2026: cifras y meses según la región de la sesión (region.js). Colombia
 // sale igual que antes; EE. UU. con formato $1,234 / $2.5M y meses en el idioma.
@@ -266,6 +268,21 @@ export function aplicarCambios(base, cambios, año, incluidos) {
   return filas;
 }
 
+// ─── «¿Y si…?»: ajustes temporales de los sliders ─────────────────────────
+// ajustes[key] = factor sobre el monto del ítem (1 = sin cambio). Escala los 12 meses.
+export function aplicarAjustes(filas, ajustes) {
+  if (!ajustes || !Object.keys(ajustes).length) return filas;
+  return filas.map((f) => {
+    const k = ajustes[f.key];
+    return k == null || k === 1 ? f : { ...f, meses: f.meses.map((v) => v * k) };
+  });
+}
+// Monto típico de un ítem: el promedio de los meses en que tiene monto, dentro de los meses dados.
+export function montoTipicoFila(f, idx) {
+  const vals = idx.map((i) => f.meses[i] || 0).filter((v) => v > 0);
+  return vals.length ? vals.reduce((a, v) => a + v, 0) / vals.length : 0;
+}
+
 // ─── Usuario sintético para el motor tributario ────────────────────────────
 // Cada fila se vuelve un ítem "variable" con sus 12 montos en COP, que es la
 // forma que el motor ya entiende (totalAnualItem suma los 12).
@@ -330,9 +347,13 @@ export function cuadro(filas, mesesIdx, imp, pagoMes) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNavigate }) {
+export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNavigate, pasoInicial = null, onCambiarPaso = null }) {
   const añoHoy = getMesActual().año;
-  const [selId, setSelId] = useState(escenarios[0]?.id || null);
+  // 10-dic-2026 (Santiago: "empieza con un escenario ya creado cuando uno ni siquiera ha prendido,
+  // apagado o modificado nada… no es intuitivo"). Se abre en «tu año entrante igual que hoy», sin
+  // escenario. Solo se abre uno guardado si ya tiene cambios o interruptores tuyos.
+  const conTrabajo = (e) => (e?.cambios || []).length > 0 || Object.keys(e?.activos || {}).length > 0;
+  const [selId, setSelId] = useState(() => [...escenarios].reverse().find(conTrabajo)?.id || null);
   const [mesFoco, setMesFoco] = useState(null); // null = mes típico
   // 4-nov-2026 (Santiago: "se ve atacada gráficamente, no hay jerarquía; todo
   // tiene la misma importancia y uno no sabe por dónde empezar"). La respuesta
@@ -344,7 +365,16 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const [form, setForm] = useState(null);       // formulario de cambio abierto
 
 
-  const esc = escenarios.find((e) => e.id === selId) || null;
+  const escVirtual = useMemo(() => ({ id: null, nombre: tx(`Mi ${añoHoy + 1}`, `My ${añoHoy + 1}`), año: añoHoy + 1, cambios: [], virtual: true }), [añoHoy]);
+  const esc = escenarios.find((e) => e.id === selId) || escVirtual;
+  const [editarEsc, setEditarEsc] = useState(false);
+  // 10-dic-2026 (Santiago: "debería estar dividida en 2 secciones: una donde se ajustan cambios y la
+  // otra donde se ve cómo quedó el escenario"). Sin cambios todavía, se abre en «Ajusta»; con un
+  // escenario guardado, en «Cómo queda».
+  const [paso, setPasoLocal] = useState(() => pasoInicial || ([...escenarios].reverse().find(conTrabajo) ? "resultado" : "ajustar"));
+  // El menú tiene «Ajusta» y «Cómo queda» como dos entradas: el botón de arriba y el menú se mueven juntos.
+  useEffect(() => { if (pasoInicial) setPasoLocal(pasoInicial); }, [pasoInicial]);
+  const setPaso = (p) => { setPasoLocal(p); if (onCambiarPaso) onCambiarPaso(p); };
   const año = esc?.año || añoHoy + 1;
   const cambiosRaw = esc?.cambios || [];
 
@@ -360,16 +390,20 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   }, [esc?.id]);
 
   const guardar = (lista) => onUpdate && onUpdate(lista);
-  const actualizar = (patch) => guardar(escenarios.map((e) => (e.id === selId ? { ...e, ...patch } : e)));
-  const nuevoEscenario = () => {
-    const b0 = construirBase(user);
-    const e = { id: uid(), nombre: tx(`Mi ${añoHoy + 1}`, `My ${añoHoy + 1}`), año: añoHoy + 1, cambios: [], activos: Object.fromEntries(b0.map((b) => [b.key, !b.vig?.termina])), conocidos: b0.map((b) => b.key), creado: new Date().toISOString() };
-    guardar([...escenarios, e]); setSelId(e.id); setMesFoco(null);
+  // Sin escenario guardado, el primer cambio lo crea (con la foto de hoy) y queda seleccionado.
+  const actualizar = (patch) => {
+    if (esc.virtual) {
+      const b0 = construirBase(user);
+      const e = { id: uid(), nombre: esc.nombre, año: esc.año, cambios: [], activos: Object.fromEntries(b0.map((b) => [b.key, !b.vig?.termina])), conocidos: b0.map((b) => b.key), creado: new Date().toISOString(), ...patch };
+      guardar([...escenarios, e]); setSelId(e.id);
+      return;
+    }
+    guardar(escenarios.map((e) => (e.id === selId ? { ...e, ...patch } : e)));
   };
   const borrarEscenario = async () => {
     if (!esc || !(await confirmar(tx(`¿Borrar el escenario «${esc.nombre}»?`, `Delete the scenario "${esc.nombre}"?`), { peligro: true, si: tx("Borrar", "Delete") }))) return;
     const resto = escenarios.filter((e) => e.id !== selId);
-    guardar(resto); setSelId(resto[0]?.id || null);
+    guardar(resto); setSelId(null);
   };
 
   const base = useMemo(() => construirBase(user), [user]);
@@ -391,7 +425,31 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
     return !b.vig?.termina;
   };
   const incluidosSet = useMemo(() => new Set(base.filter(incluido).map((b) => b.key)), [base, esc]);
-  const filas = useMemo(() => aplicarCambios(base, cambios, año, incluidosSet), [base, cambios, año, incluidosSet]);
+  const filasEsc = useMemo(() => aplicarCambios(base, cambios, año, incluidosSet), [base, cambios, año, incluidosSet]);
+  const filas = filasEsc;
+  // 10-dic-2026 (Santiago: "hacen lo mismo pero funcionan diferente; eso está confuso"). Un solo
+  // mecanismo: el slider de cada fila ES «cambia desde enero» y se guarda en el escenario como un
+  // cambio más. Mientras se arrastra, el valor vive en `borrador`; medio segundo después se guarda.
+  const [borrador, setBorrador] = useState({});
+  useEffect(() => {
+    const ks = Object.keys(borrador);
+    if (!ks.length) return undefined;
+    const t = setTimeout(() => {
+      let lista = [...cambios];
+      ks.forEach((key) => {
+        const v = Math.round(Number(borrador[key]) || 0);
+        const b = base.find((x) => x.key === key);
+        if (!b) return;
+        const c = lista.find((x) => x.ref === key && x.tipo === "cambia");
+        const igual = Math.abs(v - (b.montoTipico || 0)) < 1;
+        if (c) lista = (igual && (Number(c.desdeMes) || 1) <= 1) ? lista.filter((x) => x !== c) : lista.map((x) => (x === c ? { ...x, monto: v, modo: "monto" } : x));
+        else if (!igual) lista.push({ id: uid(), tipo: "cambia", kind: b.kind, ref: key, nombre: b.nombre, desdeMes: 1, monto: v, modo: "monto" });
+      });
+      actualizar({ cambios: lista });
+      setBorrador({});
+    }, 500);
+    return () => clearTimeout(t);
+  }, [borrador]);
   const nuevosHoy = base.filter(esNuevoHoy);
   const excluidos = base.filter((b) => !incluidosSet.has(b.key) && !esNuevoHoy(b));
   // Al primer toque se guarda la foto completa (qué cuenta y qué no): desde ahí, apagar algo en el
@@ -426,6 +484,19 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const idxRegimen = MESES.map((_, i) => i).filter((i) => i + 1 >= mesRegimen);
   const tipico = useMemo(() => cuadro(filas, idxRegimen, impFut, pagoFut.porMes), [filas, idxRegimen.join(","), impFut, pagoFut]);
   const porMes = useMemo(() => MESES.map((m, i) => ({ mes: m.v, ...cuadro(filas, [i], impFut, pagoFut.porMes) })), [filas, impFut, pagoFut]);
+  // 10-dic-2026 (Santiago: "no muestra la barra de bienestar financiero"). La misma barra de Este año,
+  // medida con el año simulado (con cambios y sliders): la franja del mes es el mes típico y la del año,
+  // el promedio de los 12 meses.
+  const metFut = useMemo(() => {
+    if (esUS()) return null;
+    const u = usuarioFuturo(user, filas);
+    const año12 = metricasPromedioAño({ ingresos: u.ingresos, gastos: u.gas, deudas: u.deu, inv: u.inv, trm: user.trm }, { retencionMensual: impFut.rete / 12, impuestoNeto: impFut.neto / 12, trm: user.trm });
+    const idx = mesFoco ? [mesFoco - 1] : (idxRegimen.length ? idxRegimen : MESES.map((_, i) => i));
+    const prom = (k) => idx.reduce((t, i) => t + (Number(año12.meses[i]?.[k]) || 0), 0) / idx.length;
+    const ip = prom("ip"), ob = prom("ob"), fl = prom("fl"), obEsencial = prom("obEsencial") || ob;
+    const mes = { ip, ob, fl, obEsencial, patrimonioNeto: año12.patrimonioNeto };
+    return { mes: { ...mes, nivel: nivelLibertad(mes) }, año: año12, mesMedido: idx[0] + 1 };
+  }, [user, filas, impFut, idxRegimen.join(","), mesFoco]);
   const foco = mesFoco ? porMes[mesFoco - 1] : null;
   const vista = foco || tipico;
   const maxAbs = Math.max(1, ...porMes.map((m) => Math.abs(m.queda)));
@@ -620,9 +691,21 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                         {!c && !editando && (<>
                           <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "meses", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 1, hastaMes: 12 })}>{tx("Unos meses", "Some months")}</button>
                           <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "termina", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 7 })}>{tx("Termina", "Ends")}</button>
-                          <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "cambia", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 1, monto: Math.round(f.montoTipico), modo: k === "ing" && f.capital > 0 ? "capital" : "monto", capital: f.capital || "", tasa: f.tasa || "", tasaModo: f.tasaModo || "anual" })}>{tx("Cambia", "Changes")}</button>
+                          <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "cambia", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 1, monto: Math.round(f.montoTipico), modo: k === "ing" && f.capital > 0 ? "capital" : "monto", capital: f.capital || "", tasa: f.tasa || "", tasaModo: f.tasaModo || "anual" })}>{tx("Cambia desde un mes", "Changes from a month")}</button>
                         </>)}
                       </div>
+                      {f.origen !== "nuevo" && (!c || c.tipo === "cambia") && (() => {
+                        const baseM = Math.round(f.montoTipico || 0);
+                        const actual = Math.round(borrador[f.key] ?? (c ? Number(c.monto) || 0 : baseM));
+                        const tope = Math.max(baseM, actual) * 2 || 1000000;
+                        return (
+                          <div style={{ marginTop: 6 }}>
+                            <Slider label={c && (Number(c.desdeMes) || 1) > 1 ? tx(`Cuánto al mes desde ${mesF(Number(c.desdeMes))}`, `How much per month from ${mesL(Number(c.desdeMes))}`) : tx(`Cuánto al mes en ${año}`, `How much per month in ${año}`)}
+                              base={baseM} value={actual} max={tope} color={k === "ing" ? C.ok : k === "deu" ? C.warn : C.danger} fmt={fm}
+                              onChange={(v) => setBorrador((b) => ({ ...b, [f.key]: v }))} />
+                          </div>
+                        );
+                      })()}
                       {editando && (
                         <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
                           {form.tipo === "meses" ? (<>
@@ -707,18 +790,31 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
       <PageHeader label={tx("Simulador · futuro", "Simulator · next year")} title={tx("¿Me alcanza con la vida que viene?", "Will my money cover the year ahead?")}
         subtitle={tx(`Tu vida de hoy proyectada a ${año}, con los cambios que sabes que vienen. Tus datos reales no se tocan.`, `Your life today projected to ${año}, with the changes you know are coming. Your real data isn't touched.`)} />
 
-      {/* ── Escenario ── */}
+      {/* ── Tu año entrante ── */}
       <div style={card}>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <div style={F.label}>{tx("Escenario", "Scenario")}</div>
-          <select value={selId || ""} onChange={(e) => { setSelId(e.target.value); setMesFoco(null); }} style={{ ...input, width: "auto", minWidth: 180 }}>
-            {escenarios.length === 0 && <option value="">{tx("— ninguno —", "— none —")}</option>}
-            {escenarios.map((e) => <option key={e.id} value={e.id}>{e.nombre} · {e.año}</option>)}
-          </select>
-          <button style={btn(true)} onClick={nuevoEscenario}>{tx("+ Nuevo escenario", "+ New scenario")}</button>
-          {esc && <button style={btn(false)} onClick={borrarEscenario}>{tx("Borrar", "Delete")}</button>}
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between" }}>
+          <div style={{ flex: "1 1 320px", minWidth: 0 }}>
+            <div style={{ fontSize: 17, fontWeight: 600, color: C.text }}>
+              {esc.virtual ? tx(`Tu ${año}, igual que hoy`, `Your ${año}, same as today`) : tx(`Escenario guardado: ${esc.nombre}`, `Saved scenario: ${esc.nombre}`)}
+            </div>
+            <div style={{ ...F.body, marginTop: 4 }}>
+              {esc.virtual
+                ? tx(`Parte de los ingresos, gastos y deudas que tienes encendidos hoy. Mueve los sliders o agrega abajo lo que va a cambiar. Al agregar el primer cambio se guarda como escenario.`, `It starts from the income, expenses and debts you have turned on today. Move the sliders or add below what will change. Adding the first change saves it as a scenario.`)
+                : tx(`${cambios.length} ${cambios.length === 1 ? "cambio" : "cambios"} frente a hoy · ${esc.año}`, `${cambios.length} ${cambios.length === 1 ? "change" : "changes"} from today · ${esc.año}`)}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            {escenarios.length > 0 && (
+              <select aria-label={tx("Escenario", "Scenario")} value={selId || ""} onChange={(e) => { setSelId(e.target.value || null); setMesFoco(null); setEditarEsc(false); }} style={{ ...input, width: "auto", minWidth: 200 }}>
+                <option value="">{tx(`Igual que hoy (sin cambios)`, `Same as today (no changes)`)}</option>
+                {escenarios.map((e) => <option key={e.id} value={e.id}>{e.nombre} · {e.año}</option>)}
+              </select>
+            )}
+            {!esc.virtual && <button style={btn(false)} onClick={() => setEditarEsc((v) => !v)}>{tx("Renombrar", "Rename")}</button>}
+            {!esc.virtual && <button style={btn(false)} onClick={borrarEscenario}>{tx("Borrar", "Delete")}</button>}
+          </div>
         </div>
-        {esc && (
+        {!esc.virtual && editarEsc && (
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
             <div style={{ flex: "1 1 220px" }}>
               <div style={F.label}>{tx("Nombre", "Name")}</div>
@@ -736,13 +832,28 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             </div>
           </div>
         )}
-        {!esc && <div style={{ ...F.body, marginTop: 10 }}>{tx("Crea un escenario para empezar. Arranca con tu vida de hoy; después le agregas los cambios.", "Create a scenario to start. It begins with your life today; then you add the changes.")}</div>}
       </div>
 
       {esc && (<>
+        {/* ── Dos secciones: ajustar y ver cómo queda ── */}
+        <div role="tablist" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10, marginBottom: 16 }}>
+          {[
+            ["ajustar", tx(`1 · Ajusta tu ${año}`, `1 · Adjust your ${año}`), tx("Qué cuenta, cuánto vale y lo que cambia", "What counts, how much, and what changes")],
+            ["resultado", tx(`2 · Cómo queda tu ${año}`, `2 · How your ${año} turns out`), tx("La respuesta, la barra de bienestar y las gráficas", "The answer, the wellbeing bar and the charts")],
+          ].map(([id, t, sub]) => {
+            const a = paso === id;
+            return (
+              <button key={id} type="button" role="tab" aria-selected={a} onClick={() => setPaso(id)}
+                style={{ textAlign: "left", padding: "14px 16px", borderRadius: R.lg, cursor: "pointer", background: a ? "rgba(0,200,5,0.10)" : C.surface, border: `2px solid ${a ? C.ok : C.border}`, color: C.text }}>
+                <div style={{ fontSize: 16, fontWeight: 700 }}>{t}</div>
+                <div style={{ ...F.caption, marginTop: 2 }}>{sub}</div>
+              </button>
+            );
+          })}
+        </div>
         {/* Tira fija: el resultado a la vista mientras se edita abajo (10-oct-2026,
             Santiago: "uno le da Terminar y como que no pasa nada"). */}
-        {/* 5-nov-2026 (auditoría móvil): abajo, no arriba; arriba tapaba la barra de la app. */}{!veredictoVisible && <div style={{ position: "fixed", bottom: "max(12px, env(safe-area-inset-bottom))", left: "50%", transform: "translateX(-50%)", width: "min(720px, calc(100vw - 32px))", zIndex: 500, padding: "8px 12px", background: C.surface, border: `1px solid ${vista.queda >= 0 ? Cα.ok25 : "rgba(255,80,0,0.25)"}`, borderRadius: R.md, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, boxShadow: "0 6px 20px rgba(0,0,0,0.35)" }}>
+        {/* 5-nov-2026 (auditoría móvil): abajo, no arriba; arriba tapaba la barra de la app. */}{(paso === "ajustar" || !veredictoVisible) && <div role="button" tabIndex={0} onClick={() => setPaso("resultado")} onKeyDown={(e) => { if (e.key === "Enter") setPaso("resultado"); }} title={tx("Ver cómo queda", "See how it turns out")} style={{ cursor: "pointer", position: "fixed", bottom: "max(12px, env(safe-area-inset-bottom))", left: "50%", transform: "translateX(-50%)", width: "min(720px, calc(100vw - 32px))", zIndex: 500, padding: "8px 12px", background: C.surface, border: `1px solid ${vista.queda >= 0 ? Cα.ok25 : "rgba(255,80,0,0.25)"}`, borderRadius: R.md, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, boxShadow: "0 6px 20px rgba(0,0,0,0.35)" }}>
           <div style={{ ...F.caption, minWidth: 0 }}>
             <b style={{ color: C.text }}>{foco ? `${mesL(foco.mes)} ${año}` : tx(`Mes típico ${año}`, `Typical month ${año}`)}</b> · {cambios.length} {cambios.length === 1 ? tx("cambio", "change") : tx("cambios", "changes")}
           </div>
@@ -752,6 +863,31 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           </div>
         </div>}
 
+        {paso === "resultado" && (<>
+        {/* 10-dic-2026 (Santiago: "poder elegir el mes donde quiere ver cómo está ese mes en cuanto a la
+            barra de bienestar y entradas y salidas, como pasa en el año presente"). */}
+        <div style={{ ...card, padding: "12px 16px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span style={{ ...F.h3, fontSize: 13 }}>{tx("¿Qué mes quieres ver?", "Which month do you want to see?")}</span>
+            <div role="tablist" style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+              {[null, ...MESES.map((m) => m.v)].map((v) => {
+                const a = (mesFoco || null) === v;
+                const falta = v ? porMes[v - 1].queda < -0.5 : false;
+                return (
+                  <button key={v || "tip"} type="button" role="tab" aria-selected={a} onClick={() => setMesFoco(v)}
+                    style={{ padding: "5px 10px", borderRadius: R.pill, cursor: "pointer", fontSize: 12, fontWeight: a ? 700 : 500,
+                      background: a ? C.text : "transparent", color: a ? C.surface : falta ? C.danger : C.text,
+                      border: `1px solid ${a ? C.text : falta ? "rgba(255,80,0,0.45)" : C.border}` }}>
+                    {v ? mesL(v).slice(0, 3) : tx("Mes típico", "Typical month")}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div style={{ ...F.caption, marginTop: 6 }}>{mesFoco
+            ? tx(`Todo lo de abajo muestra ${mesF(mesFoco)} de ${año}: la respuesta, la barra de bienestar y por dónde se va tu dinero.`, `Everything below shows ${mesL(mesFoco)} ${año}: the answer, the wellbeing bar and where your money goes.`)
+            : tx(`Todo lo de abajo muestra el mes típico de ${año}. Los meses en rojo son los que faltan.`, `Everything below shows a typical month of ${año}. Months in red are short.`)}</div>
+        </div>
         {/* ── Veredicto ── */}
         <div style={card} ref={veredictoRef}>
           {/* ── 1 · La respuesta ── */}
@@ -872,6 +1008,16 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
 
         </div>
 
+          {/* ── ¿Y si…? Sliders y gráfica del año, como en Este año ── */}
+          <SimYSi porMes={porMes} año={año} mesFoco={mesFoco} onMes={setMesFoco} />
+
+          {metFut && metFut.mes.ob > 0 && (
+            <div style={{ marginBottom: 20 }}>
+              <FreedomBarLive ip={metFut.mes.ip} ob={metFut.mes.ob} fl={metFut.mes.fl} nivel={metFut.mes.nivel} met={metFut.mes}
+                anio={metFut.año} mesMedido={metFut.mesMedido} ocultos={[]} simulado={false} onNavigate={onNavigate} />
+            </div>
+          )}
+
           {/* ── 2 · Por qué cambia ── */}
           {/* 28-oct-2026 (Santiago: "no sé de dónde sale que en 2027 tengo ingresos superiores a 150 M").
               Lo que más mueve los ingresos y los gastos frente a hoy, ítem por ítem. */}
@@ -991,10 +1137,10 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           </div>
           <div style={{ marginTop: 24, paddingTop: 16, borderTop: `1px solid ${C.border}` }}>
             <button type="button" onClick={() => setVerDetalle((v) => !v)} style={{ background: "none", border: 0, padding: 0, color: C.text, cursor: "pointer", fontSize: 15, fontWeight: 600 }}>
-              {verDetalle ? "▾ " : "▸ "}{tx("De dónde sale cada número: flujo e ítem por ítem", "Where each number comes from: flow and item by item")}
+              {verDetalle ? "▾ " : "▸ "}{tx("Ver de dónde sale cada número, ítem por ítem", "See where each number comes from, item by item")}
             </button>
           </div>
-          {verDetalle && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))", gap: 16, marginTop: 16, alignItems: "stretch" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))", gap: 16, marginTop: 16, alignItems: "stretch" }}>
         {(() => {
           const idx = foco ? [foco.mes - 1] : idxRegimen;
           const prom = (f) => idx.reduce((a, i) => a + (f.meses[i] || 0), 0) / (idx.length || 1);
@@ -1031,7 +1177,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             </div>
           );
         })()}
-          {(() => {
+          {verDetalle && (() => {
             const idx = foco ? [foco.mes - 1] : idxRegimen;
             const n = idx.length || 1;
             const valor = (f) => idx.reduce((a, i) => a + (f.meses[i] || 0), 0) / n;
@@ -1101,7 +1247,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
               </div>
             );
           })()}
-          </div>}
+          </div>
         </div>
 
         {/* ── 4 · El año completo ── */}
@@ -1184,11 +1330,121 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           </div>
         </div>
 
-        <Grupo titulo={tx("Arma tu escenario", "Build your scenario")} sub={tx("Aquí cambias lo que va a pasar; los resultados de arriba se actualizan solos.", "Change what's going to happen here; the results above update on their own.")} />
+        </>)}
+
+        {paso === "ajustar" && (<>
+        {/* ── Base: la vida de hoy ── */}
+        <div style={card}>
+          <Sec n={tx("A · Lo que tienes hoy", "A · What you have today")} titulo={tx(`¿Qué cuenta en ${año} y cuánto vale?`, `What counts in ${año} and how much?`)} sub={tx(`El interruptor dice si cuenta en ${año}. El slider dice cuánto vale al mes desde enero. Si cambia a mitad de año, usa «Cambia desde un mes», «Unos meses» o «Termina». Todo se guarda en este escenario; tus datos reales no se tocan.`, `The switch says whether it counts in ${año}. The slider says how much it is per month from January. If it changes mid-year, use "Changes from a month", "Some months" or "Ends". Everything is saved in this scenario; your real data isn't touched.`)} />
+          {nuevosHoy.length > 0 && (
+            <div style={{ margin: "4px 0 14px", padding: "10px 12px", borderRadius: R.md, background: Cα.accent08, border: `1px solid ${C.border}` }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <div style={F.h3}>{tx(`${nuevosHoy.length} ${nuevosHoy.length === 1 ? "cosa nueva" : "cosas nuevas"} en tus datos de hoy · ¿${nuevosHoy.length === 1 ? "cuenta" : "cuentan"} en ${año}?`, `${nuevosHoy.length} new ${nuevosHoy.length === 1 ? "item" : "items"} in your data today · ${nuevosHoy.length === 1 ? "does it" : "do they"} count in ${año}?`)}</div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button style={{ ...btn(true), padding: "5px 12px", fontSize: 12 }} onClick={() => setActivo(nuevosHoy.map((b) => b.key), true)}>{tx("Contar todas", "Count all")}</button>
+                  <button style={{ ...btn(false), padding: "5px 12px", fontSize: 12 }} onClick={() => setActivo(nuevosHoy.map((b) => b.key), false)}>{tx("Ninguna", "None")}</button>
+                </div>
+              </div>
+              <div style={{ ...F.caption, margin: "4px 0 6px" }}>{tx("Las registraste después de crear este escenario. No se suman solas: tú decides.", "You added them after creating this scenario. They aren't added automatically: you decide.")}</div>
+              {nuevosHoy.map((f) => (
+                <div key={f.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderTop: `1px solid ${C.border}`, flexWrap: "wrap" }}>
+                  <span style={{ ...F.label, color: colorK[f.kind], minWidth: 56 }}>{kindL[f.kind]}</span>
+                  <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+                    <div style={{ ...F.body, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.nombre} <span style={F.caption}>· {catTxt(f.cat)}</span></div>
+                    <div style={F.caption}>{fm(f.montoTipico)}{tx("/mes", "/mo")}</div>
+                  </div>
+                  <button style={{ ...btn(true), padding: "3px 10px", fontSize: 12 }} onClick={() => setActivo([f.key], true)}>{tx("Contar", "Count")}</button>
+                  <button style={{ ...btn(false), padding: "3px 10px", fontSize: 12 }} onClick={() => setActivo([f.key], false)}>No</button>
+                </div>
+              ))}
+            </div>
+          )}
+          {/* 10-dic-2026 (Santiago: "no se ve la misma estructura y separación por persona natural o
+              jurídica; tampoco se ven impuestos"). Igual que Este año: un bloque por titular, con su
+              impuesto estimado del año al final. */}
+          {(() => {
+            const dueñoDe = (f) => { const o = f.ref?.owner ?? f.cambio?.owner; return o && owners.some((x) => x.id === o) ? o : "na"; };
+            const titulares = [...owners, { id: "na", name: tx("Sin asignar / Exterior", "Unassigned / Abroad"), type: "na" }];
+            return titulares.map((ow) => {
+              const deEste = (f) => dueñoDe(f) === ow.id;
+              const hay = filas.some((f) => deEste(f) && f.origen !== "nuevo") || excluidos.some(deEste);
+              if (!hay) return null;
+              const esJ = ow.type === "juridica", esNa = ow.type === "na";
+              const colorT = esJ ? "#3b82f6" : esNa ? "#94a3b8" : C.ok;
+              const imp = (impFut.detalle || []).find((d) => d.name === ow.name);
+              const impBruto = imp ? (imp.impBruto != null ? Number(imp.impBruto) || 0 : Number(imp.impuesto) || 0) : 0;
+              const impRet = imp ? Number(imp.reteN) || 0 : 0;
+              return (
+                <div key={ow.id} style={{ marginTop: 14, border: `1px solid ${colorT}33`, borderRadius: R.lg, overflow: "hidden" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", background: `${colorT}0D`, borderBottom: `1px solid ${colorT}22`, gap: 10, flexWrap: "wrap" }}>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: C.text }}>{ow.name}</div>
+                    <div style={F.caption}>{esJ ? tx("Persona jurídica", "Company") : esNa ? tx("No calcula impuesto", "No tax computed") : tx("Persona natural", "Individual")}</div>
+                  </div>
+                  <div style={{ padding: "4px 14px 12px" }}>
+          {["ing", "gas", "deu"].map((k) => {
+            const grupoIn = filas.filter((f) => deEste(f) && (f.kind === k && f.origen === "hoy" || (f.kind === k && f.cambio && f.origen !== "nuevo")));
+            const grupoEx = excluidos.filter((b) => deEste(b) && b.kind === k).map((b) => ({ ...b, excluido: true, meses: MESES.map(() => 0) }));
+            const grupo = [...grupoIn, ...grupoEx];
+            if (!grupo.length) return null;
+            return (
+              <div key={k} style={{ marginTop: 10 }}>
+                {/* 11-oct-2026 (Santiago: "deberían verse los totales"). */}
+                {(() => {
+                  const anualGrupo = grupo.reduce((a, f) => a + f.meses.reduce((x, v) => x + v, 0), 0);
+                  return (
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "6px 0" }}>
+                      <span style={{ ...F.label, color: colorK[k] }}>{kindPl[k]} · {grupoIn.length}{grupoEx.length ? tx(` de ${grupo.length}`, ` of ${grupo.length}`) : ""}</span>
+                      <span style={{ ...F.mono, fontSize: 13, color: colorK[k] }}>{fm(anualGrupo / 12)}{tx("/mes", "/mo")} <span style={{ ...F.caption, color: C.subtle }}>· {tx(`${fm(anualGrupo)} en ${año}`, `${fm(anualGrupo)} in ${año}`)}</span></span>
+                    </div>
+                  );
+                })()}
+                {/* 11-oct-2026 (Santiago: "más separados, por categorías"). */}
+                {(() => {
+                  const porCat = {};
+                  grupo.forEach((f) => { const cat = f.cat || tx("Sin categoría", "Uncategorized"); (porCat[cat] = porCat[cat] || []).push(f); });
+                  // 21-oct-2026 (Santiago: "lo más importante, saber cuánto invertí, no se ve").
+                  // Capital por categoría: el del cambio si se cambió por capital, si no el del ítem.
+                  const capitalDe = (f) => { if (f.excluido) return 0; const c = f.cambio; return (c && c.tipo === "cambia" && c.modo === "capital" && Number(c.capital) > 0) ? Number(c.capital) : (Number(f.capital) || 0); };
+                  const cats = Object.entries(porCat).map(([cat, fs]) => ({ cat, fs, anual: fs.reduce((a, f) => a + f.meses.reduce((x, v) => x + v, 0), 0), capital: fs.reduce((a, f) => a + capitalDe(f), 0) })).sort((a, b) => b.anual - a.anual);
+                  return cats.map(({ cat, fs, anual: anualCat, capital: capCat }) => (
+                    <div key={cat} style={{ marginTop: 6 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "6px 8px", background: C.raised, borderRadius: R.sm, marginBottom: 2, gap: 10, flexWrap: "wrap" }}>
+                        <span style={{ ...F.h3, fontSize: 12 }}>{catTxt(cat)} <span style={F.caption}>· {fs.length}</span>{capCat > 0 && <span style={{ ...F.caption, marginLeft: 8 }}>{tx("capital invertido ", "capital invested ")}<b style={{ color: C.text }}>{fm(capCat)}</b></span>}</span>
+                        <span style={{ ...F.mono, fontSize: 12, color: C.text }}>{fm(anualCat / 12)}{tx("/mes", "/mo")}{capCat > 0 && anualCat > 0 && <span style={{ ...F.caption, marginLeft: 6 }}>· {fmtTasa((anualCat / capCat) * 100)} {tx("anual", "yearly")}</span>}</span>
+                      </div>
+                      {fs.map((f) => renderFila(f))}
+                    </div>
+                  ));
+                })()}
+              </div>
+            );
+          })}
+                    {!esNa && (
+                      <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: R.md, background: C.raised, display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "baseline" }}>
+                        <span style={{ ...F.h3, fontSize: 13 }}>{tx(`Impuesto de renta estimado de ${año}`, `Estimated ${año} income tax`)}</span>
+                        <span style={{ ...F.mono, fontSize: 13, color: C.text }}>
+                          {fm(impBruto)} {tx("en el año", "for the year")}
+                          <span style={{ ...F.caption, marginLeft: 8 }}>{impRet > 0 ? tx(`· te retienen ${fm(impRet)} · al declarar ${fm(Math.max(0, impBruto - impRet))}`, `· withheld ${fm(impRet)} · due at filing ${fm(Math.max(0, impBruto - impRet))}`) : tx(`· ${fm(impBruto / 12)} al mes`, `· ${fm(impBruto / 12)} a month`)}</span>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            });
+          })()}
+
+          <GrupoImpuestos pago={pagoFut} año={año} porMes={porMes} onNavigate={onNavigate} onVerMes={(m) => setMesFoco(m)} />
+
+          {filas.filter((f) => f.origen === "hoy").length === 0 && (
+            <div style={F.body}>{tx(`No hay nada encendido para simular. Revisa los interruptores "simular" en Ingresos, Egresos y Deudas${onNavigate ? "" : "."}`, `Nothing is turned on to simulate. Check the "simulate" switches in Income, Expenses and Debts${onNavigate ? "" : "."}`)}</div>
+          )}
+        </div>
+
         {/* ── Cambios ── */}
         <div style={card}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-            <Sec n={tx("5 · Tus cambios", "5 · Your changes")} titulo={tx(`Lo que cambia en ${año}`, `What changes in ${año}`)} sub={tx("Tres verbos: algo termina, algo cambia de monto, algo nuevo entra.", "Three verbs: something ends, something changes amount, something new comes in.")} />
+            <Sec n={tx("B · Lo que cambia", "B · What changes")} titulo={tx(`Tus cambios de ${año} y lo nuevo que entra`, `Your ${año} changes and anything new`)} sub={tx("Todos los cambios que hiciste arriba, juntos. Aquí agregas lo que no tienes hoy, como una pensión o un arriendo nuevo.", "All the changes you made above, together. Add here what you don't have today, like a pension or a new rent.")} />
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {["ing", "gas", "deu"].map((k) => (
                 <button key={k} style={btn(false)} onClick={() => setForm({ tipo: "nuevo", kind: k, desdeMes: 1, hastaMes: 12, cat: k === "ing" ? "Salario" : "" })}>
@@ -1198,7 +1454,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             </div>
           </div>
 
-          {cambios.length === 0 && <div style={{ ...F.body, marginTop: 10 }}>{tx("Todavía no hay cambios. Agrega algo nuevo con los botones de arriba, o baja a tu vida de hoy y marca en cada fila qué termina o qué cambia.", "No changes yet. Add something new with the buttons above, or scroll down to your life today and mark on each row what ends or changes.")}</div>}
+          {cambios.length === 0 && <div style={{ ...F.body, marginTop: 10 }}>{tx("Todavía no hay cambios. Agrega algo nuevo con los botones de arriba, o, arriba, marca en cada fila qué termina o qué cambia.", "No changes yet. Add something new with the buttons above, or scroll down to your life today and mark on each row what ends or changes.")}</div>}
           {cambios.some((c) => c.tipo === "termina" || c.tipo === "cambia" || c.tipo === "meses") && <div style={{ ...F.caption, marginTop: 8 }}>{cambios.filter((c) => c.tipo === "termina" || c.tipo === "cambia" || c.tipo === "meses").length}{tx(" ajustes sobre tu vida de hoy: se ven marcados en cada fila, abajo.", " adjustments to your life today: they're marked on each row below.")}</div>}
           {cambios.filter((c) => c.tipo === "nuevo" || c.tipo === "continua").map((c) => {
             const fila = filas.find((f) => f.key === c.ref) || filas.find((f) => f.key === c.id);
@@ -1286,78 +1542,10 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           )}
         </div>
 
-        {/* ── Base: la vida de hoy ── */}
-        <div style={card}>
-          <Sec n={tx("6 · Tu base", "6 · Your baseline")} titulo={tx(`Tu vida de hoy, llevada a ${año}`, `Your life today, carried into ${año}`)} />
-          {nuevosHoy.length > 0 && (
-            <div style={{ margin: "4px 0 14px", padding: "10px 12px", borderRadius: R.md, background: Cα.accent08, border: `1px solid ${C.border}` }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <div style={F.h3}>{tx(`${nuevosHoy.length} ${nuevosHoy.length === 1 ? "cosa nueva" : "cosas nuevas"} en tus datos de hoy · ¿${nuevosHoy.length === 1 ? "cuenta" : "cuentan"} en ${año}?`, `${nuevosHoy.length} new ${nuevosHoy.length === 1 ? "item" : "items"} in your data today · ${nuevosHoy.length === 1 ? "does it" : "do they"} count in ${año}?`)}</div>
-                <div style={{ display: "flex", gap: 6 }}>
-                  <button style={{ ...btn(true), padding: "5px 12px", fontSize: 12 }} onClick={() => setActivo(nuevosHoy.map((b) => b.key), true)}>{tx("Contar todas", "Count all")}</button>
-                  <button style={{ ...btn(false), padding: "5px 12px", fontSize: 12 }} onClick={() => setActivo(nuevosHoy.map((b) => b.key), false)}>{tx("Ninguna", "None")}</button>
-                </div>
-              </div>
-              <div style={{ ...F.caption, margin: "4px 0 6px" }}>{tx("Las registraste después de crear este escenario. No se suman solas: tú decides.", "You added them after creating this scenario. They aren't added automatically: you decide.")}</div>
-              {nuevosHoy.map((f) => (
-                <div key={f.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderTop: `1px solid ${C.border}`, flexWrap: "wrap" }}>
-                  <span style={{ ...F.label, color: colorK[f.kind], minWidth: 56 }}>{kindL[f.kind]}</span>
-                  <div style={{ flex: "1 1 200px", minWidth: 0 }}>
-                    <div style={{ ...F.body, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.nombre} <span style={F.caption}>· {catTxt(f.cat)}</span></div>
-                    <div style={F.caption}>{fm(f.montoTipico)}{tx("/mes", "/mo")}</div>
-                  </div>
-                  <button style={{ ...btn(true), padding: "3px 10px", fontSize: 12 }} onClick={() => setActivo([f.key], true)}>{tx("Contar", "Count")}</button>
-                  <button style={{ ...btn(false), padding: "3px 10px", fontSize: 12 }} onClick={() => setActivo([f.key], false)}>No</button>
-                </div>
-              ))}
-            </div>
-          )}
-          <div style={{ ...F.caption, marginBottom: 8 }}>{tx(`Todo lo que tienes hoy, llevado a ${año}. `, `Everything you have today, carried into ${año}. `)}<b style={{ color: C.text }}>{tx("Este escenario tiene sus propios interruptores", "This scenario has its own switches")}</b>{tx(": prender o apagar aquí no cambia tus datos ni el simulador, y apagar algo allá no lo saca de aquí. Usa Cambia, Unos meses o Termina para ajustar una fila.", ": turning things on or off here doesn't change your data or the simulator, and turning something off there doesn't remove it here. Use Changes, Some months or Ends to adjust a row.")}</div>
-          {["ing", "gas", "deu"].map((k) => {
-            const grupoIn = filas.filter((f) => f.kind === k && f.origen === "hoy" || (f.kind === k && f.cambio && f.origen !== "nuevo"));
-            const grupoEx = excluidos.filter((b) => b.kind === k).map((b) => ({ ...b, excluido: true, meses: MESES.map(() => 0) }));
-            const grupo = [...grupoIn, ...grupoEx];
-            if (!grupo.length) return null;
-            return (
-              <div key={k} style={{ marginTop: 10 }}>
-                {/* 11-oct-2026 (Santiago: "deberían verse los totales"). */}
-                {(() => {
-                  const anualGrupo = grupo.reduce((a, f) => a + f.meses.reduce((x, v) => x + v, 0), 0);
-                  return (
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "6px 0" }}>
-                      <span style={{ ...F.label, color: colorK[k] }}>{kindPl[k]} · {grupoIn.length}{grupoEx.length ? tx(` de ${grupo.length}`, ` of ${grupo.length}`) : ""}</span>
-                      <span style={{ ...F.mono, fontSize: 13, color: colorK[k] }}>{fm(anualGrupo / 12)}{tx("/mes", "/mo")} <span style={{ ...F.caption, color: C.subtle }}>· {tx(`${fm(anualGrupo)} en ${año}`, `${fm(anualGrupo)} in ${año}`)}</span></span>
-                    </div>
-                  );
-                })()}
-                {/* 11-oct-2026 (Santiago: "más separados, por categorías"). */}
-                {(() => {
-                  const porCat = {};
-                  grupo.forEach((f) => { const cat = f.cat || tx("Sin categoría", "Uncategorized"); (porCat[cat] = porCat[cat] || []).push(f); });
-                  // 21-oct-2026 (Santiago: "lo más importante, saber cuánto invertí, no se ve").
-                  // Capital por categoría: el del cambio si se cambió por capital, si no el del ítem.
-                  const capitalDe = (f) => { if (f.excluido) return 0; const c = f.cambio; return (c && c.tipo === "cambia" && c.modo === "capital" && Number(c.capital) > 0) ? Number(c.capital) : (Number(f.capital) || 0); };
-                  const cats = Object.entries(porCat).map(([cat, fs]) => ({ cat, fs, anual: fs.reduce((a, f) => a + f.meses.reduce((x, v) => x + v, 0), 0), capital: fs.reduce((a, f) => a + capitalDe(f), 0) })).sort((a, b) => b.anual - a.anual);
-                  return cats.map(({ cat, fs, anual: anualCat, capital: capCat }) => (
-                    <div key={cat} style={{ marginTop: 6 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "6px 8px", background: C.raised, borderRadius: R.sm, marginBottom: 2, gap: 10, flexWrap: "wrap" }}>
-                        <span style={{ ...F.h3, fontSize: 12 }}>{catTxt(cat)} <span style={F.caption}>· {fs.length}</span>{capCat > 0 && <span style={{ ...F.caption, marginLeft: 8 }}>{tx("capital invertido ", "capital invested ")}<b style={{ color: C.text }}>{fm(capCat)}</b></span>}</span>
-                        <span style={{ ...F.mono, fontSize: 12, color: C.text }}>{fm(anualCat / 12)}{tx("/mes", "/mo")}{capCat > 0 && anualCat > 0 && <span style={{ ...F.caption, marginLeft: 6 }}>· {fmtTasa((anualCat / capCat) * 100)} {tx("anual", "yearly")}</span>}</span>
-                      </div>
-                      {fs.map((f) => renderFila(f))}
-                    </div>
-                  ));
-                })()}
-              </div>
-            );
-          })}
-
-          <GrupoImpuestos pago={pagoFut} año={año} porMes={porMes} onNavigate={onNavigate} onVerMes={(m) => setMesFoco(m)} />
-
-          {filas.filter((f) => f.origen === "hoy").length === 0 && (
-            <div style={F.body}>{tx(`No hay nada encendido para simular. Revisa los interruptores "simular" en Ingresos, Egresos y Deudas${onNavigate ? "" : "."}`, `Nothing is turned on to simulate. Check the "simulate" switches in Income, Expenses and Debts${onNavigate ? "" : "."}`)}</div>
-          )}
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 16 }}>
+          <button type="button" style={btn(true)} onClick={() => { setPaso("resultado"); if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" }); }}>{tx(`Ver cómo queda tu ${año} →`, `See how your ${año} turns out →`)}</button>
         </div>
+        </>)}
       </>)}
     </div>
   );
@@ -1432,6 +1620,42 @@ function GrupoImpuestos({ pago, año, porMes, onNavigate, onVerMes }) {
           t.total > 0 ? tx(`paga ${fm(t.total)}`, `pays ${fm(t.total)}`) : t.saldo < 0 ? tx(`no paga · saldo a favor ${fm(-t.saldo)}`, `nothing due · refund ${fm(-t.saldo)}`) : tx("no paga", "nothing due"), t.total > 0 ? C.danger : C.ok)))}
       </>)}
       {falta.length > 0 && <div style={{ ...F.caption, color: C.danger, padding: "6px 2px" }}>{falta.map((x) => tx(`En ${mesL(x.i + 1).toLowerCase()} te faltan ${fm(-x.queda)}`, `In ${mesL(x.i + 1)} you're short ${fm(-x.queda)}`)).join("; ")}{tx(": conviene ir apartando desde antes.", ": it's worth setting money aside ahead of time.")}</div>}
+    </div>
+  );
+}
+
+// ─── «¿Y si…? Mueve cada valor» + «Cómo se comporta tu año» ───────────────
+// 10-dic-2026: las mismas perillas y la misma lectura que el simulador de este año, para el año
+// simulado. Cada ítem se mueve sobre su monto del mes típico; la gráfica muestra lo que entra y lo
+// que sale cada mes, y marca los meses en que falta.
+function SimYSi({ porMes, año, mesFoco = null, onMes }) {
+  const datos = porMes.map((m) => ({ m: mesL(m.mes).slice(0, 3), entra: Math.round(m.ingresos - m.retencion), sale: Math.round(m.egresos) }));
+  const faltan = porMes.filter((m) => m.queda < -0.5);
+  const totalFalta = faltan.reduce((a, m) => a - m.queda, 0);
+  return (
+    <div style={{ background: C.raised, borderRadius: R.md, padding: 16, minWidth: 0, margin: "0 0 16px" }}>
+      <div style={{ fontSize: 16, fontWeight: 600, color: C.text }}>{tx("Cómo se comporta tu año: lo que entra y lo que sale", "How your year behaves: what comes in and what goes out")}</div>
+      <div style={{ ...F.caption, marginBottom: 8 }}>{tx(`Cada mes de ${año}, al mes`, `Each month of ${año}`)}</div>
+      <ResponsiveContainer width="100%" height={260}>
+        <AreaChart data={datos} onClick={(e) => { const i = e && e.activeTooltipIndex; if (onMes && i != null) onMes(Number(i) + 1); }} style={{ cursor: onMes ? "pointer" : undefined }}>
+          <ChartGradients />
+          {mesFoco && <ReferenceLine x={datos[mesFoco - 1]?.m} stroke={C.text} strokeDasharray="4 4" />}
+          <CartesianGrid {...gridProps} />
+          <XAxis dataKey="m" {...axisProps} />
+          <YAxis {...axisProps} width={104} tickFormatter={(v) => fm(v).replace(/ /g, "\u00A0")} />
+          <Tooltip content={<ChartTooltip formatter={(v) => fm(v)} />} />
+          <Area type="monotone" dataKey="entra" name={tx("Entra", "Comes in")} stroke="#3b82f6" fill="rgba(59,130,246,0.15)" strokeWidth={2.5} dot={false} />
+          <Area type="monotone" dataKey="sale" name={tx("Sale", "Goes out")} stroke="#f5a524" fill="rgba(245,165,36,0.10)" strokeWidth={2.5} dot={false} />
+          <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} iconType="circle" />
+        </AreaChart>
+      </ResponsiveContainer>
+      <div style={{ fontSize: 13, marginTop: 8, padding: "8px 11px", borderRadius: 10,
+            background: faltan.length ? "rgba(255,80,0,0.10)" : "rgba(0,200,5,0.10)",
+            border: `1px solid ${faltan.length ? "rgba(255,80,0,0.28)" : "rgba(0,200,5,0.28)"}`, color: C.text }}>
+        {faltan.length
+          ? tx(`Falta en ${faltan.map((m) => mesF(m.mes)).join(", ")}: ${fm(totalFalta)} en total. En esos meses sale más de lo que entra.`, `Short in ${faltan.map((m) => mesL(m.mes)).join(", ")}: ${fm(totalFalta)} in total. Those months more goes out than comes in.`)
+          : tx(`Te alcanza todos los meses de ${año}.`, `It covers every month of ${año}.`)}
+      </div>
     </div>
   );
 }

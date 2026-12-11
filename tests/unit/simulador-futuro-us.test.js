@@ -62,7 +62,7 @@ describe("Año entrante · pinta en EE. UU. (inglés y español)", () => {
   const esc = [{ id: "e1", nombre: "Plan", año, cambios: [] }];
   it("en inglés: impuestos de EE. UU., sin DIAN ni retención en la fuente", () => {
     setRegion({ idioma: "en", pais: "US" });
-    const html = renderToString(createElement(SimuladorFuturo, { user, escenarios: esc }));
+    const html = renderToString(createElement(SimuladorFuturo, { user, escenarios: esc, pasoInicial: "resultado" }));
     // 4-nov-2026: el detalle de impuestos quedó plegado; arriba va el resumen.
     expect(html).toContain("Taxes per month");
     expect(html).not.toMatch(/DIAN|declaraci|Retención en la fuente|COP/);
@@ -72,7 +72,7 @@ describe("Año entrante · pinta en EE. UU. (inglés y español)", () => {
   });
   it("en español con país EE. UU.: textos en español, conceptos de EE. UU.", () => {
     setRegion({ idioma: "es", pais: "US" });
-    const html = renderToString(createElement(SimuladorFuturo, { user, escenarios: esc }));
+    const html = renderToString(createElement(SimuladorFuturo, { user, escenarios: esc, pasoInicial: "resultado" }));
     expect(html).toContain("Impuestos al mes");
     expect(html).not.toMatch(/Retención en la fuente|Declaración de renta/);
   });
