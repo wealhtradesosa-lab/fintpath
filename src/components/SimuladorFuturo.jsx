@@ -347,7 +347,7 @@ export function cuadro(filas, mesesIdx, imp, pagoMes) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNavigate, pasoInicial = null }) {
+export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNavigate, pasoInicial = null, onCambiarPaso = null }) {
   const añoHoy = getMesActual().año;
   // 10-dic-2026 (Santiago: "empieza con un escenario ya creado cuando uno ni siquiera ha prendido,
   // apagado o modificado nada… no es intuitivo"). Se abre en «tu año entrante igual que hoy», sin
@@ -371,7 +371,10 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   // 10-dic-2026 (Santiago: "debería estar dividida en 2 secciones: una donde se ajustan cambios y la
   // otra donde se ve cómo quedó el escenario"). Sin cambios todavía, se abre en «Ajusta»; con un
   // escenario guardado, en «Cómo queda».
-  const [paso, setPaso] = useState(() => pasoInicial || ([...escenarios].reverse().find(conTrabajo) ? "resultado" : "ajustar"));
+  const [paso, setPasoLocal] = useState(() => pasoInicial || ([...escenarios].reverse().find(conTrabajo) ? "resultado" : "ajustar"));
+  // El menú tiene «Ajusta» y «Cómo queda» como dos entradas: el botón de arriba y el menú se mueven juntos.
+  useEffect(() => { if (pasoInicial) setPasoLocal(pasoInicial); }, [pasoInicial]);
+  const setPaso = (p) => { setPasoLocal(p); if (onCambiarPaso) onCambiarPaso(p); };
   const año = esc?.año || añoHoy + 1;
   const cambiosRaw = esc?.cambios || [];
 
