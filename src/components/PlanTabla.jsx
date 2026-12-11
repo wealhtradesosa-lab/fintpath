@@ -10,7 +10,7 @@ import { mapaConexiones, cuentaDeActivo } from "../lib/conexiones.js";
 import { trmUsable } from "../lib/trm.js";
 import { tx, miles } from "../lib/region.js";
 import { TARIFA_GO } from "../lib/normaGananciaOcasional.js";
-import { supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy } from "../lib/futuro10.js";
+import { supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
 
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", bd2: "rgba(var(--fp-ink),0.2)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
 const plata = (v) => (v < -0.5 ? "−" : "") + "$" + miles(Math.abs(Math.round(v)));
@@ -33,13 +33,13 @@ const prTipos = () => [["simple", tx("Comprar una propiedad ya hecha", "Buy a fi
 export function filasDelPlan(r) {
   const F = (r.filas || []).slice(1), N = F.length;
   // Cada fila se reconoce por su llave (no por su nombre: dos ingresos pueden llamarse igual).
-  const junta = (lista) => { const m = new Map(); F.forEach((f, j) => (lista(f) || []).forEach((x) => { if (!m.has(x.id)) m.set(x.id, { id: x.id, key: x.key || null, nombre: x.nombre, v: Array(N).fill(0), val: Array(N).fill(0), cr: Array(N).fill(0), co: Array(N).fill(0), ent: Array.from({ length: N }, () => []) }); const o = m.get(x.id); if (x.entradas && x.entradas.length) o.ent[j] = x.entradas; o.v[j] += (x.m || 0) / 12; o.co[j] += (x.costo || 0) / 12; if (x.activoId) o.activoId = x.activoId; if (x.clase) o.clase = x.clase; if (x.valor != null) { o.val[j] = x.valor; o.cr[j] = x.crece || 0; } })); return [...m.values()]; };
+  const junta = (lista) => { const m = new Map(); F.forEach((f, j) => (lista(f) || []).forEach((x) => { if (!m.has(x.id)) m.set(x.id, { id: x.id, key: x.key || null, nombre: x.nombre, v: Array(N).fill(0), val: Array(N).fill(0), cr: Array(N).fill(0), co: Array(N).fill(0), ent: Array.from({ length: N }, () => []) }); const o = m.get(x.id); if (x.entradas && x.entradas.length) o.ent[j] = x.entradas; o.v[j] += (x.m || 0) / 12; o.co[j] += (x.costo || 0) / 12; if (x.activoId) o.activoId = x.activoId; if (x.clase) o.clase = x.clase; if (x.valor != null) { o.val[j] = x.valor; o.cr[j] = x.crece || 0; } if (x.crecPct != null && o.crecPct == null) o.crecPct = x.crecPct; if (x.crecOrigen && !o.crecOrigen) o.crecOrigen = x.crecOrigen; })); return [...m.values()]; };
   // 26-nov-2026 (Santiago: "solo agarró cesantías; ¿dónde quedó salario Sosa, salario Ana, honorarios?"). Los ingresos que marcaste como
   // «siguen llegando aunque dejes de trabajar» el motor los lleva con las rentas (rentasSueltas). Aquí van todos juntos en «Ingresos»:
   // los de trabajo y los que no vienen de una inversión. 9-dic-2026: las rentas de los activos también van en «Ingresos» (rentasB).
   const ing = junta((f) => (f.ingresosLab || []).map((x) => ({ id: "ing_" + (x.key || x.nombre), key: x.key, nombre: x.nombre, m: x.anual }))
     .concat((f.rentasSueltas || []).map((x) => ({ id: x.id, key: String(x.id).startsWith("ing_") ? String(x.id).slice(4) : null, nombre: x.nombre, m: x.renta, activoId: x.activoId || null }))));
-  const act = junta((f) => (f.porActivo || []).map((x) => ({ id: x.id, nombre: x.nombre, clase: x.clase, m: x.renta, costo: x.costoNeteado || 0, valor: x.valor, crece: x.crece, entradas: x.entradas })));
+  const act = junta((f) => (f.porActivo || []).map((x) => ({ id: x.id, nombre: x.nombre, clase: x.clase, m: x.renta, costo: x.costoNeteado || 0, valor: x.valor, crece: x.crece, crecPct: x.crecPct, crecOrigen: x.crecOrigen, entradas: x.entradas })));
   const gas = junta((f) => (f.gastosItems || []).filter((g) => !g.seFue).map((x) => ({ id: "gas_" + (x.key || x.nombre), key: x.key, nombre: x.nombre, m: x.anual }))
     .concat((f.gastosFut || []).map((x) => ({ id: "gfut_" + (x.idx != null ? x.idx : x.nombre) + "_" + x.nombre, nombre: x.nombre, m: x.anual }))));
   const deu = junta((f) => (f.cuotasItems || []).map((x) => ({ id: "deu_" + x.nombre, nombre: x.nombre, m: x.anual })));
@@ -135,7 +135,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const M = useMemo(() => filasDelPlan(r), [r]);
   const N = M.N, AN = useMemo(() => Array.from({ length: N }, (_, j) => anioCal(j + 1)), [N]);
   const [sel, setSel] = useState(Math.max(0, (Number(anioInicial) || 1) - 1));
-  const [abre, setAbre] = useState({ ing: undefined, inv: true, rei: true, bie: true, gas: undefined, deu: undefined, val: false }); // gas sin decidir: se abre solo si hay gastos que vienen // deu sin decidir: se abre solo si hay una deuda sin cuota ni año de pago
+  const [abre, setAbre] = useState({ ing: undefined, inv: true, rei: true, bie: true, gas: undefined, deu: undefined, val: true }); // gas sin decidir: se abre solo si hay gastos que vienen // deu sin decidir: se abre solo si hay una deuda sin cuota ni año de pago
   const [act, setAct] = useState(null); // { id, j }: la inversión y el año que se están cambiando
   const [f, setF] = useState(FORM0);
   const [aviso, setAviso] = useState(null); // { ok, txt }
@@ -663,6 +663,19 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     : <button type="button" style={lnk} aria-label={aria} onClick={() => { setVtaEd(clave); setVtaTxt(actual > 0.5 || (actual === 0 && String(clave).startsWith("cf:")) ? miles(Math.round(actual)) : ""); }}>{etiqueta}</button>);
   const Linea = ({ a, b, fuerte, color, quitar }) => <div style={{ display: "flex", justifyContent: "space-between", gap: 16, fontSize: 14, fontWeight: fuerte ? 600 : 400, color: color || C.tx, alignItems: "center" }}><span>{a}{quitar ? " " : null}{quitar ? <button type="button" style={lnk} onClick={quitar}>{tx("Quitar", "Remove")}</button> : null}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{b}</span></div>;
   const corte = <div style={{ flex: "1 1 100%", height: 0 }} />;
+  // 10-dic-2026 (Santiago: "conservo Puerto Madero y el escenario no crece mucho; ¿no se tiene en cuenta la valorización?"). Cada activo
+  // dice a qué tasa se valoriza y de dónde sale esa tasa; si es el supuesto de la app (en propiedad raíz, solo la inflación), se puede cambiar.
+  const subValor = (x) => {
+    if (x.crecPct == null || !(x.val || []).some((v) => v > 0.5)) return undefined;
+    const pct = Number(x.crecPct);
+    const inv = (user.inv || []).find((i) => i && i.id === x.id);
+    const inf = Number(inflacionDe(r)) || 0;
+    const txt = Math.abs(pct) < 0.05 ? tx("No se valoriza", "No appreciation") : tx(`Se valoriza ${pct.toLocaleString("es-CO", { maximumFractionDigits: 1 })} % al año`, `Appreciates ${pct.toFixed(1)}% a year`);
+    const o = x.crecOrigen;
+    const origen = !inv ? "" : o === "escenario" ? tx(" (lo que pusiste en este escenario)", " (set in this scenario)") : o === "patrimonio" ? tx(" (lo que escribiste en Patrimonio)", " (your figure)") : o === "plano" ? tx(" (te paga su rendimiento; el capital no sube)", " (pays its return; capital stays flat)") : x.clase === "inmueble" || x.clase === "vivienda" ? tx(` (supuesto de la app: solo la inflación, ${inf.toLocaleString("es-CO")} %)`, " (app assumption: inflation only)") : tx(" (supuesto de la app)", " (app assumption)");
+    const cambiar = inv && onIrPatrimonio && !demo && (o === "app" || o === "patrimonio");
+    return <>{txt}{origen}{cambiar ? <> · <button type="button" style={{ ...lnk, padding: "4px 2px", fontSize: 12 }} onClick={onIrPatrimonio}>{tx("Cambiarla en Patrimonio", "Change it in Assets")}</button></> : null}</>;
+  };
   // 10-dic-2026 (Santiago: "en 2029 no me da para vivir y no es claro identificar por qué"). Qué cambió frente al año anterior.
   const panelPorQue = (j, enAnio) => {
     const dv = enHoy && M.defl ? (k) => M.defl[k] || 1 : () => 1, y0 = AN[j - 1], y1 = AN[j];
@@ -1149,7 +1162,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
             : tx(`Tu capital disponible no alcanza a cubrirlo: faltan ${plata(Number(c.faltaSinCubrir) || 0)}.`, `Your available capital doesn't cover it.`)}
         </div>; })()}
       <div style={{ marginTop: 16, paddingTop: 14, borderTop: `2px solid ${C.bd2}` }}><T2 sub={tx("Lo que valen tus inversiones menos lo que debes.", "What your investments are worth minus what you owe.")}>{tx("Lo que tienes al terminar cada año", "What you have at the end of each year")}</T2></div>
-      <Bloque abierto={!!abre.val} alternar={() => setAbre((a) => ({ ...a, val: !a.val }))} nombre={tx("Valor de tus activos", "Value of your assets")} sub={tx(`${M.act.length} activos · valor al terminar cada año, con su valorización`, `${M.act.length} assets · value at the end of each year, with appreciation`)} totales={cels(AN.map((_, j) => M.act.reduce((s, x) => s + x.val[j], 0)), { fuerte: true })}>{M.act.map((x) => <Fila key={x.id} hijo nombre={x.nombre} celdas={cels(x.val, { caja: true })} />)}</Bloque>
+      <Bloque abierto={!!abre.val} alternar={() => setAbre((a) => ({ ...a, val: !a.val }))} nombre={tx("Valor de tus activos", "Value of your assets")} sub={tx(`${M.act.length} activos · valor al terminar cada año, con su valorización · ya está sumado en el patrimonio neto`, `${M.act.length} assets · value at the end of each year, with appreciation · already included in net worth`)} totales={cels(AN.map((_, j) => M.act.reduce((s, x) => s + x.val[j], 0)), { fuerte: true })}>{M.act.map((x) => <Fila key={x.id} hijo nombre={x.nombre} sub={subValor(x)} celdas={cels(x.val, { caja: true })} />)}</Bloque>
       <Fila fuerte nombre={tx("− Tus deudas", "− Your debts")} celdas={cels(AN.map((_, j) => M.act.reduce((s, x) => s + x.val[j], 0) - M.pat[j]).map((v) => (Math.abs(v) < 2 ? 0 : v)), { fuerte: true })} />
       <Fila fuerte grande linea nombre={tx("= Patrimonio neto", "= Net worth")} celdas={cels(M.pat, { fuerte: true, caja: true, alto: 52 })} />
     </div></div></section>

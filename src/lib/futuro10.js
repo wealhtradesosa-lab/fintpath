@@ -251,9 +251,12 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // 25-oct-2026 (Santiago: "unas inversiones rentan más y está cargando
     // valores promedio"). En Hoy se corrige cuánto sube cada una al año.
     const crecHoy = (cfg.crecHoy || {})[a.id];
-    if (!vacio(crecHoy) && crec != null) crec = n(crecHoy) / 100;
+    // 10-dic-2026 (Codex, PR 212): de dónde sale la tasa que se usa, con la misma precedencia que aquí.
+    let crecOrigen = a.valorizacionPct != null && a.valorizacionPct !== "" && Number.isFinite(Number(a.valorizacionPct)) ? "patrimonio" : "app";
+    if (capitalPlano(a, clase, rentaAnual, plazoEn) && crec === 0) crecOrigen = "plano";
+    if (!vacio(crecHoy) && crec != null) { crec = n(crecHoy) / 100; crecOrigen = "escenario"; }
     const mod = d.accion === "modifica" ? leerModifica(d, esc) : null;
-    if (mod && mod.valorizacionNomPct != null) crec = mod.valorizacionNomPct / 100;
+    if (mod && mod.valorizacionNomPct != null) { crec = mod.valorizacionNomPct / 100; crecOrigen = "escenario"; }
     if (mod) {
       const total = valor + mod.inversionMonto;
       modInfo[a.id] = { valorHoy: valor, inversion: mod.inversionMonto, inversionAnio: mod.inversionAnio, valorConObra: total,
@@ -264,7 +267,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // de secciones"; "un lote, en 1 año le invierto 600 mm"). Lo que en Patrimonio dices que le vas a invertir (aportesPlan, año
     // calendario y monto en pesos de hoy) entra en todos los escenarios: en su año sale de tu liquidez y se suma al activo.
     const pagosPlan = aportesPlanDe(a, N, d);
-    activos.push({ id: a.id, nombre: a.n || a.nombre || tx("Activo", "Asset"), clase, tipo: tipoActivo(a), valor, crec, rentaAnual, usd: fxA(a) !== 1, invertible: clase !== "vehiculo",
+    activos.push({ id: a.id, nombre: a.n || a.nombre || tx("Activo", "Asset"), clase, tipo: tipoActivo(a), valor, crec, crecOrigen, rentaAnual, usd: fxA(a) !== 1, invertible: clase !== "vehiculo",
       invMonto: mod ? mod.inversionMonto : 0, invAnio: mod ? mod.inversionAnio : 0,
       rentaNuevaAnual: mod ? mod.rentaNuevaMensual * 12 : 0, rentaDesdeMes: mod ? mod.rentaNuevaDesdeMes : 0, valorHoy: valor,
       // 9-dic-2026 (Santiago: "la renta sería un ingreso… si ese activo tiene gastos, los gastos se van para gastos"). La renta del activo
@@ -1086,9 +1089,9 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     let creceAnio = 0;
     const creceCan = { colchon: 0, liquidez: 0, renta: 0, crecimiento: 0 };
     todos.forEach((a) => {
-      a.creceT = 0;
+      a.creceT = 0; a.baseT = 0;
       if (a.entrega && t <= a.entrega) return; // se valoriza desde la entrega
-      const antes = a.valor;
+      const antes = a.valor; a.baseT = antes; // lo que estuvo expuesto todo el año (sin lo que entra al cerrar)
       if (a.crec == null) { const p = t <= 3 ? sup.vehiculo.depAnios1a3Pct : sup.vehiculo.depDespuesPct; a.valor *= 1 + p / 100; }
       else a.valor *= 1 + a.crec;
       a.creceT = a.valor - antes; creceAnio += a.creceT;
@@ -1326,7 +1329,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
         // 9-dic-2026: los gastos conectados que van descontados dentro de esta renta (para Ingresos brutos y Gastos aparte). Si la renta
         // se reemplazó o la vives tú, ya no hay descuento. Si la cambias en la tabla, lo que escribes es la renta antes de gastos y se guarda neta.
         const costoNeteado = !a.rentaReemplazada && !(a.propioDesde && a.propioDesde <= t) && rentaBase > 0.5 ? (a.costoNeteadoAnual || 0) * fr : 0;
-        return { id: a.id, nombre: a.nombre, clase: a.clase, costoNeteado, valor: a.valor + (a.reserva || 0), renta: rentaBase + rentaExtra + (a.ciclo && a.ciclo.destino === "flujo" ? cg : 0), rentaNueva: rentaExtra + cambioRenta, crece: (a.creceT || 0) + (a.ciclo && a.ciclo.destino !== "flujo" ? cg : 0), apartado: a.reserva || 0, entradas: (a.entradas || {})[t] || [] };
+        return { id: a.id, nombre: a.nombre, clase: a.clase, costoNeteado, crecPct: a.crec == null ? null : a.crec * 100, crecOrigen: a.crecOrigen, baseCrece: a.baseT || 0, valor: a.valor + (a.reserva || 0), renta: rentaBase + rentaExtra + (a.ciclo && a.ciclo.destino === "flujo" ? cg : 0), rentaNueva: rentaExtra + cambioRenta, crece: (a.creceT || 0) + (a.ciclo && a.ciclo.destino !== "flujo" ? cg : 0), apartado: a.reserva || 0, entradas: (a.entradas || {})[t] || [] };
       }),
       { id: "c_liquidez", nombre: sinAuto ? tx("Reserva disponible (lo que no usaste)", "Available reserve (what you didn't use)") : tx("Liquidez y colchón", "Cash and cushion"), clase: "canasta", valor: colchon + canasta.liquidez, renta: 0, crece: creceCan.colchon + creceCan.liquidez },
       { id: "c_renta", nombre: tx("Renta fija (lo que sobra)", "Fixed income (surplus)"), clase: "canasta", valor: canasta.renta, renta: 0, crece: creceCan.renta },
@@ -2705,12 +2708,19 @@ export function desglosePatrimonio(r, inflacionPct = inflacionDe(r)) {
   const f = (r && r.filas) || [];
   if (!f.length) return null;
   const d = (t) => Math.pow(1 + n(inflacionPct) / 100, t);
-  let ahorro = 0, rendimiento = 0, inflacion = 0;
+  let ahorro = 0, rendimiento = 0, inflacion = 0, propiedades = 0;
   for (let t = 1; t < f.length; t++) {
     const prev = n(f[t - 1].patrimonio), cur = n(f[t].patrimonio), prod = n(f[t].produce) - n(f[t].ingFuturoSinActivo);
     rendimiento += prod / d(t);
     ahorro += (cur - prev - prod) / d(t);
     inflacion += prev * (1 / d(t - 1) - 1 / d(t));
+    // 10-dic-2026 (Santiago: "¿no se tiene en cuenta la valorización de las propiedades?"). Lo que tus propiedades suben por encima de
+    // la inflación, en pesos de hoy: parte de «lo que rinden tus activos».
+    (f[t].porActivo || []).filter((a) => a && (a.clase === "inmueble" || a.clase === "vivienda")).forEach((a) => {
+      // Solo lo que estuvo todo el año (baseCrece); lo que entra al cerrar el año no pierde inflación ese año (Codex, PR 212).
+      const crece = n(a.crece), ini = a.baseCrece != null ? n(a.baseCrece) : n(a.valor) - crece;
+      propiedades += crece / d(t) - Math.max(0, ini) * (1 / d(t - 1) - 1 / d(t));
+    });
   }
   const fin = f[f.length - 1];
   return {
@@ -2718,7 +2728,7 @@ export function desglosePatrimonio(r, inflacionPct = inflacionDe(r)) {
     despuesDelPlan: f[1] ? n(f[1].patrimonio) / d(1) : n(f[0].patrimonio),
     fin: patrimonioFinalHoy(r, inflacionPct),
     anioFin: n(fin.anio),
-    ahorro, rendimiento, inflacion, rendimientoReal: rendimiento - inflacion,
+    ahorro, rendimiento, inflacion, rendimientoReal: rendimiento - inflacion, propiedadesReal: propiedades, hayPropiedades: f.some((x) => (x.porActivo || []).some((a) => a && (a.clase === "inmueble" || a.clase === "vivienda") && n(a.valor) > 0.5)),
     inflacionPct: n(inflacionPct),
   };
 }
