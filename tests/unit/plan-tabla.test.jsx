@@ -79,8 +79,9 @@ describe("PlanTabla: lo que se ve", () => {
   // 26-nov-2026 (Santiago: "que separe rentas disponibles de lo que queda invertido"; "IBKR sale vacío").
   it("separa las inversiones que pagan al mes de las que se reinvierten, y estas muestran lo que valen", () => {
     const h = pinta({});
-    expect(h.indexOf("Inversiones que te pagan al mes")).toBeLessThan(h.indexOf("Inversiones que se reinvierten"));
-    const reinv = h.slice(h.indexOf("Inversiones que se reinvierten"), h.indexOf("= Ingresos al mes"));
+    // 10-dic-2026: todo en «Tus activos», primero los que pagan renta y luego los que no.
+    expect(h.indexOf("Activos que te pagan renta")).toBeLessThan(h.indexOf("Activos que no te pagan renta"));
+    const reinv = h.slice(h.indexOf("Activos que no te pagan renta"), h.indexOf("+ Rentas de tus activos"));
     expect(reinv).toContain("Acciones");
     expect(reinv).toContain("no te paga al mes: lo que rinde se reinvierte");
     expect(reinv).toContain("Vale");
@@ -140,7 +141,7 @@ describe("inversión que se reinvierte: recibir plata de ella o retirar una part
     const r = proyectarFuturo10(u2, {}), cuenta = cuentaPorAnio(r, {});
     const html = renderToString(createElement(PlanTabla, { user: u2, cfg: {}, setCfg: () => {}, r, cuenta })).replace(/<!-- -->/g, "");
     expect(r.reinvierten).not.toContain("di");
-    expect(html).toContain("Propiedades y bienes sin ingreso ligado");
+    expect(html).toContain("Activos que no te pagan renta");
     expect(html).toContain("no tiene un ingreso ligado");
     expect(html).toContain("Activo que genera este ingreso");
     expect(html).not.toContain("¿Sale de un activo tuyo?");
