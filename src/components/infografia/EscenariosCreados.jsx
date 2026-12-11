@@ -155,7 +155,8 @@ export default function EscenariosCreados({ planes, inflacionPct, onVer, onEdita
                 <>"{mejor.p.nombre}" is ahead{mHoy ? <> by <b style={{ color: C.txt, ...cifra }}>{mejor.m.fin >= mHoy.fin ? "+" : "−"}{fm(Math.abs(mejor.m.fin - mHoy.fin))}</b> vs. today</> : null}.</>)}
             </div>
           </div>
-          {!demo && <button type="button" onClick={onCrear} style={{ minHeight: 44, padding: "0 18px", borderRadius: 10, border: `1px solid rgba(var(--fp-ink),0.14)`, background: "transparent", color: C.txt, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>{tx("Crear un escenario nuevo", "Create a new scenario")}</button>}
+          {/* 10-dic-2026 (Santiago: "no es muy visible ni intuitivo cómo crear un escenario nuevo"). La acción principal, arriba a la derecha y en verde. */}
+          {!demo && <button type="button" onClick={onCrear} data-testid="f10-crear-nuevo" style={{ minHeight: 44, padding: "0 20px", borderRadius: 10, border: "none", background: "#00c805", color: "#000", fontSize: 14, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>{tx("+ Crear escenario nuevo", "+ Create new scenario")}</button>}
         </div>
         <div style={{ position: "relative", display: "flex", flexDirection: "column", gap: 12 }}>
           {ranking.map(({ p, m }, i) => {
@@ -229,6 +230,11 @@ export default function EscenariosCreados({ planes, inflacionPct, onVer, onEdita
             </article>
           );
         })}
+        {!demo && onCrear && <button type="button" onClick={onCrear} data-testid="f10-crear-tarjeta" style={{ minHeight: 220, borderRadius: 14, border: "2px dashed rgba(0,200,5,0.55)", background: "rgba(0,200,5,0.05)", color: C.txt, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, padding: 20, textAlign: "center" }}>
+          <span aria-hidden="true" style={{ fontSize: 34, lineHeight: 1, color: "#00c805", fontWeight: 300 }}>+</span>
+          <span style={{ fontSize: 15, fontWeight: 700 }}>{tx("Crear escenario nuevo", "Create new scenario")}</span>
+          <span style={{ fontSize: 12.5, color: C.txt2, maxWidth: 240, lineHeight: 1.45 }}>{tx("Parte de lo que tienes hoy. Decide qué vendes, en qué inviertes o qué deuda pagas, y compáralo con los demás.", "Starts from what you have today. Decide what to sell, invest in or pay off, and compare it with the rest.")}</span>
+        </button>}
       </div>
     </div>
   );
