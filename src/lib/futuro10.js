@@ -98,6 +98,7 @@ const FREC_EN = { mensual: "monthly", variable: "variable", anual: "annual", tri
 const MES_EN = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // Nota de vigencia/frecuencia de un ingreso o gasto (paso 1 de Mi futuro).
 function notaVigencia(x, MES, dondeEs, dondeEn, conVariable) {
+  if (x._vigencia?.reemplazado) return tx(`terminó en ${MES[x._vigencia.hasta]}; lo reemplazó «${x._vigencia.por}»: no se proyecta`, `ended in ${MES_EN[x._vigencia.hasta]}; replaced by "${x._vigencia.por}": not projected`);
   if (x._vigencia?.ultimo) return tx("cambió en el año: se toma lo que paga hoy", "changed during the year: today's amount is used");
   if (x._vigencia?.variable) return tx(`variable: promedio de los ${x._vigencia.meses} meses cargados`, `variable: average of the ${x._vigencia.meses} months entered`);
   if (x._vigencia) return tx(`en ${dondeEs} va de ${MES[x._vigencia.desde]} a ${MES[x._vigencia.hasta]}; aquí cuenta el mes completo`, `on ${dondeEn} it runs ${MES_EN[x._vigencia.desde]} to ${MES_EN[x._vigencia.hasta]}; here the full month counts`);
@@ -2041,11 +2042,35 @@ const sinVigencia = (x) => {
   if (x.pagos) delete out.pagos;
   return out;
 };
+// 12-dic-2026 (Santiago: «Puerto Madero con una renta de 65 MM, ¿de dónde trajo
+// esos valores?»). Su renta corta (15,25 M, ene–ago) fue reemplazada por la renta
+// tradicional (39 M, sep–dic) de la misma inversión; al contar cada mes completo,
+// la tabla sumaba las dos para siempre. Un ingreso mensual que termina antes de
+// diciembre y al que le sigue otro ingreso de la MISMA inversión ya no se proyecta:
+// fue reemplazado. Lo que no tiene reemplazo sigue la regla de arriba.
+export function ingresosReemplazados(ingresos = []) {
+  const fuera = new Map();
+  const mens = (x) => x && x.sim !== false && (x.frecuencia || "mensual") === "mensual" && x.activoId;
+  ingresos.forEach((x) => {
+    if (!mens(x)) return;
+    const hasta = Number(x.hastaMes) || 12;
+    if (hasta >= 12) return;
+    const sigue = ingresos.find((y) => y !== x && mens(y) && y.activoId === x.activoId && (Number(y.desdeMes) || 1) > hasta);
+    if (sigue) fuera.set(x, sigue.nombre || "");
+  });
+  return fuera;
+}
 export function paraPlan(user = {}) {
   if (user._paraPlan) return user;
   const g = user.gastos || user.gas;
   const gN = g ? Object.fromEntries(Object.entries(g).map(([k, v]) => [k, (v || []).map(sinVigencia)])) : g;
-  return { ...user, _paraPlan: true, ingresos: (user.ingresos || []).map(sinVigencia), ...(user.gastos ? { gastos: gN } : {}), ...(user.gas ? { gas: gN } : {}) };
+  const ings = user.ingresos || [], reemp = ingresosReemplazados(ings);
+  const ingN = ings.map((x) => {
+    const o = sinVigencia(x);
+    if (!reemp.has(x)) return o;
+    return { ...o, mensual: 0, _vigencia: { ...(o._vigencia || {}), reemplazado: true, hasta: Number(x.hastaMes) || 12, por: reemp.get(x) } };
+  });
+  return { ...user, _paraPlan: true, ingresos: ingN, ...(user.gastos ? { gastos: gN } : {}), ...(user.gas ? { gas: gN } : {}) };
 }
 
 /** Cada inversión hoy: cuánto vale y cuánto renta, con de dónde sale. */
