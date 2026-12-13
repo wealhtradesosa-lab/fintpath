@@ -199,6 +199,10 @@ export function construirBase(user) {
 // su total anual repartido en 12; si empezo despues, la mediana de los meses
 // con monto (resiste un pago doble). El texto se muestra en la fila.
 function supuestoVariable(item) {
+  // 13-dic-2026 (Santiago: «me dice 39 MM de renta si son realmente un aprox de 20 % sobre 3.288 MM»). Un ingreso variable
+  // con capital y tasa se proyecta con esa tasa (capital × tasa), no con el promedio de lo que llegó este año.
+  const porTasa = rentaDe(item?.capital, item?.tasa, item?.tasaModo || "anual");
+  if (porTasa > 0) return { monto: porTasa, texto: tx("capital × tasa", "capital × rate") };
   const montos = (Array.isArray(item?.montosMensuales) ? item.montosMensuales : []).map((v) => Number(v) || 0);
   const conMonto = montos.map((v, i) => ({ v, mes: i + 1 })).filter((x) => x.v > 0);
   if (!conMonto.length) return { monto: 0, texto: tx("sin montos este año", "no amounts this year") };
@@ -265,6 +269,13 @@ export function proyectarPorMes(item, año, fx) {
 }
 
 // ─── Aplicar cambios → 12 meses por ítem (base + nuevos) ───────────────────
+// 13-dic-2026 (Santiago: «dice capital 3.288.000.000 × 20 % anual → 39.900.000/mes; hace mal el cálculo»). Un cambio por
+// capital y tasa vale capital × tasa: el monto guardado podía venir del promedio viejo y no cuadrar con lo que dice.
+export function montoPorCapital(c) {
+  if (!c || c.modo !== "capital") return c;
+  const r = rentaDe(c.capital, c.tasa, c.tasaModo || "anual");
+  return r > 0 && Math.abs(r - (Number(c.monto) || 0)) >= 1 ? { ...c, monto: r } : c;
+}
 export function aplicarCambios(base, cambios, año, incluidos) {
   const continuan = new Set(cambios.filter((c) => c.tipo === "continua").map((c) => c.ref));
   // 28-oct-2026: cada escenario tiene sus propios interruptores (`incluidos`); sin ellos, regla de antes.
@@ -445,7 +456,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const base = useMemo(() => construirBase(user), [user]);
   // Escenarios guardados con claves viejas (posición) → claves estables.
   const mapaViejo = useMemo(() => { const m = {}; base.forEach((b) => { if (b.oldKey) m[b.oldKey] = b.key; }); return m; }, [base]);
-  const cambios = useMemo(() => cambiosRaw.map((c) => (c.ref && mapaViejo[c.ref] && !base.some((b) => b.key === c.ref) ? { ...c, ref: mapaViejo[c.ref] } : c)), [cambiosRaw, mapaViejo, base]);
+  const cambios = useMemo(() => cambiosRaw.map((c) => (c.ref && mapaViejo[c.ref] && !base.some((b) => b.key === c.ref) ? { ...c, ref: mapaViejo[c.ref] } : c)).map(montoPorCapital), [cambiosRaw, mapaViejo, base]);
   // ═══ 28-oct-2026 (Santiago: "si apago y prendo un gasto en las secciones también desaparece del año
   // futuro… ¿qué pasa si quiero proyectar un futuro diferente?"). Cada escenario tiene sus interruptores:
   //   esc.activos[key] = true/false → decisión del usuario en ESTE escenario (manda sobre todo)

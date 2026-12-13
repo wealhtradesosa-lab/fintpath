@@ -38,3 +38,23 @@ describe("Año entrante: se muestra como un solo pago en su mes", () => {
     expect(pagoDe({ kind: "gas", ref: m, porMes: () => Array(12).fill(500000) }, anio)).toBeNull();
   });
 });
+
+describe("Año entrante: renta variable con capital y tasa", () => {
+  it("FONDO HOY: 3.288.000.000 × 20 % anual = 54.800.000 al mes, no el promedio del año", () => {
+    const fondo = { nombre: "FONDO HOY RAPICREDIT", frecuencia: "variable", capital: 3288000000, tasa: 20, tasaModo: "anual",
+      montosMensuales: [25e6, 25e6, 25e6, 25e6, 25e6, 25e6, 54.8e6, 54.8e6, 54.8e6, 54.8e6, 54.8e6, 54.8e6] };
+    expect(montoTipicoDe(fondo, 1)).toBe(54800000);
+    expect(proyectarPorMes(fondo, anio, 1).every((v) => v === 54800000)).toBe(true);
+  });
+});
+
+import { montoPorCapital } from "../../src/components/SimuladorFuturo.jsx";
+describe("Año entrante: cambio por capital × tasa", () => {
+  it("un cambio guardado con monto viejo vale capital × tasa", () => {
+    const c = montoPorCapital({ tipo: "cambia", modo: "capital", capital: 3288000000, tasa: 20, tasaModo: "anual", monto: 39900000 });
+    expect(c.monto).toBe(54800000);
+  });
+  it("un cambio por monto (slider) no se toca", () => {
+    expect(montoPorCapital({ tipo: "cambia", modo: "monto", monto: 1000 }).monto).toBe(1000);
+  });
+});
