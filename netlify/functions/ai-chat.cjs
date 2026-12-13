@@ -292,7 +292,7 @@ async function marcarAsesorUsado(userId, cookieHeader) {
 // ════════════════════════════════════════════════════════════════════════════
 // HANDLER
 // ════════════════════════════════════════════════════════════════════════════
-const MODELO = "claude-sonnet-5-5"; // 13-dic-2026: antes claude-sonnet-4-5 (sep-2025)
+const MODELO = "claude-sonnet-4-5-20250929"; // 13-dic-2026: probé claude-sonnet-5-5 y respondió vacío (se fue en max_tokens); vuelve el modelo probado
 // Si la primera respuesta tardó más que esto no se reintenta el formato: dos
 // llamadas seguidas podían pasar el límite de la función y devolver 504.
 const MS_MAX_PARA_REINTENTAR = 12000;
