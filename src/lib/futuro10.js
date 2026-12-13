@@ -1138,7 +1138,13 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       a.valor -= paga; a.creceT = (a.creceT || 0) - paga; creceAnio -= paga;
     });
     // Renta nueva de un activo modificado: pesos de hoy, sube con la indexación.
-    const rentaPers = todos.reduce((s, a) => s + (a.rentaPct ? a.valor / (1 + a.crec) * a.rentaPct : 0), 0);
+    // 13-dic-2026 (Santiago, «rinde desde ese año»): lo que le metes a una inversión este año (la venta de Puerto Madero a BTG
+    // en 2028) entra al empezar el año y te paga todo el año, igual que una inversión que creas ese año. Antes el aporte se sumaba
+    // después de calcular la renta: la tabla mostraba a BTG pagando 117 M en 2028 y «Entra al mes» lo contaba solo desde 2029.
+    const aporteDeAnio = (a) => (a.aportesFuturos || []).reduce((s2, x) => s2 + (x.anio === t ? x.monto * ix(t) : 0), 0)
+      + (a.invAnio === t ? (a.invMonto > 0 ? a.invMonto * ix(t) : 0) + (a.reserva > 0 ? a.reservaBase || 0 : 0) : 0);
+    todos.forEach((a) => { a.rentaPctT = a.rentaPct ? (a.valor / (1 + a.crec) + aporteDeAnio(a)) * a.rentaPct : 0; });
+    const rentaPers = todos.reduce((s, a) => s + a.rentaPctT, 0);
     const ingFuturo = fut.ingresos.reduce((s, x) => s + (t >= x.desde && t <= x.hasta ? x.mensual * 12 * ixI(t) : 0), 0);
     // 23-nov-2026: lo que llega de «Lo que viene» sin un activo detrás (pensión, sueldo nuevo) es ingreso, no rendimiento.
     const ingFuturoSinActivo = fut.ingresos.reduce((s, x) => s + (!x.activoId && t >= x.desde && t <= x.hasta ? x.mensual * 12 * ixI(t) : 0), 0);
@@ -1325,7 +1331,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     f.porActivo = [
       ...todos.map((a) => {
         const rentaBase = a.rentaReemplazada ? 0 : (a.rentaAnual || 0) * fr;
-        const rentaExtra = (a.rentaNuevaAnual > 0 ? a.rentaNuevaAnual * fraccionAnio(a.rentaDesdeMes) * ixI(t) : 0) + (a.rentasExtra || []).reduce((s2, x) => s2 + x.anual * fraccionAnio(x.desdeMes) * ixI(t), 0) + (a.rentaPct ? a.valor / (1 + (a.crec || 0)) * a.rentaPct : 0);
+        const rentaExtra = (a.rentaNuevaAnual > 0 ? a.rentaNuevaAnual * fraccionAnio(a.rentaDesdeMes) * ixI(t) : 0) + (a.rentasExtra || []).reduce((s2, x) => s2 + x.anual * fraccionAnio(x.desdeMes) * ixI(t), 0) + (a.rentaPct ? (a.rentaPctT != null ? a.rentaPctT : a.valor / (1 + (a.crec || 0)) * a.rentaPct) : 0);
         const cg = a.ciclo ? a.cicloG || 0 : 0;
         // rentaNueva (23-nov-2026): la parte de la renta que crea el plan (renta nueva, aportes
         // con renta, «de lo que rinde, cuánto te llega» y la renta que cambias en el paso 1 desde
