@@ -141,18 +141,26 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
             <circle cx={Math.min(X1, Math.max(X0, cx))} cy={ys(mes[ci].entra)} r="6" fill={AZUL} />
             <circle cx={Math.min(X1, Math.max(X0, cx))} cy={ys(mes[ci].sale)} r="6" fill={ROJA} />
           </svg>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "4px 0 6px", paddingLeft: `${(X0 / W) * 100}%`, paddingRight: `${((W - xs(N - 1)) / W) * 100}%` }}>
-            <input type="range" min={1} max={N} step={1} value={idx + 1} list="hist-anios" aria-label={tx("Línea de tiempo: elige el año", "Timeline: pick the year")}
-              aria-valuetext={String(m.anio)} onChange={(e) => { setAuto(false); ir(Number(e.target.value) - 1); }}
-              style={{ width: "100%", accentColor: "var(--fp-pos)", cursor: "pointer", height: 28 }} />
-            <datalist id="hist-anios">{mes.map((x, i) => <option key={x.anio} value={i + 1} label={String(x.anio)} />)}</datalist>
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginTop: 8 }}>
-            {/* 13-dic-2026 (Santiago: «teniendo el slider, año anterior y año siguiente sobrarían»). */}
-            {boton(auto ? tx("Pausar", "Pause") : fin ? tx("▶ Volver a reproducir", "▶ Play again") : tx("▶ Reproducir solo", "▶ Play on its own"), () => { if (auto) { setAuto(false); return; } if (fin) { cRef.current = 0; setC(0); ir(0); } setAuto(true); }, true)}
-            <span style={{ fontSize: 13, color: INF.tx2 }}>{tx(`Año ${idx + 1} de ${N}`, `Year ${idx + 1} of ${N}`)}</span>
-            {boton(video && video.pct != null ? tx(`Armando tu video… ${video.pct} %`, `Making your video… ${video.pct}%`) : tx("⬇ Descargar video", "⬇ Download video"), bajarVideo, false, tx(`Descargar la historia como video de ${Math.round(duracionVideo(mes.map((_, i) => ({ hitos: hitoDe(i) }))))} segundos`, `Download the story as a ${Math.round(duracionVideo(mes.map((_, i) => ({ hitos: hitoDe(i) }))))}-second video`))}
-            {onCerrar ? <button type="button" onClick={onCerrar} style={{ minHeight: 44, padding: "0 18px", borderRadius: 999, border: "1px solid var(--fp-line)", background: "transparent", color: INF.tx, fontWeight: 600, fontSize: 14, cursor: "pointer" }}>{tx("✕ Volver a la gráfica", "✕ Back to the chart")}</button> : null}
+          <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap", marginTop: 14, padding: "16px 20px", borderRadius: 16, background: "var(--fp-raised)" }}>
+            {/* 13-dic-2026 (Santiago: «teniendo el slider, año anterior y año siguiente sobrarían»; «se ve súper apretado»). Una sola barra:
+                reproducir, la línea de tiempo con sus años y, a la derecha, el año y la descarga. */}
+            <button type="button" onClick={() => { if (auto) { setAuto(false); return; } if (fin) { cRef.current = 0; setC(0); ir(0); } setAuto(true); }}
+              aria-label={auto ? tx("Pausar", "Pause") : fin ? tx("Volver a reproducir", "Play again") : tx("Reproducir solo", "Play on its own")}
+              title={auto ? tx("Pausar", "Pause") : fin ? tx("Volver a reproducir", "Play again") : tx("Reproducir solo", "Play on its own")}
+              style={{ flex: "none", minHeight: 48, padding: "0 20px", borderRadius: 999, border: "none", background: "var(--fp-pos)", color: "#04140A", fontSize: 15, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap" }}>{auto ? tx("❚❚ Pausar", "❚❚ Pause") : fin ? tx("↺ Reproducir", "↺ Play") : tx("▶ Reproducir", "▶ Play")}</button>
+            <div style={{ flex: "1 1 320px", minWidth: 0 }}>
+              <input type="range" min={1} max={N} step={1} value={idx + 1} aria-label={tx("Línea de tiempo: elige el año", "Timeline: pick the year")}
+                aria-valuetext={String(m.anio)} onChange={(e) => { setAuto(false); ir(Number(e.target.value) - 1); }}
+                style={{ width: "100%", accentColor: "var(--fp-pos)", cursor: "pointer", height: 24, margin: 0, display: "block" }} />
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 11.5, fontVariantNumeric: "tabular-nums" }}>
+                {mes.map((x, i) => <button key={x.anio} type="button" onClick={() => { setAuto(false); ir(i); }} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: i === idx ? "var(--fp-pos)" : INF.tx2, fontWeight: i === idx ? 800 : 500, fontSize: "inherit" }}>{x.anio}</button>)}
+              </div>
+            </div>
+            <div style={{ flex: "none", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 13, color: INF.tx2, whiteSpace: "nowrap" }}>{tx(`Año ${idx + 1} de ${N}`, `Year ${idx + 1} of ${N}`)}</span>
+              {boton(video && video.pct != null ? tx(`Armando tu video… ${video.pct} %`, `Making your video… ${video.pct}%`) : tx("⬇ Descargar video", "⬇ Download video"), bajarVideo, false, tx(`Descargar la historia como video de ${Math.round(duracionVideo(mes.map((_, i) => ({ hitos: hitoDe(i) }))))} segundos`, `Download the story as a ${Math.round(duracionVideo(mes.map((_, i) => ({ hitos: hitoDe(i) }))))}-second video`))}
+              {onCerrar ? <button type="button" onClick={onCerrar} style={{ minHeight: 44, padding: "0 18px", borderRadius: 999, border: "1px solid var(--fp-line)", background: "transparent", color: INF.tx, fontWeight: 600, fontSize: 14, cursor: "pointer" }}>{tx("✕ Volver a la gráfica", "✕ Back to the chart")}</button> : null}
+            </div>
           </div>
           {video && video.error ? <div role="alert" style={{ fontSize: 13, color: "var(--fp-neg)", marginTop: 8 }}>{tx("Este navegador no pudo armar el video. Prueba en Chrome, Edge o Safari actualizado.", "This browser couldn't make the video. Try an updated Chrome, Edge or Safari.")}</div> : null}
         </div>
