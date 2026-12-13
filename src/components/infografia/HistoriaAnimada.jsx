@@ -26,7 +26,7 @@ export function hechosDelAnio(t, ev = [], alertas = []) {
   const deEv = ev.filter((e) => (e.anio <= 0 ? 1 : e.anio) === t).map((e) => ({ corto: e.corto, texto: e.texto }));
   const deAl = alertas.filter((a) => a.anio === t && ["activo_termina", "valorizacion_obra"].includes(a.tipo)).map((a) => {
     const nom = (/[«"]([^»"]+)[»"]/.exec(a.texto) || [])[1] || "";
-    return { corto: a.tipo === "activo_termina" ? `${tx("Vendes", "You sell")} ${nom}` : nom, texto: quitaAnio(a.texto) };
+    return { corto: a.tipo === "activo_termina" && nom ? `${tx("Vendes", "You sell")} ${nom}` : nom || quitaAnio(a.texto), texto: quitaAnio(a.texto) };
   });
   const vistos = new Set();
   return [...deAl, ...deEv].filter((x) => { const k = x.texto; if (vistos.has(k)) return false; vistos.add(k); return true; });
@@ -49,8 +49,8 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
   const [c, setC] = useState(0);
   const [auto, setAuto] = useState(false);
   const [video, setVideo] = useState(null); // null | { pct } | { error }
-  const meta = useRef(1), raf = useRef(0), last = useRef(0), cRef = useRef(0);
-  useEffect(() => { meta.current = idx + 1;
+  const meta = useRef(1), raf = useRef(0), last = useRef(0), cRef = useRef(0), scrub = useRef(false);
+  useEffect(() => { if (scrub.current) return; meta.current = idx + 1;
     // Si la pestaña está oculta o la persona pidió menos movimiento, la línea llega de una vez.
     const quieto = typeof document !== "undefined" && (document.hidden || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches));
     if (quieto) { cRef.current = idx + 1; setC(idx + 1); } }, [idx]);
@@ -97,6 +97,11 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
   const corto = (i) => (hechos[i].length ? hechos[i].slice(0, 2).map((x) => x.corto).join(" · ") : i === 0 ? tx("Punto de partida", "Starting point") : tx("Sin cambios grandes", "No big changes"));
   const fin = idx >= N - 1;
   const ir = (i) => setIdx(Math.max(0, Math.min(N - 1, i)));
+  // 13-dic-2026 (Santiago: «funcionaría muy bien con un slider que uno mueva la línea de tiempo; se anima a medida que muevo el
+  // slider»). La barra de tiempo mueve la línea al ritmo del dedo; al soltar, termina de dibujar ese año.
+  const mover = (v) => { scrub.current = true; setAuto(false); const x = Math.max(0.02, Math.min(N, v)); meta.current = x; cRef.current = x; setC(x);
+    setIdx(Math.max(0, Math.min(N - 1, Math.ceil(x) - 1))); };
+  const soltar = () => { if (!scrub.current) return; scrub.current = false; meta.current = Math.max(0, Math.min(N - 1, Math.ceil(cRef.current) - 1)) + 1; };
   const cifra = (lab, v, col, fondo) => <div style={{ background: fondo || "var(--fp-raised)", borderRadius: 12, padding: "10px 14px", minWidth: 0 }}><div style={{ fontSize: 12, color: INF.tx2 }}>{lab}</div><div style={{ fontSize: 19, fontWeight: 800, color: col, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v}</div></div>;
   const boton = (txt, on, principal, label) => <button type="button" onClick={on} aria-label={label} style={{ minHeight: 44, padding: "0 18px", borderRadius: 999, border: principal ? "none" : "1px solid var(--fp-line)", background: principal ? "var(--fp-pos)" : "transparent", color: principal ? "#04140A" : INF.tx, fontWeight: principal ? 700 : 600, fontSize: 14, cursor: "pointer" }}>{txt}</button>;
 
@@ -135,6 +140,11 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
             <circle cx={Math.min(X1, Math.max(X0, cx))} cy={ys(mes[ci].entra)} r="6" fill={AZUL} />
             <circle cx={Math.min(X1, Math.max(X0, cx))} cy={ys(mes[ci].sale)} r="6" fill={ROJA} />
           </svg>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "4px 0 6px", paddingLeft: `${(X0 / W) * 100}%`, paddingRight: `${((W - X1) / W) * 100}%` }}>
+            <input type="range" min={0} max={N} step={0.01} value={Math.min(N, Math.max(0, c))} aria-label={tx("Línea de tiempo: arrastra para recorrer los años", "Timeline: drag to move through the years")}
+              aria-valuetext={String(m.anio)} onChange={(e) => mover(Number(e.target.value))} onPointerUp={soltar} onKeyUp={soltar} onBlur={soltar} onTouchEnd={soltar}
+              style={{ width: "100%", accentColor: "var(--fp-pos)", cursor: "grab", height: 28 }} />
+          </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginTop: 8 }}>
             {boton(tx("← Año anterior", "← Previous year"), () => { setAuto(false); ir(idx - 1); }, false)}
             {boton(fin ? tx("Volver a empezar", "Start over") : tx(`Siguiente: ${mes[idx + 1].anio} →`, `Next: ${mes[idx + 1].anio} →`), () => { if (fin) { cRef.current = 0; setC(0); setAuto(false); ir(0); } else ir(idx + 1); }, true)}
@@ -144,6 +154,11 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
             {onCerrar ? <button type="button" onClick={onCerrar} style={{ minHeight: 44, padding: "0 18px", borderRadius: 999, border: "1px solid var(--fp-line)", background: "transparent", color: INF.tx, fontWeight: 600, fontSize: 14, cursor: "pointer" }}>{tx("✕ Volver a la gráfica", "✕ Back to the chart")}</button> : null}
           </div>
           {video && video.error ? <div role="alert" style={{ fontSize: 13, color: "var(--fp-neg)", marginTop: 8 }}>{tx("Este navegador no pudo armar el video. Prueba en Chrome, Edge o Safari actualizado.", "This browser couldn't make the video. Try an updated Chrome, Edge or Safari.")}</div> : null}
+          <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid var(--fp-raised)", display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(260px,1fr))", columnGap: 24, rowGap: 2, alignContent: "start" }}>
+            <div style={{ gridColumn: "1 / -1", fontSize: 12, color: INF.tx2, marginBottom: 4 }}>{tx("El hilo de tu historia", "The thread of your story")}</div>
+            {mes.slice(0, idx + 1).map((x, i) => <button key={x.anio} type="button" onClick={() => { setAuto(false); ir(i); }} style={{ display: "flex", gap: 10, alignItems: "flex-start", textAlign: "left", background: "none", border: "none", padding: "5px 0", cursor: "pointer", color: i === idx ? INF.tx : INF.tx2, fontSize: 13, lineHeight: 1.4 }}>
+              <span style={{ flex: "none", width: 9, height: 9, marginTop: 4, borderRadius: "50%", background: hitoDe(i).length ? hitoDe(i)[0].color : i === idx ? ORO : "var(--fp-line)" }} /><span><b>{x.anio}</b> · {hitoDe(i).length ? <b style={{ color: hitoDe(i)[0].color }}>{hitoDe(i)[0].titulo}</b> : corto(i)}</span></button>)}
+          </div>
         </div>
         <div style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
           <div key={idx} style={{ border: `1px solid ${ORO}`, borderRadius: 16, padding: 18, display: "flex", flexDirection: "column", gap: 10, animation: "fpHistEntra .6s ease both" }}>
@@ -166,17 +181,12 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
             {cambios[idx] && (cambios[idx].entra.length || cambios[idx].sale.length) ? <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingTop: 10, borderTop: "1px solid var(--fp-raised)" }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: INF.tx2 }}>{tx(`Lo que de verdad cambia en ${m.anio}, al mes`, `What really changes in ${m.anio}, per month`)}</div>
               {[...cambios[idx].entra.map((x) => [x, true]), ...cambios[idx].sale.map((x) => [x, false])].map(([x, ent], k) => { const bueno = ent ? x.delta > 0 : x.delta < 0;
-                return <div key={k} style={{ display: "grid", gridTemplateColumns: "56px 1fr auto", gap: 8, alignItems: "baseline", fontSize: 13, lineHeight: 1.4 }}>
-                  <span style={{ fontSize: 11, fontWeight: 800, color: ent ? AZUL : ROJA }}>{ent ? tx("ENTRA", "IN") : tx("SALE", "OUT")}</span>
+                return <div key={k} style={{ display: "grid", gridTemplateColumns: "64px 1fr auto", gap: 8, alignItems: "baseline", fontSize: 13, lineHeight: 1.4 }}>
+                  <span style={{ fontSize: 11, fontWeight: 800, color: ent ? AZUL : ROJA }}>{ent ? tx("INGRESO", "INCOME") : tx("GASTO", "EXPENSE")}</span>
                   <span style={{ color: INF.tx, minWidth: 0 }}>{textoCambio(x, ent, false)}</span>
                   <b style={{ color: bueno ? "var(--fp-pos)" : "var(--fp-neg)", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{x.delta > 0 ? "+" : "−"}{fmM(Math.abs(x.delta))}</b></div>; })}
             </div> : null}
             <div style={{ paddingTop: 10, borderTop: "1px solid var(--fp-raised)", fontSize: 13.5, lineHeight: 1.5, color: INF.txOk }}>{efectoDelAnio(m, prev)}{netos[idx] != null ? ` ${tx(`Patrimonio neto al terminar el año: ${fmM(netos[idx])}.`, `Net worth at year end: ${fmM(netos[idx])}.`)}` : ""}</div>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            <div style={{ fontSize: 12, color: INF.tx2, marginBottom: 4 }}>{tx("El hilo de tu historia", "The thread of your story")}</div>
-            {mes.slice(0, idx + 1).map((x, i) => <button key={x.anio} type="button" onClick={() => { setAuto(false); ir(i); }} style={{ display: "flex", gap: 10, alignItems: "flex-start", textAlign: "left", background: "none", border: "none", padding: "5px 0", cursor: "pointer", color: i === idx ? INF.tx : INF.tx2, fontSize: 13, lineHeight: 1.4 }}>
-              <span style={{ flex: "none", width: 9, height: 9, marginTop: 4, borderRadius: "50%", background: hitoDe(i).length ? hitoDe(i)[0].color : i === idx ? ORO : "var(--fp-line)" }} /><span><b>{x.anio}</b> · {hitoDe(i).length ? <b style={{ color: hitoDe(i)[0].color }}>{hitoDe(i)[0].titulo}</b> : corto(i)}</span></button>)}
           </div>
         </div>
       </div>
