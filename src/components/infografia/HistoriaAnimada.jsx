@@ -115,7 +115,7 @@ export default function HistoriaAnimada({ mes = [], netos = [], ev = [], alertas
             {boton(fin ? tx("Volver a empezar", "Start over") : tx(`Siguiente: ${mes[idx + 1].anio} →`, `Next: ${mes[idx + 1].anio} →`), () => { if (fin) { cRef.current = 0; setC(0); setAuto(false); ir(0); } else ir(idx + 1); }, true)}
             {boton(auto ? tx("Pausar", "Pause") : tx("Reproducir solo", "Play on its own"), () => setAuto((a) => !a), false)}
             <span style={{ fontSize: 13, color: INF.tx2 }}>{tx(`Año ${idx + 1} de ${N}`, `Year ${idx + 1} of ${N}`)}</span>
-            {onCerrar ? <button type="button" onClick={onCerrar} style={{ marginLeft: "auto", minHeight: 44, background: "none", border: "none", color: INF.tx2, fontSize: 13, cursor: "pointer", textDecoration: "underline" }}>{tx("Ver la gráfica completa", "See the full chart")}</button> : null}
+            {onCerrar ? <button type="button" onClick={onCerrar} style={{ minHeight: 44, padding: "0 18px", borderRadius: 999, border: "1px solid var(--fp-line)", background: "transparent", color: INF.tx, fontWeight: 600, fontSize: 14, cursor: "pointer" }}>{tx("✕ Volver a la gráfica", "✕ Back to the chart")}</button> : null}
           </div>
         </div>
         <div style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
