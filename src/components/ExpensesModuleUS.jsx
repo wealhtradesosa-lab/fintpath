@@ -17,6 +17,7 @@ import NumberInput from "./NumberInput";
 import { exportGastosPDF } from "../lib/pdfSectionExport.js";
 import { exportGastosExcel } from "../lib/excelExport.js";
 import { STANDARD_DEDUCTION, US_LIMITS, US_TAX_YEAR, federalTax } from "../lib/jurisdictions/usStateTax.js";
+import { tarifaMillajeAnual, textoMillaje, MILLAJE_CARIDAD } from "../lib/jurisdictions/usMileage.js";
 
 // ─── Constantes del año fiscal vigente ─────────────────────────────────────
 // Fuentes 2026: IRS Rev. Proc. 2025-32 (deducción estándar, § 179, préstamos
@@ -27,16 +28,15 @@ import { STANDARD_DEDUCTION, US_LIMITS, US_TAX_YEAR, federalTax } from "../lib/j
 // estudiantiles $90.000–$105.000, educadores $350, crédito por hijos $2.300 /
 // $1.800 reembolsable). SALT 2027 según § 164(b)(7) (OBBBA): el tope y el umbral
 // suben 1 % al año 2026–2029 → $40.804 y $510.050 ($20.402 / $255.025 MFS).
-// Millaje 2027: el IRS lo publica en diciembre; mientras tanto se usa el de 2026
-// (POR CONFIRMAR).
+// Millaje: vive en lib/jurisdictions/usMileage.js (7-dic-2026: 2026 tiene dos
+// tarifas, Notice 2026-10 hasta el 30-jun y Announcement 2026-11 desde el 1-jul;
+// 2027 POR CONFIRMAR con la última tarifa oficial).
 const POR_AÑO = {
   2026: { SALT_CAP: 40400, SALT_CAP_MFS: 20200, SALT_MAGI_THRESHOLD: 505000, SALT_MAGI_THRESHOLD_MFS: 252500,
           STUDENT_LOAN_PO_START: 85000, STUDENT_LOAN_PO_END: 100000, EDUCATOR_MAX: 350, SECTION_179_LIMIT: 2560000,
-          MILEAGE_BUSINESS: 0.725, MILEAGE_MEDICAL: 0.205, MILEAGE_NOTICE: "IRS Notice 2026-10",
           CHILD_TAX_CREDIT: 2200, CHILD_TAX_CREDIT_REFUND: 1700, EITC_MAX_3: 8231 },
   2027: { SALT_CAP: 40804, SALT_CAP_MFS: 20402, SALT_MAGI_THRESHOLD: 510050, SALT_MAGI_THRESHOLD_MFS: 255025,
           STUDENT_LOAN_PO_START: 90000, STUDENT_LOAN_PO_END: 105000, EDUCATOR_MAX: 350, SECTION_179_LIMIT: 2640000,
-          MILEAGE_BUSINESS: 0.725, MILEAGE_MEDICAL: 0.205, MILEAGE_NOTICE: "IRS Notice 2026-10 (2027 rate pending)",
           CHILD_TAX_CREDIT: 2300, CHILD_TAX_CREDIT_REFUND: 1800, EITC_MAX_3: 8496 }, // EITC: Rev. Proc. 2026-35 § 3.06
 };
 const Y = POR_AÑO[US_TAX_YEAR] || POR_AÑO[Math.max(...Object.keys(POR_AÑO).map(Number))];
@@ -68,9 +68,9 @@ const C = {
   IRA_CATCHUP:                US_LIMITS.ira + US_LIMITS.iraCatchUp50, // Age 50+
   SECTION_179_LIMIT:          Y.SECTION_179_LIMIT, // IRC § 179
   BONUS_DEPRECIATION:         1.00,    // 100% permanente para bienes adquiridos desde el 20-ene-2025 (OBBBA)
-  MILEAGE_BUSINESS:           Y.MILEAGE_BUSINESS,
-  MILEAGE_MEDICAL:            Y.MILEAGE_MEDICAL,
-  MILEAGE_CHARITY:            0.14,
+  MILEAGE_BUSINESS:           tarifaMillajeAnual(US_TAX_YEAR, "negocios"),
+  MILEAGE_MEDICAL:            tarifaMillajeAnual(US_TAX_YEAR, "medico"),
+  MILEAGE_CHARITY:            MILLAJE_CARIDAD,
   CHILD_TAX_CREDIT:           Y.CHILD_TAX_CREDIT, // IRC § 24
   CHILD_TAX_CREDIT_REFUND:    Y.CHILD_TAX_CREDIT_REFUND,
   QBI_RATE:                   0.20,    // IRC § 199A
@@ -179,7 +179,7 @@ const EMPTY_FORM = {
   // Schedule C business deductions
   businessExpenses:      0,  // Ordinary & necessary IRC § 162
   homeOfficeSqFt:        0,  // IRC § 280A — simplified $5/sqft, max 300
-  businessMiles:         0,  // IRS Notice 2026-10 — $0.725/mile
+  businessMiles:         0,  // tarifa del año: lib/jurisdictions/usMileage.js
   businessMeals:         0,  // IRC § 274 — 50% deductible
   section179:            0,  // IRC § 179 — immediate asset expensing
   professionalDev:       0,  // IRC § 162 — education maintaining skills
@@ -466,7 +466,7 @@ export default function ExpensesModuleUS({ gastos = {}, onUpdate, agi: agiProp =
                 onChange={v=>sf("medicalDentalGross",v)}
                 hint={`Only the amount EXCEEDING 7.5% of AGI is deductible. Your floor: ${fm(schedA.medFloor)}. Deductible amount: ${fm(schedA.medical)}`} />
               <InfoBox color={T.pr}>
-                Qualifies: Prescription drugs, doctor/dentist/hospital fees, medical equipment, vision, dental, mental health, long-term care premiums (age-limited), mileage at $0.21/mile.
+                Qualifies: Prescription drugs, doctor/dentist/hospital fees, medical equipment, vision, dental, mental health, long-term care premiums (age-limited), mileage at {textoMillaje(US_TAX_YEAR, "medico")}.
                 Does NOT qualify: Over-the-counter meds (unless Rx), cosmetic surgery, gym memberships (unless medically required), health insurance if deducted above-the-line.
                 <br/><strong>Strategy:</strong> "Bunch" medical expenses into one year to exceed the 7.5% floor. Use HSA to pay qualified expenses (§ 213(d)).
               </InfoBox>
@@ -578,7 +578,7 @@ export default function ExpensesModuleUS({ gastos = {}, onUpdate, agi: agiProp =
               hint={`IRC § 280A. Simplified method: $5/sq ft × up to 300 sq ft = max $1,500/yr. Must be used regularly and exclusively for business. Your deduction: ${fm(schedC.homeOffice)}.`} />
             <Field l="Business Miles (annual)" value={form.businessMiles}
               onChange={v=>sf("businessMiles",v)}
-              hint={`${Y.MILEAGE_NOTICE}: $${C.MILEAGE_BUSINESS}/mile for business (${US_TAX_YEAR}). Your deduction: ${fm(schedC.mileage)}. Keep a mileage log — IRS requires contemporaneous records.`} />
+              hint={`Business mileage ${US_TAX_YEAR}: ${textoMillaje(US_TAX_YEAR)}. Your deduction: ${fm(schedC.mileage)}. Keep a mileage log — IRS requires contemporaneous records.`} />
             <Field l="Business Meals (total, before 50% limit)" value={form.businessMeals}
               onChange={v=>sf("businessMeals",v)}
               hint={`IRC § 274(n). 50% deductible. Must have business purpose and document: who, where, business discussed. Deductible: ${fm(schedC.meals)}. Entertainment is no longer deductible (TCJA 2017).`} />
@@ -593,7 +593,7 @@ export default function ExpensesModuleUS({ gastos = {}, onUpdate, agi: agiProp =
             <div style={{fontSize:12,fontWeight:700,color:T.or,marginBottom:12}}>Schedule C Deductions Summary</div>
             {schedC.bizExpenses > 0 && <DeductRow label={`Business Expenses (${fm(form.businessExpenses)}/mo × 12)`} amount={schedC.bizExpenses} irc="§ 162" />}
             {schedC.homeOffice  > 0 && <DeductRow label="Home Office (simplified method)"    amount={schedC.homeOffice}    irc="§ 280A" />}
-            {schedC.mileage     > 0 && <DeductRow label={`Mileage (${form.businessMiles.toLocaleString("en-US")} mi × $0.725)`} amount={schedC.mileage} irc="§ 162" />}
+            {schedC.mileage     > 0 && <DeductRow label={`Mileage (${form.businessMiles.toLocaleString("en-US")} mi × $${C.MILEAGE_BUSINESS.toFixed(3)})`} amount={schedC.mileage} irc="§ 162" />}
             {schedC.meals       > 0 && <DeductRow label="Business Meals (50% of total)"     amount={schedC.meals}         irc="§ 274(n)" />}
             {schedC.s179        > 0 && <DeductRow label="Section 179 Expensing"              amount={schedC.s179}          irc="§ 179" />}
             {schedC.profDev     > 0 && <DeductRow label="Professional Development"           amount={schedC.profDev}       irc="§ 162" />}
@@ -606,7 +606,7 @@ export default function ExpensesModuleUS({ gastos = {}, onUpdate, agi: agiProp =
           <InfoBox color={T.or}>
             <strong>Key Rule (IRC § 162):</strong> Expenses must be "ordinary and necessary." Keep meticulous records — IRS audits Schedule C filers at higher rates.
             <br/><strong>Bonus Depreciation (§ 168(k)):</strong> 100% bonus depreciation, made permanent by the 2025 OBBBA for property acquired after Jan 19, 2025. For assets not qualifying for § 179.
-            <br/><strong>Vehicle Actual vs. Standard Mileage:</strong> If you use actual expenses (gas, insurance, depreciation), you must apply the business-use percentage. Standard mileage ($0.725/mile) is simpler but may be less.
+            <br/><strong>Vehicle Actual vs. Standard Mileage:</strong> If you use actual expenses (gas, insurance, depreciation), you must apply the business-use percentage. Standard mileage ({textoMillaje(US_TAX_YEAR)}) is simpler but may be less.
             <br/><strong>Qualified Business Income (§ 199A):</strong> 20% deduction on net business income automatically calculated in your income module.
           </InfoBox>
         </div>
