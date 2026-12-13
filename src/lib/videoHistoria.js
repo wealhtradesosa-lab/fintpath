@@ -18,7 +18,10 @@ const ease = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x
 const eout = (x) => { x = Math.max(0, Math.min(1, x)); return 1 - Math.pow(1 - x, 3); };
 const lerp = (a, b, k) => a + (b - a) * k;
 
-export function duracionVideo(n) { return INTRO + n * YT + OUTRO; }
+const EXTRA_HITO = 3; // segundos de más en un año con un hito de vida
+const durAnio = (a) => YT + (a && a.hitos && a.hitos.length ? EXTRA_HITO : 0);
+/** Duración del video: acepta el número de años o la lista de años (con sus hitos). */
+export function duracionVideo(años) { const xs = Array.isArray(años) ? años : Array.from({ length: Number(años) || 0 }, () => ({})); return INTRO + xs.reduce((s, a) => s + durAnio(a), 0) + OUTRO; }
 
 /** Escala del eje Y: tope «bonito» y paso con 5 rayas o menos. */
 function escala(años) {
@@ -48,12 +51,14 @@ function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.
  * Dibuja el cuadro del segundo t. datos = { titulo, años: [{ anio, entra, sale, neto, num, titulo, efecto }] }
  */
 export function dibujarCuadro(ctx, t, datos) {
-  const A = datos.años, N = A.length, endT = INTRO + N * YT, { maxV, paso } = datos._escala || (datos._escala = escala(A));
+  const A = datos.años, N = A.length, { maxV, paso } = datos._escala || (datos._escala = escala(A));
+  const ini = datos._ini || (datos._ini = A.reduce((acc, a, j) => { acc.push(j ? acc[j - 1] + durAnio(A[j - 1]) : INTRO); return acc; }, []));
+  const endT = ini[N - 1] + durAnio(A[N - 1]);
   const bx = (i) => L + (R - L) * i / N, by = (v) => B - (B - T) * v / maxV;
   ctx.setTransform(ctx.canvas.width / BW, 0, 0, ctx.canvas.height / BH, 0, 0);
   ctx.fillStyle = C.bg; ctx.fillRect(0, 0, BW, BH);
   let c, i, lt;
-  if (t < INTRO) { c = 0; i = 0; lt = 0; } else if (t < endT) { const u = t - INTRO; i = Math.min(N - 1, Math.floor(u / YT)); lt = u - i * YT; c = i + ease(lt / 1.6); } else { c = N; i = N - 1; lt = YT + (t - endT); }
+  if (t < INTRO) { c = 0; i = 0; lt = 0; } else if (t < endT) { i = 0; while (i < N - 1 && t >= ini[i + 1]) i++; lt = t - ini[i]; c = i + ease(lt / 1.6); } else { c = N; i = N - 1; lt = YT + (t - endT); }
 
   // ── Entrada ──
   if (t < INTRO + 0.8) {
@@ -91,13 +96,15 @@ export function dibujarCuadro(ctx, t, datos) {
   if (pe.length > 1) { ctx.globalAlpha = 0.13 * al; ctx.fillStyle = C.verde; ctx.beginPath(); pe.forEach((p, q) => (q ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])))); [...ps].reverse().forEach((p) => ctx.lineTo(X(p[0]), Y(p[1]))); ctx.closePath(); ctx.fill(); }
   const linea = (p, col, w, dash) => { if (p.length < 2) return; ctx.globalAlpha = al; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.setLineDash(dash || []); ctx.beginPath(); p.forEach((pt, q) => (q ? ctx.lineTo(X(pt[0]), Y(pt[1])) : ctx.moveTo(X(pt[0]), Y(pt[1])))); ctx.stroke(); ctx.setLineDash([]); };
   linea(ps, C.roja, 5, [14, 11]); linea(pe, C.azul, 6);
-  A.forEach((r, j) => { if (!r.num) return; const ap = INTRO + j * YT + 1.5; if (t < ap) return; const kk = eout((t - ap) / 0.5), xx = X(bx(j)); if (xx < L - 20 || xx > R + 40) return;
+  A.forEach((r, j) => { const hx = r.hitos && r.hitos[0]; if (!r.num && !hx) return; const ap = ini[j] + 1.5; if (t < ap) return; const kk = eout((t - ap) / 0.5), xx = X(bx(j)); if (xx < L - 20 || xx > R + 40) return;
     const cur = j === i && t < endT;
     ctx.globalAlpha = 0.55 * al * kk; ctx.strokeStyle = C.oro; ctx.lineWidth = 2; ctx.setLineDash([5, 8]); ctx.beginPath(); ctx.moveTo(xx, T - 8); ctx.lineTo(xx, B); ctx.stroke(); ctx.setLineDash([]);
     const rad = 20 + (kk < 1 ? 8 * (1 - kk) : 0);
     if (cur) { const pu = (Math.sin((t - ap) * 3) + 1) / 2; ctx.globalAlpha = 0.25 * (1 - pu) * ca; ctx.fillStyle = C.oro; ctx.beginPath(); ctx.arc(xx, T - 30, rad + 10 + 8 * pu, 0, 2 * Math.PI); ctx.fill(); }
-    ctx.globalAlpha = al * kk; ctx.fillStyle = cur ? C.oro : "#12161C"; ctx.beginPath(); ctx.arc(xx, T - 30, rad, 0, 2 * Math.PI); ctx.fill(); ctx.strokeStyle = C.oro; ctx.lineWidth = 3; ctx.stroke();
-    texto(ctx, String(r.num), xx, T - 22, 22, cur ? "#12161C" : C.oro, true, "center", al * kk); });
+    const col = hx ? hx.color : C.oro, rr = hx ? rad + 6 : rad;
+    ctx.globalAlpha = al * kk; ctx.fillStyle = cur ? col : "#12161C"; ctx.beginPath(); ctx.arc(xx, T - 30, rr, 0, 2 * Math.PI); ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
+    if (hx && typeof Path2D !== "undefined") { ctx.save(); ctx.translate(xx - 15, T - 45); ctx.scale(30 / 24, 30 / 24); ctx.strokeStyle = cur ? "#12161C" : col; ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke(new Path2D(hx.icono)); ctx.restore(); }
+    else texto(ctx, String(r.num), xx, T - 22, 22, cur ? "#12161C" : C.oro, true, "center", al * kk); });
   const ci = c > 0 ? Math.min(N - 1, Math.max(0, Math.ceil(c) - 1)) : 0;
   [[A[ci].entra, C.azul], [A[ci].sale, C.roja]].forEach(([v, col]) => { const xx = X(xc), yy = Y(by(v)); const g = ctx.createRadialGradient(xx, yy, 0, xx, yy, 34);
     g.addColorStop(0, col + "8C"); g.addColorStop(1, col + "00"); ctx.globalAlpha = al; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(xx, yy, 34, 0, 2 * Math.PI); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(xx, yy, 9, 0, 2 * Math.PI); ctx.fill(); });
@@ -110,8 +117,10 @@ export function dibujarCuadro(ctx, t, datos) {
     const panel = (j, kk, dy) => { if (kk <= 0.01) return; const r = A[j], x0 = 120, y0 = 905 + dy, w = 1680;
       const lineas = envolver(ctx, r.efecto, 30, w - 150, false).slice(0, 2), h = 70 + 42 * lineas.length + 20;
       ctx.globalAlpha = 0.96 * kk; ctx.fillStyle = C.panel; rrect(ctx, x0, y0, w, h, 22); ctx.fill(); ctx.globalAlpha = 0.9 * kk; ctx.strokeStyle = C.oro; ctx.lineWidth = 2; ctx.stroke();
-      ctx.globalAlpha = kk; ctx.fillStyle = C.oro; ctx.beginPath(); ctx.arc(x0 + 58, y0 + 48, 26, 0, 2 * Math.PI); ctx.fill();
-      texto(ctx, r.num ? String(r.num) : "·", x0 + 58, y0 + 57, 24, "#12161C", true, "center", kk);
+      const hx = r.hitos && r.hitos[0];
+      ctx.globalAlpha = kk; ctx.fillStyle = hx ? hx.color : C.oro; ctx.beginPath(); ctx.arc(x0 + 58, y0 + 48, 26, 0, 2 * Math.PI); ctx.fill();
+      if (hx && typeof Path2D !== "undefined") { ctx.save(); ctx.translate(x0 + 58 - 16, y0 + 48 - 16); ctx.scale(32 / 24, 32 / 24); ctx.strokeStyle = "#10141A"; ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke(new Path2D(hx.icono)); ctx.restore(); }
+      else texto(ctx, r.num ? String(r.num) : "·", x0 + 58, y0 + 57, 24, "#12161C", true, "center", kk);
       const wy = texto(ctx, `${r.anio} · `, x0 + 104, y0 + 60, 40, C.oro, true, "left", kk);
       texto(ctx, cortarTitulo(ctx, r.titulo, 40, w - 140 - wy), x0 + 104 + wy, y0 + 60, 40, C.tx, true, "left", kk);
       lineas.forEach((ln, q) => texto(ctx, ln, x0 + 104, y0 + 108 + 42 * q, 30, C.efecto, false, "left", kk)); };
@@ -119,6 +128,23 @@ export function dibujarCuadro(ctx, t, datos) {
     let entra = i > 0 ? eout((lt - 1.3) / 0.6) : eout((t - INTRO - 0.3) / 0.7); if (t >= endT) entra = 1 - ease((t - endT) / 0.6);
     if (sale > 0) panel(i - 1, sale, 30 * (1 - sale));
     panel(i, entra, 40 * (1 - entra));
+  }
+
+  // ── Hito de vida: tarjeta grande en el centro ──
+  if (t >= INTRO && t < endT && A[i].hitos && A[i].hitos.length) {
+    const t0 = 1.7, k = eout((lt - t0) / 0.5) * (1 - eout((lt - t0 - EXTRA_HITO + 0.4) / 0.4));
+    if (k > 0.01) {
+      const hs = A[i].hitos.slice(0, 2), w = 1560, h = 150 + 130 * hs.length, x0 = (BW - w) / 2, y0 = 300 - 30 * (1 - k) + (hs.length > 1 ? -40 : 0);
+      ctx.globalAlpha = 0.55 * k; ctx.fillStyle = "#0B0E12"; ctx.fillRect(0, 0, BW, BH);
+      ctx.globalAlpha = 0.97 * k; ctx.fillStyle = C.panel; rrect(ctx, x0, y0, w, h, 28); ctx.fill(); ctx.strokeStyle = hs[0].color; ctx.lineWidth = 3; ctx.stroke();
+      texto(ctx, `${A[i].anio} · ${tx("HITO DE TU VIDA", "LIFE MILESTONE")}`, BW / 2, y0 + 70, 28, hs[0].color, true, "center", k);
+      hs.forEach((hh, q) => { const yy = y0 + 110 + q * 130;
+        ctx.globalAlpha = k; ctx.fillStyle = hh.color; ctx.beginPath(); ctx.arc(x0 + 100, yy + 45, 44, 0, 2 * Math.PI); ctx.fill();
+        if (typeof Path2D !== "undefined") { ctx.save(); ctx.translate(x0 + 100 - 27, yy + 45 - 27); ctx.scale(54 / 24, 54 / 24); ctx.strokeStyle = "#10141A"; ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke(new Path2D(hh.icono)); ctx.restore(); }
+        texto(ctx, cortarTitulo(ctx, hh.titulo, 42, w - 240), x0 + 175, yy + 42, 42, C.tx, true, "left", k);
+        if (hh.detalle) texto(ctx, cortarTitulo(ctx, hh.detalle, 30, w - 240), x0 + 175, yy + 88, 30, C.efecto, false, "left", k); });
+      ctx.globalAlpha = 1;
+    }
   }
 
   // ── Cierre ──
@@ -138,7 +164,7 @@ export function dibujarCuadro(ctx, t, datos) {
 
 /** Arma el video. Devuelve { blob, ext }. onProgreso(0..1). */
 export async function generarVideoHistoria(datos, { ancho = 1280, alto = 720, onProgreso } = {}) {
-  const N = datos.años.length, dur = duracionVideo(N), total = Math.round(dur * FPS);
+  const N = datos.años.length, dur = duracionVideo(datos.años), total = Math.round(dur * FPS);
   const canvas = document.createElement("canvas"); canvas.width = ancho; canvas.height = alto;
   const ctx = canvas.getContext("2d");
   try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch { /* sigue */ }

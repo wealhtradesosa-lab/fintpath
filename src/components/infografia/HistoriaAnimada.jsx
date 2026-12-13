@@ -13,8 +13,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { INF, fmM } from "../../lib/informeTheme.js";
 import { tx } from "../../lib/region.js";
 import { duracionVideo } from "../../lib/videoHistoria.js";
+import { ETIQUETA_HITO } from "../../lib/hitosVida.js";
 
-const AZUL = "#4D8FD6", ROJA = "#E07A5F", ORO = "#C9A962", W = 1000, H = 420, X0 = 128, X1 = 985, Y0 = 368, Y1 = 46;
+const AZUL = "#4D8FD6", ROJA = "#E07A5F", ORO = "#C9A962", W = 1000, H = 450, X0 = 128, X1 = 985, Y0 = 398, Y1 = 84;
 const LECTURA_MS = 9000, DIBUJO_MS = 1400;
 
 const ease = (k) => 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3);
@@ -42,7 +43,7 @@ export function efectoDelAnio(m, prev) {
   return `${verbo(ce, tx("Lo que entra", "Income"), m.entra)} y ${verbo(cs, tx("lo que sale", "spending"), m.sale).replace(/^./, (c) => c.toLowerCase())}: ${cola}`;
 }
 
-export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev = [], alertas = [], onCerrar }) {
+export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev = [], alertas = [], hitos = [], onCerrar }) {
   const N = mes.length;
   const [idx, setIdx] = useState(0);
   const [c, setC] = useState(0);
@@ -77,14 +78,15 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
   const kNum = ease((c - idx) / 1); // las cifras llegan con la línea
   const de = prev || m, mezcla = (a, b) => a + (b - a) * (idx === 0 ? 1 : kNum);
   const cx = X0 + (X1 - X0) * c / N, ci = Math.max(0, Math.min(N - 1, Math.ceil(c) - 1));
-  const tituloDe = (i) => (i === 0 && !hechos[0].length ? tx("Hoy: el punto de partida", "Today: the starting point") : hechos[i].length ? hechos[i].slice(0, 2).map((x) => x.corto).join(" · ") : tx("El plan sigue su curso", "The plan stays on course"));
+  const hitoDe = (i) => (hitos[i] || []);
+  const tituloDe = (i) => (hitoDe(i).length ? hitoDe(i)[0].titulo : i === 0 && !hechos[0].length ? tx("Hoy: el punto de partida", "Today: the starting point") : hechos[i].length ? hechos[i].slice(0, 2).map((x) => x.corto).join(" · ") : tx("El plan sigue su curso", "The plan stays on course"));
   // 13-dic-2026 (Santiago: «sería bueno uno poder bajar el video»): el MP4 se arma aquí mismo, con estas cifras.
   const bajarVideo = async () => {
     if (video && video.pct != null) return;
     setVideo({ pct: 0 });
     try {
       const { generarVideoHistoria } = await import("../../lib/videoHistoria.js");
-      const datos = { titulo: nombre || tx("Mi escenario", "My scenario"), años: mes.map((x, i) => ({ anio: x.anio, entra: x.entra, sale: x.sale, neto: netos[i] ?? 0, num: numeros[i], titulo: tituloDe(i), efecto: efectoDelAnio(x, i > 0 ? mes[i - 1] : null) })) };
+      const datos = { titulo: nombre || tx("Mi escenario", "My scenario"), años: mes.map((x, i) => ({ anio: x.anio, entra: x.entra, sale: x.sale, neto: netos[i] ?? 0, num: numeros[i], hitos: hitoDe(i).slice(0, 2), titulo: tituloDe(i), efecto: efectoDelAnio(x, i > 0 ? mes[i - 1] : null) })) };
       const { blob, ext } = await generarVideoHistoria(datos, { onProgreso: (k) => setVideo({ pct: Math.round(k * 100) }) });
       const url = URL.createObjectURL(blob), a = document.createElement("a");
       a.href = url; a.download = `${tx("Historia 10 anos", "10-year story")} - ${String(nombre || "FINPATHIA").replace(/[^\p{L}\p{N} ._-]/gu, "").trim() || "FINPATHIA"}.${ext}`;
@@ -118,11 +120,18 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
               <path d={escalon("sale")} fill="none" stroke={ROJA} strokeWidth="3" strokeDasharray="8 6" />
               <path d={escalon("entra")} fill="none" stroke={AZUL} strokeWidth="3.5" />
             </g>
-            {mes.map((x, i) => numeros[i] ? <g key={"h" + i} style={{ opacity: c > i ? 1 : 0, transition: "opacity .5s" }}>
-              <line x1={xs(i)} x2={xs(i)} y1={Y1 - 4} y2={Y0} stroke={ORO} strokeWidth="1.2" strokeDasharray="3 5" />
-              <circle cx={xs(i)} cy={Y1 - 18} r="12" fill={i === idx ? ORO : "#1A1F27"} stroke={ORO} strokeWidth="2" />
-              <text x={xs(i)} y={Y1 - 14} textAnchor="middle" fontSize="12" fontWeight="800" fill={i === idx ? "#1A1F27" : ORO}>{numeros[i]}</text>
-            </g> : null)}
+            {mes.map((x, i) => { const hx = hitoDe(i)[0]; if (!numeros[i] && !hx) return null; const col = hx ? hx.color : ORO, on = i === idx;
+              return <g key={"h" + i} style={{ opacity: c > i ? 1 : 0, transition: "opacity .5s" }}>
+                <line x1={xs(i)} x2={xs(i)} y1={Y1 - 18} y2={Y0} stroke={col} strokeWidth={hx ? 2 : 1.2} strokeDasharray={hx ? "6 4" : "3 5"} />
+                {hx ? <>
+                  <circle cx={xs(i)} cy={Y1 - 38} r={on ? 19 : 16} fill={on ? col : "#1A1F27"} stroke={col} strokeWidth="2.5" />
+                  <g transform={`translate(${xs(i) - (on ? 11 : 9.5)},${Y1 - 38 - (on ? 11 : 9.5)}) scale(${on ? 22 / 24 : 19 / 24})`}><path d={hx.icono} fill="none" stroke={on ? "#1A1F27" : col} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></g>
+                  <text x={xs(i)} y={Y1 - 64} textAnchor="middle" fontSize="12" fontWeight="800" fill={col}>{ETIQUETA_HITO[hx.tipo] ? ETIQUETA_HITO[hx.tipo]() : ""}</text>
+                </> : <>
+                  <circle cx={xs(i)} cy={Y1 - 38} r="12" fill={on ? ORO : "#1A1F27"} stroke={ORO} strokeWidth="2" />
+                  <text x={xs(i)} y={Y1 - 34} textAnchor="middle" fontSize="12" fontWeight="800" fill={on ? "#1A1F27" : ORO}>{numeros[i]}</text>
+                </>}
+              </g>; })}
             <circle cx={Math.min(X1, Math.max(X0, cx))} cy={ys(mes[ci].entra)} r="6" fill={AZUL} />
             <circle cx={Math.min(X1, Math.max(X0, cx))} cy={ys(mes[ci].sale)} r="6" fill={ROJA} />
           </svg>
@@ -131,7 +140,7 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
             {boton(fin ? tx("Volver a empezar", "Start over") : tx(`Siguiente: ${mes[idx + 1].anio} →`, `Next: ${mes[idx + 1].anio} →`), () => { if (fin) { cRef.current = 0; setC(0); setAuto(false); ir(0); } else ir(idx + 1); }, true)}
             {boton(auto ? tx("Pausar", "Pause") : tx("Reproducir solo", "Play on its own"), () => setAuto((a) => !a), false)}
             <span style={{ fontSize: 13, color: INF.tx2 }}>{tx(`Año ${idx + 1} de ${N}`, `Year ${idx + 1} of ${N}`)}</span>
-            {boton(video && video.pct != null ? tx(`Armando tu video… ${video.pct} %`, `Making your video… ${video.pct}%`) : tx("⬇ Descargar video", "⬇ Download video"), bajarVideo, false, tx(`Descargar la historia como video de ${Math.round(duracionVideo(N))} segundos`, `Download the story as a ${Math.round(duracionVideo(N))}-second video`))}
+            {boton(video && video.pct != null ? tx(`Armando tu video… ${video.pct} %`, `Making your video… ${video.pct}%`) : tx("⬇ Descargar video", "⬇ Download video"), bajarVideo, false, tx(`Descargar la historia como video de ${Math.round(duracionVideo(mes.map((_, i) => ({ hitos: hitoDe(i) }))))} segundos`, `Download the story as a ${Math.round(duracionVideo(mes.map((_, i) => ({ hitos: hitoDe(i) }))))}-second video`))}
             {onCerrar ? <button type="button" onClick={onCerrar} style={{ minHeight: 44, padding: "0 18px", borderRadius: 999, border: "1px solid var(--fp-line)", background: "transparent", color: INF.tx, fontWeight: 600, fontSize: 14, cursor: "pointer" }}>{tx("✕ Volver a la gráfica", "✕ Back to the chart")}</button> : null}
           </div>
           {video && video.error ? <div role="alert" style={{ fontSize: 13, color: "var(--fp-neg)", marginTop: 8 }}>{tx("Este navegador no pudo armar el video. Prueba en Chrome, Edge o Safari actualizado.", "This browser couldn't make the video. Try an updated Chrome, Edge or Safari.")}</div> : null}
@@ -142,7 +151,15 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
               <span style={{ flex: "none", width: 30, height: 30, borderRadius: "50%", background: ORO, color: "#1A1F27", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13 }}>{numeros[idx] || "·"}</span>
               <span style={{ fontSize: 13, color: INF.txDorado, fontWeight: 600 }}>{m.anio} · {tx("Qué pasa este año", "What happens this year")}</span>
             </div>
-            <div style={{ fontSize: 19, fontWeight: 700, lineHeight: 1.25, color: INF.tx }}>{tituloDe(idx)}</div>
+            {hitoDe(idx).slice(0, 2).map((hh, k) => <div key={"hit" + k} style={{ display: "flex", gap: 12, alignItems: "flex-start", padding: 14, borderRadius: 14, background: hh.color + "22", border: `1.5px solid ${hh.color}` }}>
+              <span style={{ flex: "none", width: 42, height: 42, borderRadius: "50%", background: hh.color, display: "inline-flex", alignItems: "center", justifyContent: "center" }}><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d={hh.icono} fill="none" stroke="#10141A" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
+              <span style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: ".08em", color: hh.color }}>{tx("HITO DE TU VIDA", "LIFE MILESTONE")}</span>
+                <span style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.25, color: INF.tx }}>{hh.titulo}</span>
+                {hh.detalle ? <span style={{ fontSize: 13, lineHeight: 1.45, color: INF.tx2 }}>{hh.detalle}</span> : null}
+              </span>
+            </div>)}
+            {!hitoDe(idx).length ? <div style={{ fontSize: 19, fontWeight: 700, lineHeight: 1.25, color: INF.tx }}>{tituloDe(idx)}</div> : h.length ? <div style={{ fontSize: 12, color: INF.tx2, marginTop: 2 }}>{tx("Además este año", "Also this year")}</div> : null}
             {h.slice(0, 4).map((x, k) => <div key={k} style={{ display: "flex", gap: 8, fontSize: 13.5, lineHeight: 1.5, color: INF.tx2 }}><span style={{ flex: "none", width: 6, height: 6, marginTop: 8, borderRadius: "50%", background: ORO }} /><span>{x.texto}</span></div>)}
             {h.length > 4 ? <div style={{ fontSize: 12, color: INF.tx2 }}>{tx(`y ${h.length - 4} más en la lista de abajo`, `and ${h.length - 4} more in the list below`)}</div> : null}
             <div style={{ paddingTop: 10, borderTop: "1px solid var(--fp-raised)", fontSize: 13.5, lineHeight: 1.5, color: INF.txOk }}>{efectoDelAnio(m, prev)}{netos[idx] != null ? ` ${tx(`Patrimonio neto al terminar el año: ${fmM(netos[idx])}.`, `Net worth at year end: ${fmM(netos[idx])}.`)}` : ""}</div>
@@ -150,7 +167,7 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
           <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <div style={{ fontSize: 12, color: INF.tx2, marginBottom: 4 }}>{tx("El hilo de tu historia", "The thread of your story")}</div>
             {mes.slice(0, idx + 1).map((x, i) => <button key={x.anio} type="button" onClick={() => { setAuto(false); ir(i); }} style={{ display: "flex", gap: 10, alignItems: "flex-start", textAlign: "left", background: "none", border: "none", padding: "5px 0", cursor: "pointer", color: i === idx ? INF.tx : INF.tx2, fontSize: 13, lineHeight: 1.4 }}>
-              <span style={{ flex: "none", width: 9, height: 9, marginTop: 4, borderRadius: "50%", background: i === idx ? ORO : "var(--fp-line)" }} /><span><b>{x.anio}</b> · {corto(i)}</span></button>)}
+              <span style={{ flex: "none", width: 9, height: 9, marginTop: 4, borderRadius: "50%", background: hitoDe(i).length ? hitoDe(i)[0].color : i === idx ? ORO : "var(--fp-line)" }} /><span><b>{x.anio}</b> · {hitoDe(i).length ? <b style={{ color: hitoDe(i)[0].color }}>{hitoDe(i)[0].titulo}</b> : corto(i)}</span></button>)}
           </div>
         </div>
       </div>
