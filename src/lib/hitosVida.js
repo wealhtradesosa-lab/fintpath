@@ -23,7 +23,7 @@ export const ICONOS = {
   gasto: "M12 5v14M5 12l7 7 7-7",
 };
 export const COLORES = { pension: "#00C805", educacion: "#A78BFA", salario: "#4DA3FF", deudas: "#3DFF52", casa: "#F5C542", venta: "#F5C542", ingreso: "#00C805", libera: "#3DFF52", gasto: "#FF9F43" };
-const ORDEN = ["pension", "educacion", "salario", "deudas", "casa", "venta", "ingreso", "gasto", "libera"];
+const ORDEN = ["pension", "educacion", "gasto", "salario", "ingreso", "deudas", "casa", "venta", "libera"];
 
 const esPension = (s) => /pensi[oó]n|jubila|retiro/i.test(String(s || ""));
 const esEducacion = (s) => /universi|colegio|educaci|semestre|matr[ií]cula|estudio|maestr|posgrado|intercambio|manutenci/i.test(String(s || ""));
@@ -37,7 +37,10 @@ const recibeDe = (texto) => { const m = /recibes \$?([\d.]+)/i.exec(String(texto
  */
 export function hitosEspeciales(r = {}, N = 10) {
   const out = Array.from({ length: N }, () => []);
-  const pon = (t, tipo, titulo, detalle) => { const i = Math.round(n(t)) - 1; if (i >= 0 && i < N) out[i].push({ tipo, titulo, detalle, color: COLORES[tipo], icono: ICONOS[tipo] }); };
+  // clase: qué mueve el hito («Gasto que empieza», «Ingreso que termina»…), para que los gastos se lean como hitos también.
+  const CLASE = { pension: tx("Ingreso que empieza", "Income starts"), ingreso: tx("Ingreso que empieza", "Income starts"), gasto: tx("Gasto que empieza", "Expense starts"), libera: tx("Gasto que termina", "Expense ends"),
+    salario: tx("Ingreso que termina", "Income ends"), deudas: tx("Deuda", "Debt"), casa: tx("Patrimonio", "Assets"), venta: tx("Patrimonio", "Assets") };
+  const pon = (t, tipo, titulo, detalle, clase) => { const i = Math.round(n(t)) - 1; if (i >= 0 && i < N) out[i].push({ tipo, titulo, detalle, clase: clase || CLASE[tipo] || "", color: COLORES[tipo], icono: ICONOS[tipo] }); };
   const fut = r.futuros || {};
   (fut.ingresos || []).forEach((x) => {
     if (esPension(x.nombre)) pon(x.desde, "pension", tx(`Empiezas a recibir tu pensión: ${x.nombre}`, `Your pension starts: ${x.nombre}`), tx(`+${fmM(x.mensual)} al mes, en pesos de hoy.`, `+${fmM(x.mensual)} a month, in today's money.`));
@@ -47,16 +50,16 @@ export function hitosEspeciales(r = {}, N = 10) {
     if (x.deCompra != null) return;
     const mes = n(x.anual) / 12;
     if (esPension(x.nombre)) pon(x.desde, "gasto", tx(`Empiezas a aportar a pensión: ${x.nombre}`, `Pension contributions start: ${x.nombre}`), tx(`−${fmM(mes)} al mes, en pesos de hoy.`, `−${fmM(mes)} a month, in today's money.`));
-    else if (esEducacion(x.nombre)) pon(x.desde, "educacion", tx(`Empieza ${x.nombre}`, `${x.nombre} starts`), tx(`−${fmM(mes)} al mes, en pesos de hoy.`, `−${fmM(mes)} a month, in today's money.`));
+    else if (esEducacion(x.nombre)) pon(x.desde, "educacion", tx(`Empiezas a pagar ${x.nombre}`, `You start paying ${x.nombre}`), tx(`−${fmM(mes)} al mes, en pesos de hoy.`, `−${fmM(mes)} a month, in today's money.`), tx("Gasto que empieza", "Expense starts"));
     else pon(x.desde, "gasto", tx(`Empieza un gasto nuevo: ${x.nombre}`, `New expense starts: ${x.nombre}`), tx(`−${fmM(mes)} al mes, en pesos de hoy.`, `−${fmM(mes)} a month, in today's money.`));
-    if (n(x.hasta) > 0 && n(x.hasta) < 99) pon(n(x.hasta) + 1, esEducacion(x.nombre) ? "educacion" : "libera", tx(`Termina ${x.nombre}`, `${x.nombre} ends`), tx(`Dejas de pagar ${fmM(mes)} al mes.`, `You stop paying ${fmM(mes)} a month.`));
+    if (n(x.hasta) > 0 && n(x.hasta) < 99) pon(n(x.hasta) + 1, esEducacion(x.nombre) ? "educacion" : "libera", tx(`Termina ${x.nombre}`, `${x.nombre} ends`), tx(`Dejas de pagar ${fmM(mes)} al mes.`, `You stop paying ${fmM(mes)} a month.`), tx("Gasto que termina", "Expense ends"));
   });
   (fut.activos || []).forEach((x) => pon(x.entrega, "casa", tx(`Recibes ${x.nombre}`, `You receive ${x.nombre}`), ""));
   const laborales = (r.ingSeVan || []).filter((x) => !x.pasivo && n(x.desde) >= 2 && !/cesant/i.test(x.nombre));
   [...new Set(laborales.map((x) => x.desde))].forEach((t) => { const xs = laborales.filter((x) => x.desde === t);
     pon(t, "salario", tx(xs.length > 1 ? "Dejas de recibir tus salarios" : `Dejas de recibir ${xs[0].nombre}`, xs.length > 1 ? "Your salaries stop" : `${xs[0].nombre} stops`), tx(`${xs.map((x) => x.nombre).join(", ")}: −${fmM(xs.reduce((s, x) => s + n(x.mensual), 0))} al mes, en pesos de hoy. Desde aquí vives de lo que te dan tus inversiones.`, `${xs.map((x) => x.nombre).join(", ")}: −${fmM(xs.reduce((s, x) => s + n(x.mensual), 0))} a month. From here you live on your investments.`)); });
   (r.seVan || []).filter((g) => n(g.desde) >= 2 && g.origen !== "venta").forEach((g) => {
-    if (esEducacion(g.nombre)) pon(g.desde, "educacion", tx(`Termina ${g.nombre}`, `${g.nombre} ends`), tx(`Dejas de pagar ${fmM(g.mensual)} al mes, en pesos de hoy.`, `You stop paying ${fmM(g.mensual)} a month.`));
+    if (esEducacion(g.nombre)) pon(g.desde, "educacion", tx(`Termina ${g.nombre}`, `${g.nombre} ends`), tx(`Dejas de pagar ${fmM(g.mensual)} al mes, en pesos de hoy.`, `You stop paying ${fmM(g.mensual)} a month.`), tx("Gasto que termina", "Expense ends"));
     else if (n(g.mensual) >= 3000000 || /arriendo|alquiler|rent/i.test(g.nombre)) pon(g.desde, "libera", tx(`Dejas de pagar ${g.nombre}`, `You stop paying ${g.nombre}`), tx(`${fmM(g.mensual)} al mes menos, en pesos de hoy.`, `${fmM(g.mensual)} less a month.`));
   });
   (r.alertas || []).forEach((a) => {
@@ -78,3 +81,36 @@ export const ETIQUETA_HITO = {
   pension: () => tx("Pensión", "Pension"), educacion: () => tx("Estudios", "Education"), salario: () => tx("Sin salario", "No salary"), deudas: () => tx("Sin deudas", "Debt-free"),
   casa: () => tx("Casa lista", "Home ready"), venta: () => tx("Vendes", "Sale"), ingreso: () => tx("Nuevo ingreso", "New income"), gasto: () => tx("Nuevo gasto", "New expense"), libera: () => tx("Menos gasto", "Less spending"),
 };
+
+// 13-dic-2026 (Santiago: «cosas que realmente cambian en el año»). Partida por partida, lo que entra y lo que sale cada año
+// (lo mismo que la lista «Ver la lista completa»), para mostrar lo que de verdad se movió frente al año anterior: lo que
+// empieza, lo que se acaba y lo que cambia más que la inflación.
+function partidas(f = {}, d = 1) {
+  const e = new Map(), s = new Map(), suma = (m, k, v) => { if (!k || !(Math.abs(v) > 0.5)) return; m.set(k, (m.get(k) || 0) + v / d); };
+  (f.ingresosLab || []).forEach((x) => suma(e, x.nombre, n(x.anual) / 12));
+  (f.porActivo || []).filter((a) => n(a.renta) > 0.5).forEach((a) => suma(e, a.nombre, n(a.renta) / 12));
+  (f.rentasSueltas || []).forEach((x) => suma(e, x.nombre, n(x.renta) / 12));
+  (f.gastosItems || []).filter((g) => !g.seFue).forEach((g) => suma(s, g.nombre, n(g.anual) / 12));
+  (f.cuotasItems || []).forEach((x) => suma(s, tx(`Cuota ${x.nombre}`, `${x.nombre} payment`), n(x.anual) / 12));
+  (f.gastosFut || []).forEach((x) => suma(s, x.nombre, n(x.anual) / 12));
+  if (n(f.impuesto) > 0.5) suma(s, tx("Impuesto de renta estimado", "Estimated income tax"), n(f.impuesto) / 12);
+  return { e, s };
+}
+export function cambiosDelAnio(filas = [], dF = () => 1, { max = 3, minimo = 1000000 } = {}) {
+  const F = filas.slice(1), P = F.map((f) => partidas(f, dF(f) || 1));
+  return F.map((f, i) => {
+    if (i === 0) return { entra: [], sale: [] };
+    const lado = (a, b) => { const out = []; new Set([...a.keys(), ...b.keys()]).forEach((k) => { const antes = a.get(k) || 0, ahora = b.get(k) || 0, dl = ahora - antes;
+      const nuevo = antes < 0.5 && ahora > 0.5, fin = antes > 0.5 && ahora < 0.5;
+      if (Math.abs(dl) >= minimo && (nuevo || fin || Math.abs(dl) > Math.max(antes, ahora) * 0.12)) out.push({ nombre: k, antes, ahora, delta: dl, nuevo, fin }); });
+      return out.sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta)).slice(0, max); };
+    return { entra: lado(P[i - 1].e, P[i].e), sale: lado(P[i - 1].s, P[i].s) };
+  });
+}
+/** Una línea corta por cambio, para la tarjeta y el video. */
+export function textoCambio(c, ladoEntra, conMonto = true) {
+  if (!conMonto) return c.nuevo ? tx(`Empieza ${c.nombre}`, `${c.nombre} starts`) : c.fin ? (ladoEntra ? tx(`Se acaba ${c.nombre}`, `${c.nombre} ends`) : tx(`Ya no pagas ${c.nombre}`, `No longer paying ${c.nombre}`)) : tx(`${c.nombre}: de ${fmM(c.antes)} a ${fmM(c.ahora)}`, `${c.nombre}: from ${fmM(c.antes)} to ${fmM(c.ahora)}`);
+  if (c.nuevo) return ladoEntra ? tx(`Empieza ${c.nombre}: +${fmM(c.ahora)}`, `${c.nombre} starts: +${fmM(c.ahora)}`) : tx(`Empieza ${c.nombre}: ${fmM(c.ahora)}`, `${c.nombre} starts: ${fmM(c.ahora)}`);
+  if (c.fin) return ladoEntra ? tx(`Se acaba ${c.nombre}: −${fmM(c.antes)}`, `${c.nombre} ends: −${fmM(c.antes)}`) : tx(`Ya no pagas ${c.nombre}: ${fmM(c.antes)}`, `No longer paying ${c.nombre}: ${fmM(c.antes)}`);
+  return tx(`${c.nombre}: de ${fmM(c.antes)} a ${fmM(c.ahora)}`, `${c.nombre}: from ${fmM(c.antes)} to ${fmM(c.ahora)}`);
+}

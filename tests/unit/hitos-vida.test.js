@@ -34,3 +34,19 @@ describe("hitos especiales de los 10 años", () => {
   });
   it("arriendo que se acaba", () => { expect(h[4].some((x) => /ARRIENDO/.test(x.titulo))).toBe(true); });
 });
+
+import { cambiosDelAnio, textoCambio } from "../../src/lib/hitosVida.js";
+describe("lo que de verdad cambia en el año", () => {
+  const filas = [{},
+    { ingresosLab: [{ nombre: "SALARIO SOSA", anual: 159600000 }], porActivo: [{ nombre: "BTG", renta: 0 }, { nombre: "Rapicredit", renta: 657600000 }], gastosItems: [{ nombre: "ARRIENDO", anual: 120000000 }, { nombre: "MERCADO", anual: 66000000 }] },
+    { ingresosLab: [], porActivo: [{ nombre: "BTG", renta: 340166028 }, { nombre: "Rapicredit", renta: 690480000 }], gastosItems: [{ nombre: "ARRIENDO", anual: 126000000 }, { nombre: "MERCADO", anual: 69300000 }], gastosFut: [{ nombre: "UNIVERSIDAD EMILIO", anual: 170000000 }] },
+  ];
+  const c = cambiosDelAnio(filas, () => 1);
+  it("muestra lo que empieza y lo que se acaba, no lo que solo sube con la inflación", () => {
+    expect(c[0]).toEqual({ entra: [], sale: [] });
+    expect(c[1].entra.map((x) => x.nombre)).toEqual(["BTG", "SALARIO SOSA"]);
+    expect(c[1].sale.map((x) => x.nombre)).toEqual(["UNIVERSIDAD EMILIO"]);
+    expect(textoCambio(c[1].entra[1], true)).toBe("Se acaba SALARIO SOSA: −$13.300.000");
+    expect(textoCambio(c[1].sale[0], false)).toBe("Empieza UNIVERSIDAD EMILIO: $14.166.667");
+  });
+});

@@ -26,7 +26,7 @@ import { anioCal, cuentaPorAnio, rendimientoSinAhorro, patrimonioFinalHoy, infla
 import MesCompleto from "./MesCompleto.jsx";
 import HistoriaPlata from "./infografia/HistoriaPlata.jsx";
 import HistoriaAnimada from "./infografia/HistoriaAnimada.jsx";
-import { hitosEspeciales } from "../lib/hitosVida.js";
+import { hitosEspeciales, cambiosDelAnio } from "../lib/hitosVida.js";
 import { useMemo, useState } from "react";
 import { ComposedChart, BarChart, Bar, Area, Line, LineChart, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, LabelList, Cell, Customized } from "recharts";
 import { ChartTooltip } from "../lib/chartTheme.jsx";
@@ -444,7 +444,7 @@ export default function PlanInforme({ r, nombre = tx("Este escenario", "This sce
             ? <button type="button" onClick={() => setHistoria(false)} style={{ minHeight: 44, padding: "0 18px", borderRadius: 999, border: "1px solid var(--fp-line)", background: "transparent", color: INF.tx, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>{tx("✕ Cerrar la historia y volver a la gráfica", "✕ Close the story and go back to the chart")}</button>
             : <button type="button" onClick={() => setHistoria(true)} style={{ minHeight: 44, padding: "0 18px", borderRadius: 999, border: "none", background: "var(--fp-pos)", color: "#04140A", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>{tx("▶ Ver la historia de tus 10 años", "▶ Watch your 10-year story")}</button>}
         </div>
-        {historia ? <div style={{ marginTop: 12 }}><HistoriaAnimada nombre={nombre} mes={mes} netos={filas.slice(1).map((f) => f.patrimonio / d(f))} ev={ev} alertas={r.alertas || []} hitos={hitosEspeciales(r, mes.length)} onCerrar={() => setHistoria(false)} /></div> : <>
+        {historia ? <div style={{ marginTop: 12 }}><HistoriaAnimada nombre={nombre} mes={mes} netos={filas.slice(1).map((f) => f.patrimonio / d(f))} ev={ev} alertas={r.alertas || []} hitos={hitosEspeciales(r, mes.length)} cambios={cambiosDelAnio(filas, dF)} onCerrar={() => setHistoria(false)} /></div> : <>
         <p style={lead}>{tx(<><b>Línea azul:</b> lo que entra cada mes. <b>Línea roja punteada:</b> lo que sale para vivir. <b>Franja verde:</b> lo que sobra, que no se queda quieto: {r.destinoSobra || "se reinvierte"}. Las líneas verticales marcan los cambios. Mientras la azul esté por encima de la roja, el plan se sostiene solo.</>, <><b>Blue line:</b> what comes in each month. <b>Dashed red line:</b> what goes out to live. <b>Green band:</b> the surplus, which doesn't sit idle: {r.destinoSobra || "it's reinvested"}. Vertical lines mark changes. As long as blue stays above red, the plan pays for itself.</>)}</p>
         <div style={{ overflowX: "auto" }}><div style={{ minWidth: 560 }}><ResponsiveContainer width="100%" height={300}>
           <ComposedChart data={mes} margin={{ top: 30, right: 150, left: 6, bottom: 0 }}>

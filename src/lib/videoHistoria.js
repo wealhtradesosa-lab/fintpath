@@ -9,6 +9,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import { fmM } from "./informeTheme.js";
 import { tx } from "./region.js";
+import { textoCambio } from "./hitosVida.js";
 
 const BW = 1920, BH = 1080, FPS = 30, INTRO = 4.5, YT = 6.5, OUTRO = 8;
 const L = 300, R = 1820, T = 300, B = 800;
@@ -18,7 +19,7 @@ const ease = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x
 const eout = (x) => { x = Math.max(0, Math.min(1, x)); return 1 - Math.pow(1 - x, 3); };
 const lerp = (a, b, k) => a + (b - a) * k;
 
-const EXTRA_HITO = 3; // segundos de más en un año con un hito de vida
+const EXTRA_HITO = 3.5; // segundos de más en un año con un hito de vida
 const durAnio = (a) => YT + (a && a.hitos && a.hitos.length ? EXTRA_HITO : 0);
 /** Duración del video: acepta el número de años o la lista de años (con sus hitos). */
 export function duracionVideo(años) { const xs = Array.isArray(años) ? años : Array.from({ length: Number(años) || 0 }, () => ({})); return INTRO + xs.reduce((s, a) => s + durAnio(a), 0) + OUTRO; }
@@ -114,8 +115,13 @@ export function dibujarCuadro(ctx, t, datos) {
 
   // ── Franja de abajo: el hito del año ──
   if (t >= INTRO && t < endT + 0.6) {
-    const panel = (j, kk, dy) => { if (kk <= 0.01) return; const r = A[j], x0 = 120, y0 = 905 + dy, w = 1680;
-      const lineas = envolver(ctx, r.efecto, 30, w - 150, false).slice(0, 2), h = 70 + 42 * lineas.length + 20;
+    const panel = (j, kk, dy) => { if (kk <= 0.01) return; const r = A[j], x0 = 120, y0 = 885 + dy, w = 1680;
+      // Lo que de verdad cambia: una línea para lo que entra y otra para lo que sale (si no hay cambios, la frase del efecto).
+      const cm = r.cambios, parte = (xs, ent) => xs.slice(0, 2).map((x) => textoCambio(x, ent)).join("  ·  ");
+      const lineas = cm && (cm.entra.length || cm.sale.length)
+        ? [...(cm.entra.length ? [`${tx("Entra", "In")} → ${parte(cm.entra, true)}`] : []), ...(cm.sale.length ? [`${tx("Sale", "Out")} → ${parte(cm.sale, false)}`] : [])].map((ln) => cortarTitulo(ctx, ln, 28, w - 150))
+        : envolver(ctx, r.efecto, 30, w - 150, false).slice(0, 2);
+      const h = 70 + 42 * lineas.length + 20;
       ctx.globalAlpha = 0.96 * kk; ctx.fillStyle = C.panel; rrect(ctx, x0, y0, w, h, 22); ctx.fill(); ctx.globalAlpha = 0.9 * kk; ctx.strokeStyle = C.oro; ctx.lineWidth = 2; ctx.stroke();
       const hx = r.hitos && r.hitos[0];
       ctx.globalAlpha = kk; ctx.fillStyle = hx ? hx.color : C.oro; ctx.beginPath(); ctx.arc(x0 + 58, y0 + 48, 26, 0, 2 * Math.PI); ctx.fill();
@@ -134,15 +140,16 @@ export function dibujarCuadro(ctx, t, datos) {
   if (t >= INTRO && t < endT && A[i].hitos && A[i].hitos.length) {
     const t0 = 1.7, k = eout((lt - t0) / 0.5) * (1 - eout((lt - t0 - EXTRA_HITO + 0.4) / 0.4));
     if (k > 0.01) {
-      const hs = A[i].hitos.slice(0, 2), w = 1560, h = 150 + 130 * hs.length, x0 = (BW - w) / 2, y0 = 300 - 30 * (1 - k) + (hs.length > 1 ? -40 : 0);
+      const hs = A[i].hitos.slice(0, 3), w = 1560, h = 120 + 140 * hs.length, x0 = (BW - w) / 2, y0 = Math.max(170, 540 - h / 2) - 30 * (1 - k);
       ctx.globalAlpha = 0.55 * k; ctx.fillStyle = "#0B0E12"; ctx.fillRect(0, 0, BW, BH);
       ctx.globalAlpha = 0.97 * k; ctx.fillStyle = C.panel; rrect(ctx, x0, y0, w, h, 28); ctx.fill(); ctx.strokeStyle = hs[0].color; ctx.lineWidth = 3; ctx.stroke();
-      texto(ctx, `${A[i].anio} · ${tx("HITO DE TU VIDA", "LIFE MILESTONE")}`, BW / 2, y0 + 70, 28, hs[0].color, true, "center", k);
-      hs.forEach((hh, q) => { const yy = y0 + 110 + q * 130;
+      texto(ctx, `${A[i].anio} · ${hs.length > 1 ? tx("HITOS DEL AÑO", "MILESTONES OF THE YEAR") : tx("HITO DEL AÑO", "MILESTONE OF THE YEAR")}`, BW / 2, y0 + 58, 28, hs[0].color, true, "center", k);
+      hs.forEach((hh, q) => { const yy = y0 + 100 + q * 140;
+        if (hh.clase) texto(ctx, hh.clase.toUpperCase(), x0 + 175, yy + 4, 20, hh.color, true, "left", k);
         ctx.globalAlpha = k; ctx.fillStyle = hh.color; ctx.beginPath(); ctx.arc(x0 + 100, yy + 45, 44, 0, 2 * Math.PI); ctx.fill();
         if (typeof Path2D !== "undefined") { ctx.save(); ctx.translate(x0 + 100 - 27, yy + 45 - 27); ctx.scale(54 / 24, 54 / 24); ctx.strokeStyle = "#10141A"; ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke(new Path2D(hh.icono)); ctx.restore(); }
-        texto(ctx, cortarTitulo(ctx, hh.titulo, 42, w - 240), x0 + 175, yy + 42, 42, C.tx, true, "left", k);
-        if (hh.detalle) texto(ctx, cortarTitulo(ctx, hh.detalle, 30, w - 240), x0 + 175, yy + 88, 30, C.efecto, false, "left", k); });
+        texto(ctx, cortarTitulo(ctx, hh.titulo, 42, w - 240), x0 + 175, yy + 48, 42, C.tx, true, "left", k);
+        if (hh.detalle) texto(ctx, cortarTitulo(ctx, hh.detalle, 30, w - 240), x0 + 175, yy + 92, 30, C.efecto, false, "left", k); });
       ctx.globalAlpha = 1;
     }
   }
