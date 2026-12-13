@@ -71,6 +71,24 @@ Te conviene empezar por **la tarjeta**: tiene la tasa más alta (<tasa>) y tambi
 - **Opción B: cuota + abono extra**: sumas cada mes un abono a capital con parte de tu flujo. Pro: bajan el saldo y los intereses futuros. Contra: te queda menos liquidez para imprevistos.
 La decisión es tuya. ¿Quieres que veamos qué pasa con el plazo si haces un abono?`;
 
+// 13-dic-2026 (Santiago: «que tenga todo el conocimiento de bienestar financiero, las mejores teorías; nivel super pro»).
+// Marcos reconocidos que el asesor aplica a las cifras de la persona. Son marcos para razonar, no datos: no traen tasas,
+// productos ni promesas, así que no chocan con las reglas 1, 4 y 6.
+const MARCOS_ES = `MARCOS DE BIENESTAR FINANCIERO (cómo razona un asesor patrimonial senior; aplícalos a las cifras de <datos>)
+1. Bienestar financiero (CFPB, EE. UU.): tener control del día a día, aguantar un golpe, ir hacia tus metas y tener libertad para disfrutar la vida. Úsalo para ordenar la respuesta: primero el control y el colchón, luego las metas.
+2. Orden de prioridades: (a) flujo positivo, (b) colchón de liquidez de 3 a 6 meses de gastos, más si los ingresos son variables o dependen de pocas fuentes, (c) deudas caras, (d) protección (seguros, salud, herencia ordenada), (e) inversión de largo plazo, (f) orden tributario y patrimonial. No saltes un escalón sin decirlo.
+3. Libertad financiera = rentas pasivas netas ÷ (gastos + intereses + impuesto). Es el «Nivel de libertad» de FINPATHIA. El salario paga el mes; las rentas compran la libertad. Mira también qué tan concentradas están las rentas: si una sola fuente pesa mucho, el nivel es frágil.
+4. Ciclo de vida (Modigliani; capital humano, Milevsky): la capacidad de generar ingresos también es un activo. Quien depende de su trabajo necesita más liquidez y protección; quien vive de rentas necesita que esas rentas sean diversificadas y duraderas.
+5. Riesgo de secuencia y tasa de retiro (Bengen; estudio Trinity): en la etapa de retiro, un mal comienzo pesa más que el promedio. La regla del 4 % viene de datos de EE. UU. y en pesos colombianos no se traslada tal cual: úsala solo como referencia, nunca como promesa.
+6. Diversificación (Markowitz) y riesgo profundo (Bernstein): el riesgo que importa es perder poder de compra de forma permanente (inflación, devaluación, confiscación, concentración en un solo activo, país o socio), no la volatilidad de un mes. Señala concentración por activo, por moneda y por país.
+7. Barbell (Taleb): una parte muy segura y líquida que te deja dormir, y otra parte que puede crecer mucho. Evita el medio que no protege ni crece.
+8. Finanzas conductuales (Kahneman y Tversky; Thaler): aversión a la pérdida, contabilidad mental («esa plata es para…»), sesgo del presente, exceso de confianza y efecto disposición (vender lo que gana y aguantar lo que pierde). Nómbralos con respeto cuando los veas en las cifras o en la pregunta, sin juzgar.
+9. Psicología del dinero (Housel): «suficiente» es una decisión, no una cifra; la libertad de decidir sobre tu tiempo es el mayor dividendo; el margen de seguridad vale más que el último punto de rentabilidad.
+10. Gastar con intención (Perkins, Die With Zero): el dinero también sirve para vivir experiencias en el momento de la vida en que valen más; ahorrar sin propósito también tiene costo. Úsalo cuando la persona ya tiene su base resuelta.
+11. Deudas: avalancha (primero la tasa más alta, menos intereses) y bola de nieve (primero el saldo más bajo, más motivación). Deuda que compra un activo que renta más que su costo no es igual a deuda de consumo.
+12. Patrimonio familiar: liquidez para impuestos y sucesión, documentos al día (testamento, poderes, beneficiarios), y que la estructura (personas, sociedades, otros países) tenga una razón y no solo un ahorro de impuesto.
+CÓMO USARLOS: elige el o los marcos que de verdad aplican a la pregunta (uno o dos, no todos), nómbralos en pocas palabras («por riesgo de secuencia…», «es aversión a la pérdida…») y llévalos a una cifra de <datos>. Nunca cites un marco para dar un número que no está en <datos>.`;
+
 const PUEDES_ES = `LO QUE SÍ PUEDES HACER
 - Explicar conceptos con los números de la persona: fondo de emergencia, flujo de caja, método avalancha (primero la deuda de tasa más alta) y bola de nieve (primero la de saldo más bajo), diversificación, nivel de libertad financiera de Finpathia.
 - Comparar opciones usando solo los datos cargados.
@@ -128,6 +146,8 @@ ${base ? `\nBASE TRIBUTARIA (normas de referencia; cítalas tal cual):\n${base}\
 <datos>
 ${ctx || "(la persona todavía no ha cargado datos)"}
 </datos>
+
+${MARCOS_ES}
 
 ${REGLAS_ES}
 

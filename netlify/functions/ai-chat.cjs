@@ -48,13 +48,13 @@ const KNOWLEDGE_CO = `
 
 2. TRIBUTARIO USA (para colombianos con activos allá):
 - FIRPTA: al vender propiedad en USA, retención 15% del precio bruto si >$300K
-- W-8BEN: formulario para reducir withholding en dividendos de 30% a 15% (tratado tributario)
+- W-8BEN: certifica que no eres residente fiscal de EE. UU. Colombia NO tiene tratado de renta con EE. UU.: la retención a dividendos de fuente EE. UU. para residentes en Colombia es 30%
 - FBAR (FinCEN 114): obligatorio reportar si cuentas en exterior >$10,000
 - FATCA (Form 8938): reporte si activos >$200K (soltero) o >$400K (casado)
 - Estate tax USA: aplica a non-residents con activos USA >$60,000. Tarifa hasta 40%
-- Solución: LLC + Trust revocable para propiedades USA = evita pruébate y reduce estate tax
+- Estructura: una LLC de un solo dueño o un trust revocable NO sacan el inmueble del estate tax de EE. UU. para un no residente (el activo sigue siendo suyo); la planeación del estate tax requiere asesor en EE. UU.
 - Rental income USA: se reporta en Form 1040-NR
-- Tax treaty Colombia-USA: crédito tributario para evitar doble imposición
+- Doble imposición: no hay tratado Colombia–EE. UU.; Colombia permite descontar el impuesto pagado en el exterior (Art. 254 E.T.), con sus límites
 
 3. INVERSIONES (sin tasas de mercado):
 - 2-nov-2026: aquí había tasas de CDT, fondos y retornos de mercado. Se quitaron porque quedaban desactualizadas y el asesor las citaba como ciertas. Para hablar de rentabilidad usa solo las tasas que el usuario cargó en <datos>.
@@ -292,7 +292,7 @@ async function marcarAsesorUsado(userId, cookieHeader) {
 // ════════════════════════════════════════════════════════════════════════════
 // HANDLER
 // ════════════════════════════════════════════════════════════════════════════
-const MODELO = "claude-sonnet-4-5-20250929";
+const MODELO = "claude-sonnet-5-5"; // 13-dic-2026: antes claude-sonnet-4-5 (sep-2025)
 // Si la primera respuesta tardó más que esto no se reintenta el formato: dos
 // llamadas seguidas podían pasar el límite de la función y devolver 504.
 const MS_MAX_PARA_REINTENTAR = 12000;
