@@ -141,7 +141,10 @@ export default function PlanInforme({ r, nombre = tx("Este escenario", "This sce
   // partida (desglose); los demás se arman con lo que el motor calcula ese año
   // y cuadran con sus totales (fila «Ajustes» si hace falta, nunca escondida).
   const listaAnio = useMemo(() => {
-    if (aSel === 1 && r.desglose) return r.desglose;
+    // 13-dic-2026 (Santiago: «la gráfica de qué entra y qué sale en 2026 no corresponde al escenario: no veo la renta de Puerto
+    // Madero»). El año 1 usaba un desglose aparte que rearmaba las reglas: si en la tabla cambiabas la renta de una inversión
+    // («Cambia» en un año), esa renta no salía y todo se iba a «Ajustes». Ahora todos los años, el 1 incluido, salen de lo
+    // mismo que calculó el motor ese año (lo que ves en la tabla), y la suma cuadra sin «Ajustes».
     const cuadra = (lista, total) => { const sm = lista.reduce((t, x) => t + x.mensual, 0); const dif = total - sm; if (Math.abs(dif) > Math.max(1, Math.abs(total) * 0.005)) lista.push({ nombre: tx("Ajustes (crecimiento del año, cambios a mitad de año)", "Adjustments (growth during the year, mid-year changes)"), mensual: dif }); return lista; };
     const lab = (fy.ingresosLab || []).map((x) => ({ nombre: x.nombre, mensual: x.anual / 12, nota: tx("trabajo · crece cada año", "work · grows each year") }));
     const restoLab = (fy.laboral || 0) / 12 - lab.reduce((t, x) => t + x.mensual, 0);
