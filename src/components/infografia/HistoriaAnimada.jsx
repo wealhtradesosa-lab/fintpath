@@ -47,7 +47,10 @@ export default function HistoriaAnimada({ mes = [], netos = [], ev = [], alertas
   const [c, setC] = useState(0);
   const [auto, setAuto] = useState(false);
   const meta = useRef(1), raf = useRef(0), last = useRef(0), cRef = useRef(0);
-  useEffect(() => { meta.current = idx + 1; }, [idx]);
+  useEffect(() => { meta.current = idx + 1;
+    // Si la pestaña está oculta o la persona pidió menos movimiento, la línea llega de una vez.
+    const quieto = typeof document !== "undefined" && (document.hidden || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches));
+    if (quieto) { cRef.current = idx + 1; setC(idx + 1); } }, [idx]);
   useEffect(() => {
     const tick = (t) => { const dt = Math.min(64, t - (last.current || t)); last.current = t;
       const m = meta.current, cur = cRef.current;
@@ -64,7 +67,8 @@ export default function HistoriaAnimada({ mes = [], netos = [], ev = [], alertas
   const escalon = (k) => mes.reduce((d, m, i) => `${d} V${ys(m[k]).toFixed(1)} H${xs(i + 1).toFixed(1)}`, `M${xs(0)},${N ? ys(mes[0][k]).toFixed(1) : Y0}`);
   const area = useMemo(() => { if (!N) return ""; let d = escalon("entra"); for (let i = N - 1; i >= 0; i--) d += ` V${ys(mes[i].sale).toFixed(1)} H${xs(i).toFixed(1)}`; return d + " Z"; }, [mes, maxV]); // eslint-disable-line react-hooks/exhaustive-deps
   const hechos = useMemo(() => mes.map((_, i) => hechosDelAnio(i + 1, ev, alertas)), [mes, ev, alertas]);
-  const numeros = useMemo(() => { let n = 0; return hechos.map((h) => (h.length ? ++n : 0)); }, [hechos]);
+  // Igual que la gráfica de abajo: lo de hoy (año 1) no lleva número; los cambios se numeran desde el año 2.
+  const numeros = useMemo(() => { let n = 0; return hechos.map((h, i) => (i > 0 && h.length ? ++n : 0)); }, [hechos]);
   if (!N) return null;
 
   const m = mes[idx], prev = idx > 0 ? mes[idx - 1] : null, h = hechos[idx];
