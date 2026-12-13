@@ -36,7 +36,7 @@ import SankeyFlujo from "./SankeyFlujo";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from "recharts";
 import { ChartGradients, ChartTooltip, axisProps, gridProps, CHART } from "../lib/chartTheme.jsx";
 import { snapshotPatrimonio, estimarAmortizacionAnual } from "../lib/proyeccionPatrimonio.js";
-import { montoDelMes, promedioMesActivo, getFrecuencia, MESES, getMesActual, rangoEfectivo } from "../lib/flowHelpers.js";
+import { montoDelMes, promedioMesActivo, getFrecuencia, getMonto, MESES, getMesActual, rangoEfectivo } from "../lib/flowHelpers.js";
 import { cuotaDeudaDelMes, retencionDelMes, Slider, FreedomBarLive } from "./SimuladorAvanzado";
 import { metricasPromedioAño } from "../lib/nivelVista.js";
 import { nivelLibertad } from "../lib/metrics.js";
@@ -153,8 +153,8 @@ export function construirBase(user) {
       key: claveEstable("ing", i, i.nombre || i.fuente), oldKey: `ing_${idx}`, kind: "ing", ref: i, vig: v,
       nombre: i.nombre || i.fuente || tx("Ingreso", "Income"), cat: i.categoria || "",
       capital: Number(i.capital) || 0, tasa: Number(i.tasa) || 0, tasaModo: i.tasaModo || "anual",
-      montoTipico: (getFrecuencia(i) === "variable" ? supuestoVariable(i).monto : promedioMesActivo(i)) * fx,
-      supuesto: getFrecuencia(i) === "variable" ? supuestoVariable(i).texto : (getFrecuencia(i) === "mensual" ? "" : tx(`${getFrecuencia(i)} · cae en su mes`, `${frecTxt(getFrecuencia(i))} · falls in its month`)),
+      montoTipico: montoTipicoDe(i, fx),
+      supuesto: supuestoDe(i, fx),
       // 14-nov-2026: más los ingresos únicos de ese año en su mes (lib/ingresosExtra.js).
       porMes: (año) => proyectarPorMes(i, año, fx).map((v, k) => v + extrasIngresoDelMes(i, año, k + 1, trm)),
       porMesReal: (año) => MESES.map((m) => (montoDelMes(i, año, m.v) || 0) * fx + extrasIngresoDelMes(i, año, m.v, trm)),
@@ -167,8 +167,8 @@ export function construirBase(user) {
       out.push({
         key: claveEstable(`gas:${cat}`, g, g.c), oldKey: `gas_${cat}_${idx}`, kind: "gas", ref: g, vig: v,
         nombre: g.c || tx("Gasto", "Expense"), cat,
-        montoTipico: (getFrecuencia(g) === "variable" ? supuestoVariable(g).monto : promedioMesActivo(g)) * fx,
-        supuesto: getFrecuencia(g) === "variable" ? supuestoVariable(g).texto : (getFrecuencia(g) === "mensual" ? "" : tx(`${getFrecuencia(g)} · cae en su mes`, `${frecTxt(getFrecuencia(g))} · falls in its month`)),
+        montoTipico: montoTipicoDe(g, fx),
+        supuesto: supuestoDe(g, fx),
         porMes: (año) => proyectarPorMes(g, año, fx),
         porMesReal: (año) => MESES.map((m) => (montoDelMes(g, año, m.v) || 0) * fx),
       });
@@ -217,6 +217,40 @@ function supuestoVariable(item) {
 
 // Un ítem de hoy, en cada mes del año futuro. "unico" no se repite; "variable"
 // entra plano por su promedio de mes activo (no sabemos cómo se repartirá).
+// 13-dic-2026 (Santiago: «toma los gastos de un solo pago como si fueran cada mes»; «vacaciones octubre lo tengo como un solo
+// pago de 14 MM en octubre y el año entrante lo toma como un gasto mensual de 14 MM»). El valor «al mes» de un pago anual,
+// semestral o trimestral es su promedio por mes (lo que suma en el año ÷ 12); el pago sigue cayendo en su mes. Un pago único
+// no se repite el año entrante.
+const PERIODICAS = ["anual", "semestral", "trimestral"];
+export function montoTipicoDe(item, fx) {
+  const f = getFrecuencia(item);
+  if (f === "variable") return supuestoVariable(item).monto * fx;
+  if (f === "unico") return 0;
+  if (PERIODICAS.includes(f)) return proyectarPorMes(item, getMesActual().año + 1, fx).reduce((a, b) => a + b, 0) / 12;
+  return promedioMesActivo(item) * fx;
+}
+function supuestoDe(item, fx) {
+  const f = getFrecuencia(item);
+  if (f === "variable") return supuestoVariable(item).texto;
+  if (f === "mensual") return "";
+  if (f === "unico") return tx(`pago único de ${fm(getMonto(item) * fx)}: no se repite el año entrante`, `one-time payment of ${fm(getMonto(item) * fx)}: it doesn't repeat next year`);
+  const mes = Number(item.mesPago) || 1;
+  return f === "anual" ? tx(`un solo pago al año, en ${nombreMes(mes).toLowerCase()} · no se cobra cada mes`, `one payment a year, in ${nombreMes(mes)} · not charged every month`)
+    : tx(`${f === "semestral" ? "2 pagos" : "4 pagos"} al año · no se cobra cada mes`, `${f === "semestral" ? "2" : "4"} payments a year · not charged every month`);
+}
+// Un pago anual/semestral/trimestral se muestra como lo que es: un pago en su mes, no «/mes».
+// factor: cuántos «promedios por mes» vale un pago (12 si es anual, 6 semestral, 3 trimestral).
+export function pagoDe(f, año) {
+  if (!f || !f.ref || f.kind === "deu" || !PERIODICAS.includes(getFrecuencia(f.ref))) return null;
+  const meses = (f.porMes ? f.porMes(año) : []).map((v, i) => (v > 0.5 ? i + 1 : 0)).filter(Boolean);
+  const n = meses.length || (getFrecuencia(f.ref) === "anual" ? 1 : getFrecuencia(f.ref) === "semestral" ? 2 : 4);
+  return { n, factor: 12 / n, mes: meses[0] || Number(f.ref.mesPago) || 1 };
+}
+// «$14.729.694 en octubre» para un pago anual; «$X por pago» si son varios; «$X/mes» si es mensual.
+export function sufijoPago(p) {
+  if (!p) return tx("/mes", "/mo");
+  return p.n === 1 ? tx(` en ${nombreMes(p.mes).toLowerCase()}`, ` in ${nombreMes(p.mes)}`) : tx(" por pago", " per payment");
+}
 export function proyectarPorMes(item, año, fx) {
   const f = getFrecuencia(item);
   if (f === "unico") return MESES.map(() => 0);
@@ -260,7 +294,9 @@ export function aplicarCambios(base, cambios, año, incluidos) {
       fila.meses = fila.meses.map((v, i) => (i + 1 >= desde && i + 1 <= hasta ? v : 0));
       fila.cambio = c; fila.origen = "meses";
     } else if (c.tipo === "cambia") {
-      fila.meses = fila.meses.map((v, i) => (i + 1 >= desde ? Number(c.monto) || 0 : v));
+      // Un pago anual/semestral/trimestral sigue cayendo en su mes: el monto nuevo (promedio por mes) escala ese pago.
+      const periodica = fila.ref && PERIODICAS.includes(getFrecuencia(fila.ref)) && fila.montoTipico > 0.5;
+      fila.meses = periodica ? fila.meses.map((v, i) => (i + 1 >= desde ? v * (Number(c.monto) || 0) / fila.montoTipico : v)) : fila.meses.map((v, i) => (i + 1 >= desde ? Number(c.monto) || 0 : v));
       fila.cambio = c; fila.origen = "cambia";
       if (c.modo === "capital" && Number(c.capital) > 0) { fila.capital = Number(c.capital); fila.tasa = Number(c.tasa) || 0; fila.tasaModo = c.tasaModo || "anual"; }
     }
@@ -625,7 +661,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                         <div style={{ ...F.body, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textDecoration: "line-through" }}>{f.nombre} <span style={F.caption}>· {catTxt(f.cat)}</span></div>
                         <div style={F.caption}>{motivoExcluido(f)}</div>
                       </div>
-                      <div style={{ ...F.mono, color: C.muted, whiteSpace: "nowrap" }}>{fm(f.montoTipico)}{tx("/mes", "/mo")}</div>
+                      <div style={{ ...F.mono, color: C.muted, whiteSpace: "nowrap" }}>{(() => { const p = pagoDe(f, año); return <>{fm(f.montoTipico * (p ? p.factor : 1))}{sufijoPago(p)}</>; })()}</div>
                     </div>
                   );
                   const anual = f.meses.reduce((s, v) => s + v, 0);
@@ -634,6 +670,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                   const estado = !c ? null
                     : c.tipo === "termina" ? (Number(c.desdeMes) <= 1 ? tx("no cuenta en todo el año", "doesn't count all year") : tx(`cuenta hasta ${mesL(Number(c.desdeMes) - 1).toLowerCase()}, después termina`, `counts through ${mesL(Number(c.desdeMes) - 1)}, then ends`))
                     : c.tipo === "meses" ? tx(`cuenta solo de ${mesL(Number(c.desdeMes) || 1).toLowerCase()} a ${mesL(Number(c.hastaMes) || 12).toLowerCase()} de ${año}`, `counts only ${mesL(Number(c.desdeMes) || 1)} to ${mesL(Number(c.hastaMes) || 12)} ${año}`)
+                    : c.tipo === "cambia" && pagoDe(f, año) ? tx(`lo cambiaste: ahora ${fm(Number(c.monto) * pagoDe(f, año).factor)}${sufijoPago(pagoDe(f, año))}`, `you changed it: now ${fm(Number(c.monto) * pagoDe(f, año).factor)}${sufijoPago(pagoDe(f, año))}`)
                     : c.tipo === "cambia" ? `${tx(`pasa a ${fm(c.monto)}/mes desde ${mesL(c.desdeMes).toLowerCase()}`, `changes to ${fm(c.monto)}/mo from ${mesL(c.desdeMes)}`)}${c.modo === "capital" && rentaDe(c.capital, c.tasa, c.tasaModo) > 0 ? ` (${fm(Number(c.capital))} × ${fmtTasa(c.tasa)} ${anualMensualTxt(c.tasaModo)})` : ""}`
                     : c.tipo === "continua" ? tx(`sigue en ${año}`, `continues in ${año}`) : "";
                   return (
@@ -660,13 +697,18 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                                 const tasaTxt = capC ? `${fmtTasa(c.tasa)} ${anualMensualTxt(c.tasaModo)}` : tx(`${fmtTasa(tasaImpl)} anual implícito`, `${fmtTasa(tasaImpl)} implied yearly`);
                                 return <>Capital <b style={{ color: C.text }}>{fm(cap)}</b> × {tasaTxt} → </>;
                               })()}
+                              {(() => { const p = pagoDe(f, año); return p ? (<>
+                                <b style={{ color: C.text }}>{fm(anual / p.n)}{sufijoPago(p)}</b> · {f.supuesto}
+                                <span style={{ marginLeft: 8, textDecoration: "line-through", opacity: 0.7 }}>{tx(`antes ${fm(f.montoTipico * p.factor)}`, `was ${fm(f.montoTipico * p.factor)}`)}</span>
+                              </>) : (<>
                               <b style={{ color: C.text }}>{tx(`${fm(anual / 12)}/mes en ${año}`, `${fm(anual / 12)}/mo in ${año}`)}</b> · {tx(`${fm(anual)} en el año`, `${fm(anual)} for the year`)}
                               <span style={{ marginLeft: 8, textDecoration: "line-through", opacity: 0.7 }}>{tx(`antes ${fm(f.montoTipico)}/mes`, `was ${fm(f.montoTipico)}/mo`)}</span>
+                              </>); })()}
                             </div>
                           ) : (
                             <div style={F.caption}>
                               {f.capital > 0 && f.tasa > 0 ? <>Capital <b style={{ color: C.text }}>{fm(f.capital)}</b> × {fmtTasa(f.tasa)} {anualMensualTxt(f.tasaModo)} → </> : ""}
-                              {tx(`${fm(f.montoTipico)}/mes · ${fm(anual)} en ${año}`, `${fm(f.montoTipico)}/mo · ${fm(anual)} in ${año}`)}{f.supuesto ? ` · ${f.supuesto}` : (f.meses.every((v) => v > 0) ? tx(" · todo el año", " · all year") : "")}
+                              {pagoDe(f, año) ? f.supuesto : <>{tx(`${fm(f.montoTipico)}/mes · ${fm(anual)} en ${año}`, `${fm(f.montoTipico)}/mo · ${fm(anual)} in ${año}`)}{f.supuesto ? ` · ${f.supuesto}` : (f.meses.every((v) => v > 0) ? tx(" · todo el año", " · all year") : "")}</>}
                             </div>
                           )}
                           {estado && (
@@ -681,9 +723,10 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                         {(() => {
                           const mensual = c && c.tipo === "cambia" ? Number(c.monto) || 0 : f.montoTipico;
                           const col = k === "ing" ? C.ok : k === "deu" ? C.warn : C.danger;
+                          const p = pagoDe(f, año);
                           return (
                             <div style={{ textAlign: "right", flexShrink: 0, minWidth: 120 }}>
-                              <div style={{ ...F.mono, fontSize: 16, fontWeight: 700, color: col, lineHeight: 1.1 }}>{k === "ing" ? "+" : "−"}{fm(mensual)}<span style={{ fontSize: 12, fontWeight: 600, color: C.muted }}>{tx("/mes", "/mo")}</span></div>
+                              <div style={{ ...F.mono, fontSize: 16, fontWeight: 700, color: col, lineHeight: 1.1 }}>{k === "ing" ? "+" : "−"}{fm(p ? mensual * p.factor : mensual)}<span style={{ fontSize: 12, fontWeight: 600, color: C.muted }}>{sufijoPago(p)}</span></div>
                               <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>{tx(`${fm(anual)} en ${año}`, `${fm(anual)} in ${año}`)}</div>
                             </div>
                           );
@@ -691,18 +734,22 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                         {!c && !editando && (<>
                           <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "meses", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 1, hastaMes: 12 })}>{tx("Unos meses", "Some months")}</button>
                           <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "termina", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 7 })}>{tx("Termina", "Ends")}</button>
-                          <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "cambia", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 1, monto: Math.round(f.montoTipico), modo: k === "ing" && f.capital > 0 ? "capital" : "monto", capital: f.capital || "", tasa: f.tasa || "", tasaModo: f.tasaModo || "anual" })}>{tx("Cambia desde un mes", "Changes from a month")}</button>
+                          {!pagoDe(f, año) && <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "cambia", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 1, monto: Math.round(f.montoTipico), modo: k === "ing" && f.capital > 0 ? "capital" : "monto", capital: f.capital || "", tasa: f.tasa || "", tasaModo: f.tasaModo || "anual" })}>{tx("Cambia desde un mes", "Changes from a month")}</button>}
                         </>)}
                       </div>
                       {f.origen !== "nuevo" && (!c || c.tipo === "cambia") && (() => {
-                        const baseM = Math.round(f.montoTipico || 0);
-                        const actual = Math.round(borrador[f.key] ?? (c ? Number(c.monto) || 0 : baseM));
+                        // Pago anual/semestral/trimestral: la barra mueve el pago (en su mes); por dentro se guarda su promedio por mes.
+                        const p = pagoDe(f, año); const fac = p ? p.factor : 1;
+                        const baseM = Math.round((f.montoTipico || 0) * fac);
+                        const actual = Math.round((borrador[f.key] ?? (c ? Number(c.monto) || 0 : f.montoTipico || 0)) * fac);
                         const tope = Math.max(baseM, actual) * 2 || 1000000;
+                        const etiqueta = p ? (p.n === 1 ? tx(`Cuánto pagas en ${nombreMes(p.mes).toLowerCase()} de ${año} (un solo pago)`, `How much you pay in ${nombreMes(p.mes)} ${año} (one payment)`) : tx(`Cuánto vale cada pago en ${año}`, `How much each payment is in ${año}`))
+                          : c && (Number(c.desdeMes) || 1) > 1 ? tx(`Cuánto al mes desde ${mesF(Number(c.desdeMes))}`, `How much per month from ${mesL(Number(c.desdeMes))}`) : tx(`Cuánto al mes en ${año}`, `How much per month in ${año}`);
                         return (
                           <div style={{ marginTop: 6 }}>
-                            <Slider label={c && (Number(c.desdeMes) || 1) > 1 ? tx(`Cuánto al mes desde ${mesF(Number(c.desdeMes))}`, `How much per month from ${mesL(Number(c.desdeMes))}`) : tx(`Cuánto al mes en ${año}`, `How much per month in ${año}`)}
+                            <Slider label={etiqueta}
                               base={baseM} value={actual} max={tope} color={k === "ing" ? C.ok : k === "deu" ? C.warn : C.danger} fmt={fm}
-                              onChange={(v) => setBorrador((b) => ({ ...b, [f.key]: v }))} />
+                              onChange={(v) => setBorrador((b) => ({ ...b, [f.key]: v / fac }))} />
                           </div>
                         );
                       })()}
