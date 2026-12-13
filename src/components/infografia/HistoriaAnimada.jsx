@@ -75,12 +75,14 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
   const numeros = useMemo(() => { let n = 0; return hechos.map((h, i) => (i > 0 && h.length ? ++n : 0)); }, [hechos]);
   if (!N) return null;
 
-  const m = mes[idx], prev = idx > 0 ? mes[idx - 1] : null, h = hechos[idx];
+  const m = mes[idx], prev = idx > 0 ? mes[idx - 1] : null;
   const kNum = ease((c - idx) / 1); // las cifras llegan con la línea
   const de = prev || m, mezcla = (a, b) => a + (b - a) * (idx === 0 ? 1 : kNum);
   const cx = X0 + (X1 - X0) * c / N, ci = Math.max(0, Math.min(N - 1, Math.ceil(c) - 1));
   const hitoDe = (i) => (hitos[i] || []);
   const tituloDe = (i) => (hitoDe(i).length ? hitoDe(i)[0].titulo : i === 0 && !hechos[0].length ? tx("Hoy: el punto de partida", "Today: the starting point") : hechos[i].length ? hechos[i].slice(0, 2).map((x) => (String(x.corto || "").trim().includes(" ") ? x.corto : x.texto)).join(" · ") : tx("El plan sigue su curso", "The plan stays on course"));
+  // Sin hitos, el título ya cuenta lo primero que pasa: no se repite abajo como viñeta.
+  const h = hitoDe(idx).length ? hechos[idx] : hechos[idx].filter((x) => !(x.texto && tituloDe(idx).includes(x.texto)) && !(x.corto && x.corto.includes(" ") && tituloDe(idx).includes(x.corto)));
   // 13-dic-2026 (Santiago: «sería bueno uno poder bajar el video»): el MP4 se arma aquí mismo, con estas cifras.
   const bajarVideo = async () => {
     if (video && video.pct != null) return;
