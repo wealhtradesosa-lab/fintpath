@@ -15,6 +15,7 @@ const MIGRADOS = [
   "lib/auditoriaDatos.js",
   "lib/contextoAsesor.js",
   "components/SimuladorAvanzado.jsx",
+  "lib/estimadoRentaTasa.js",
 ];
 
 describe("la tasa de respaldo vive en un solo lugar", () => {

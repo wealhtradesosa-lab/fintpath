@@ -3,6 +3,10 @@ import PageHeader from "./PageHeader";
 import { C, Cα, F, R } from "../lib/designTokens";
 import { totalAnualItem } from "../lib/flowHelpers.js";
 import {
+  tasaIngresosCalculadora, tasaPatrimonioCalculadora, fxTasa, montoCop,
+  totalItemsCop, selloTrmIngresos, selloTrmPatrimonio, TEXTO_PENDIENTE_TASA,
+} from "../lib/estimadoRentaTasa.js";
+import {
   RESPUESTAS_DEFAULT, ultimaDeclaracion, estimarDesdeDeclaracion, oportunidades, ahorroMarcado, patrimonioInfo,
   impuestoDividendos, calculosGODelTitular, revisarTitular, pct, mm, impuestoDeclarado, retencionDeclarada, saldoDeclarado,
 } from "../lib/rentaDesdeDeclaracion.js";
@@ -29,17 +33,30 @@ const sel_ = { ...inp, cursor: "pointer" };
 const fila = { display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0", borderBottom: `1px solid ${C.border}` };
 
 // Ingresos que el titular ya tiene registrados en FINPATHIA, para traerlos como «nuevos» sin digitar.
+// Los USD se pasan a pesos con la TRM de hoy (art. 27); sin tasa quedan fuera y se marcan pendiente.
 function ingresosRegistrados(u, ownerId) {
-  return (u?.ingresos || u?.ing || []).filter((i) => i && i.owner === ownerId).map((i) => ({
-    id: String(i.id || i.nombre), nombre: i.nombre || i.n || i.categoria || "Ingreso",
-    monto: Math.round(Number(totalAnualItem(i)) || 0), tipo: tipoDeCategoria(i.categoria || i.nombre),
-  })).filter((i) => i.monto > 0);
+  const tasa = tasaIngresosCalculadora(u);
+  return (u?.ingresos || u?.ing || []).filter((i) => i && i.owner === ownerId).map((i) => {
+    const anual = Number(totalAnualItem(i)) || 0;
+    const pendienteTasa = !!(i.moneda === "USD" && tasa == null && anual > 0);
+    return {
+      id: String(i.id || i.nombre), nombre: i.nombre || i.n || i.categoria || "Ingreso",
+      monto: Math.round(anual * fxTasa(i, tasa)), tipo: tipoDeCategoria(i.categoria || i.nombre),
+      pendienteTasa,
+    };
+  }).filter((i) => i.monto > 0 || i.pendienteTasa);
 }
 
 function ingresosAnualesPorOwner(u) {
+  const tasa = tasaIngresosCalculadora(u);
   const m = {};
-  for (const i of u?.ingresos || u?.ing || []) if (i?.owner) m[i.owner] = (m[i.owner] || 0) + (Number(totalAnualItem(i)) || 0);
+  for (const i of u?.ingresos || u?.ing || []) if (i?.owner) m[i.owner] = (m[i.owner] || 0) + montoCop(totalAnualItem(i), i, tasa);
   return m;
+}
+
+function SelloTrm({ texto }) {
+  if (!texto) return null;
+  return <div style={{ ...F.caption, marginTop: 6 }}>{texto}</div>;
 }
 
 export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavigate, onCambiarMes }) {
@@ -84,6 +101,16 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
     const deudas = pm.deudas?.estado === "cambia" ? Number(pm.deudas.ahora) || 0 : Number(R0.deudas) || 0; return bienes - deudas; };
   const pat = owner ? patrimonioInfo(owner, r?.casa, patDicho(r)) : null;
   const tit = e ? revisarTitular(ingApp[owner.id], e) : null;
+  const tasaIng = tasaIngresosCalculadora(u, e?.anoEst);
+  const selloIng = selloTrmIngresos(u, tasaIng);
+  const tasaPat = tasaPatrimonioCalculadora(u, e?.anoEst);
+  const selloPat = selloTrmPatrimonio(u, e?.anoEst, tasaPat);
+  const delOwner = (lista) => (lista || []).filter((x) => x && x.owner === owner?.id && x.sim !== false);
+  const hayUsdIng = delOwner(u?.ingresos || u?.ing).some((i) => i.moneda === "USD");
+  const deuApp = totalItemsCop(delOwner(u?.deu), "mt", tasaPat);
+  const bieApp = totalItemsCop(delOwner(u?.inv), "va", tasaPat);
+  const hayUsdPat = deuApp.pendiente || bieApp.pendiente || delOwner(u?.deu).some((d) => d.moneda === "USD") || delOwner(u?.inv).some((i) => i.moneda === "USD");
+
 
   const cambioHecho = r && (r.g !== RESPUESTAS_DEFAULT.g || r.sigue != null || (r.nuevos || []).length || r.nuevo || r.perdido || r.aportes || r.dep || r.goSel || estado[owner?.id]);
   const marcoAlgo = r && Object.values(r.estr || {}).some((x) => x?.on);
@@ -224,10 +251,11 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
         </Panel>
 
         <Panel titulo="3. ¿Qué cambió este año?" sub="Cuéntanos con tus palabras y números. Si algo no cambió, déjalo como está.">
-          <Lista2026 e={e} r={r} registrados={lista2026DesdeIngresos(u, owner.id)} onChange={(patch) => set(owner.id, patch)} />
+          <Lista2026 e={e} r={r} registrados={lista2026DesdeIngresos(u, owner.id)} onChange={(patch) => set(owner.id, patch)} notaTrm={hayUsdIng ? selloIng.texto : null} />
           <CambioPatrimonio e={e} r={r} onChange={(patrim) => set(owner.id, { patrim })} owner={owner}
-            deudasApp={(u?.deu || []).filter((d) => d && d.owner === owner.id && d.sim !== false).reduce((a, d) => a + (Number(d.mt) || 0) * (d.moneda === "USD" ? (Number(u?.trm) || 4200) : 1), 0)}
-            bienesApp={(u?.inv || []).filter((i) => i && i.owner === owner.id && i.sim !== false).reduce((a, i) => a + (Number(i.va) || 0) * (i.moneda === "USD" ? (Number(u?.trm) || 4200) : 1), 0)} />
+            deudasApp={deuApp.total} bienesApp={bieApp.total}
+            deudasPendiente={deuApp.pendiente} bienesPendiente={bieApp.pendiente}
+            notaTrm={hayUsdPat ? selloPat.texto : null} />
           <div style={{ ...F.h3, margin: "18px 0 8px" }}>Otros cambios</div>
           <Grid>
             {e.nat && <Campo label="Aportes voluntarios a pensión o AFC" ayuda={`Lo que vas a aportar de más que el año pasado. Escoge si es al mes o en todo el año${r.perAportes === "mes" && r.aportes ? ` (= ${mm(r.aportes)} en el año)` : ""}.`}><PlataPeriodo value={r.aportes} per={r.perAportes || "año"} onPer={(p) => set(owner.id, { perAportes: p })} onChange={(v) => set(owner.id, { aportes: v })} /></Campo>}
@@ -559,7 +587,7 @@ function OrigenIngresos({ e, registrados, onNavigate }) {
             <div key={x.id} style={{ display: "grid", gridTemplateColumns: "minmax(160px, 1.3fr) 3fr auto", gap: 10, alignItems: "center" }}>
               <span style={{ ...F.body, color: C.text }}>{x.nombre}</span>
               <div style={{ height: 10, background: C.raised, borderRadius: R.pill, overflow: "hidden" }}><div style={{ width: `${Math.max(2, (x.monto / total) * 100)}%`, height: "100%", background: C.accent }} /></div>
-              <span style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: 13, color: C.text, whiteSpace: "nowrap" }}>{mm(x.monto)} · {pct(x.monto / total, 0)}</span>
+              <span style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: 13, color: C.text, whiteSpace: "nowrap" }}>{x.pendienteTasa ? TEXTO_PENDIENTE_TASA : `${mm(x.monto)} · ${pct(x.monto / total, 0)}`}</span>
             </div>
           ))}
         </div>
@@ -785,7 +813,7 @@ function Cuenta({ e, ahorro }) {
 }
 
 // Patrimonio: lo que tenías y lo que debías al cierre del año pasado; ¿sigue igual o cambió?
-function CambioPatrimonio({ e, r, onChange, owner, deudasApp = 0, bienesApp = 0 }) {
+function CambioPatrimonio({ e, r, onChange, owner, deudasApp = 0, bienesApp = 0, deudasPendiente = false, bienesPendiente = false, notaTrm }) {
   const R = e.d.renglones;
   if (R.patrimonioBruto == null && R.deudas == null) return null;
   const pm = r.patrim || {};
@@ -804,12 +832,13 @@ function CambioPatrimonio({ e, r, onChange, owner, deudasApp = 0, bienesApp = 0 
       <div style={{ ...F.h2, marginTop: 4 }}>Lo tuyo neto al cierre de {e.ano}: {mm(liqA)}. ¿Cambió en {e.anoEst}?</div>
       <p style={{ ...F.body, margin: "4px 0 4px" }}>Según tu declaración: <b style={{ color: C.text }}>tienes {mm(Number(R.patrimonioBruto) || 0)}</b> en bienes a tu nombre y <b style={{ color: C.text }}>debes {mm(Number(R.deudas) || 0)}</b>; lo tuyo neto (patrimonio líquido) es la diferencia: <b style={{ color: C.text }}>{mm(liqA)}</b>.</p>
       <p style={{ ...F.caption, margin: "0 0 10px" }}>Los bienes van a valor fiscal (avalúo o costo), no comercial. Cuenta para el impuesto al patrimonio y tu próxima declaración. Pon cómo crees que quedará al 31 de diciembre de {e.anoEst}.</p>
+      {notaTrm && <SelloTrm texto={notaTrm} />}
       {lineas.map(([k, nombre, antes, ej]) => {
         const est = pm[k]?.estado || "igual";
         return (
           <div key={k} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(max(200px, calc((100% - 31px) / 4)), 1fr))", gap: 10, alignItems: "start", padding: "10px 0", borderTop: `1px solid ${C.border}` }}>
             <Campo label="Concepto" ayuda={ej}><div style={{ ...inp, height: "auto", minHeight: 42, padding: "8px 12px", display: "flex", alignItems: "center", color: C.text, lineHeight: 1.3 }}>{nombre}</div></Campo>
-            <Campo label={`Al cierre de ${e.ano}`} ayuda={`Según tu declaración ${e.ano}. En FINPATHIA tienes a nombre de ${owner?.name || "este titular"}: ${mm(k === "deudas" ? deudasApp : bienesApp)}${k === "bienes" ? " a valor comercial (la declaración usa valor fiscal)" : ""}.`}><div style={{ ...inp, display: "flex", alignItems: "center", fontFamily: "ui-monospace, Menlo, monospace", color: C.text }}>{mm(antes)}</div></Campo>
+            <Campo label={`Al cierre de ${e.ano}`} ayuda={`Según tu declaración ${e.ano}. En FINPATHIA tienes a nombre de ${owner?.name || "este titular"}: ${(k === "deudas" ? deudasPendiente : bienesPendiente) && !(k === "deudas" ? deudasApp : bienesApp) ? TEXTO_PENDIENTE_TASA : mm(k === "deudas" ? deudasApp : bienesApp)}${(k === "deudas" ? deudasPendiente : bienesPendiente) && (k === "deudas" ? deudasApp : bienesApp) ? ` (los dólares: ${TEXTO_PENDIENTE_TASA})` : ""}${k === "bienes" ? " a valor comercial (la declaración usa valor fiscal)" : ""}${notaTrm ? `. ${notaTrm}` : ""}.`}><div style={{ ...inp, display: "flex", alignItems: "center", fontFamily: "ui-monospace, Menlo, monospace", color: C.text }}>{mm(antes)}</div></Campo>
             <Campo label={`En ${e.anoEst}`}>
               <div style={{ display: "flex" }}>
                 <button type="button" onClick={() => onChange({ ...pm, [k]: { estado: "igual" } })} style={{ ...seg(est === "igual"), borderRadius: `${R.md}px 0 0 ${R.md}px` }}>Igual</button>
@@ -835,7 +864,7 @@ function CambioPatrimonio({ e, r, onChange, owner, deudasApp = 0, bienesApp = 0 
 // «¿Qué ingresos tienes este año?» (29-oct-2026, Santiago: "no tiene sentido inventar los 418 MM
 // que ya fueron declarados; que uno calcule cada cosa de este año"). Lo declarado queda fijo como
 // referencia; el año en curso se arma ítem por ítem, empezando por lo registrado en FINPATHIA.
-function Lista2026({ e, r, registrados, onChange }) {
+function Lista2026({ e, r, registrados, onChange, notaTrm }) {
   const lista = Array.isArray(r.lista2026) ? r.lista2026 : [];
   const guardar = (l) => onChange({ lista2026: l });
   const upd = (id, patch) => guardar(lista.map((x) => (x.id === id ? { ...x, ...patch } : x)));
@@ -865,13 +894,15 @@ function Lista2026({ e, r, registrados, onChange }) {
         <div style={F.label}>Tu {e.anoEst} · lo que estás recibiendo</div>
         <div style={{ ...F.h2, marginTop: 4 }}>¿Qué ingresos tienes en {e.anoEst}?</div>
         <p style={{ ...F.body, margin: "4px 0 6px" }}>{registrados.length ? "Los trajimos de tus ingresos en FINPATHIA. Revisa cada uno: ajusta el monto, quita lo que ya no recibes y agrega lo nuevo." : "Agrega cada ingreso que estás recibiendo este año: salario, honorarios, arriendos, utilidades…"} Puedes poner el monto al mes o al año.</p>
+        {notaTrm && <SelloTrm texto={notaTrm} />}
         {lista.map((x) => (
           <div key={x.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(max(170px, calc((100% - 41px) / 5)), 1fr))", gap: 10, alignItems: "start", padding: "10px 0", borderTop: `1px solid ${C.border}` }}>
             <Campo label="Ingreso"><input style={inp} value={x.nombre} placeholder="Ej. salario" onChange={(ev) => upd(x.id, { nombre: ev.target.value })} /></Campo>
             {e.nat ? <Campo label="¿Qué es esta plata?" ayuda="El nombre puede ser cualquiera; el tipo define el impuesto."><select style={sel_} value={x.tipo} onChange={(ev) => upd(x.id, { tipo: ev.target.value })}>{TIPOS_INGRESO.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Campo> : <div />}
             <Campo label={`Monto en ${e.anoEst}`}>
               <PlataPeriodo value={x.monto} per={x.per} onPer={(p) => upd(x.id, { per: p })} onChange={(v) => upd(x.id, { monto: v })} />
-              {x.tipo === "noRenta" ? <span style={{ ...F.caption, color: C.ok }}>no paga renta: no suma a tu impuesto</span>
+              {x.pendienteTasa ? <span style={{ ...F.caption, color: C.warn }}>{TEXTO_PENDIENTE_TASA}</span>
+                : x.tipo === "noRenta" ? <span style={{ ...F.caption, color: C.ok }}>no paga renta: no suma a tu impuesto</span>
                 : pesa(x.id) > 0 && <span style={{ ...F.caption, color: C.muted }}>pesa ~{mm(pesa(x.id))} en tu impuesto</span>}
             </Campo>
             {(!e.nat || x.tipo === "arriendo") ? (

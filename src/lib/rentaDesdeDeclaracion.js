@@ -24,6 +24,7 @@
 import { calcImpRenta } from "./tablaArt241.js";
 import { uvtForYear } from "./taxCO.js";
 import { totalAnualItem } from "./flowHelpers.js";
+import { tasaIngresosCalculadora, fxTasa } from "./estimadoRentaTasa.js";
 
 import { fmtPlataEs } from "./formato.js";
 export const TARIFA_SOCIEDADES = 0.35;
@@ -70,13 +71,19 @@ export function origenIngresos(d) {
  * que uno calcule cada cosa de este año"). Punto de partida editable de «¿qué recibes este año?».
  */
 export function lista2026DesdeIngresos(u, ownerId) {
-  return (u?.ingresos || u?.ing || []).filter((i) => i && i.owner === ownerId && i.sim !== false).map((i) => ({
-    id: "r" + String(i.id || i.nombre || Math.random().toString(36).slice(2, 7)),
-    nombre: i.nombre || i.n || i.categoria || "Ingreso",
-    tipo: tipoDeCategoria(`${i.categoria || ""} ${i.nombre || ""}`),
-    monto: Math.round((Number(totalAnualItem(i)) || 0) * (i.moneda === "USD" ? (Number(u?.trm) || 4200) : 1)),
-    desde: String(i.id || ""),
-  })).filter((x) => x.monto > 0);
+  const tasa = tasaIngresosCalculadora(u);
+  return (u?.ingresos || u?.ing || []).filter((i) => i && i.owner === ownerId && i.sim !== false).map((i) => {
+    const anual = Number(totalAnualItem(i)) || 0;
+    const pendienteTasa = !!(i.moneda === "USD" && tasa == null && anual > 0);
+    return {
+      id: "r" + String(i.id || i.nombre || Math.random().toString(36).slice(2, 7)),
+      nombre: i.nombre || i.n || i.categoria || "Ingreso",
+      tipo: tipoDeCategoria(`${i.categoria || ""} ${i.nombre || ""}`),
+      monto: Math.round(anual * fxTasa(i, tasa)),
+      desde: String(i.id || ""),
+      pendienteTasa,
+    };
+  }).filter((x) => x.monto > 0 || x.pendienteTasa);
 }
 
 /** Respuestas por defecto a «¿qué cambió este año?». */
