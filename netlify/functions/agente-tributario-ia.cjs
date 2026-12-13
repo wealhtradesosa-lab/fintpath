@@ -211,7 +211,7 @@ ${taxContext || "(El usuario aún no tiene datos fiscales cargados. Pregúntale 
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-4-5-20250929",
+        model: "claude-sonnet-5-5", thinking: { type: "between_tools" }, output_config: { effort: "medium" }, // 13-dic-2026: 4-5 retirado el 30-nov
         max_tokens: 1500,
         system: systemPrompt,
         messages: messages,

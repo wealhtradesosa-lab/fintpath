@@ -292,7 +292,9 @@ async function marcarAsesorUsado(userId, cookieHeader) {
 // ════════════════════════════════════════════════════════════════════════════
 // HANDLER
 // ════════════════════════════════════════════════════════════════════════════
-const MODELO = "claude-sonnet-4-5-20250929"; // 13-dic-2026: probé claude-sonnet-5-5 y respondió vacío (se fue en max_tokens); vuelve el modelo probado
+// 13-dic-2026: claude-sonnet-4-5 se retiró el 30-nov-2026. Sonnet 5.5 piensa por defecto y ese pensamiento se come max_tokens
+// (respondía vacío): sin herramientas, «between_tools» deja la respuesta directa.
+const MODELO = "claude-sonnet-5-5";
 // Si la primera respuesta tardó más que esto no se reintenta el formato: dos
 // llamadas seguidas podían pasar el límite de la función y devolver 504.
 const MS_MAX_PARA_REINTENTAR = 12000;
@@ -301,7 +303,7 @@ async function llamarAnthropic({ key, system, messages }) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({ model: MODELO, max_tokens: A.MAX_TOKENS, system, messages }),
+    body: JSON.stringify({ model: MODELO, max_tokens: A.MAX_TOKENS, system, messages, thinking: { type: "between_tools" }, output_config: { effort: "medium" } }),
   });
   const data = await res.json().catch(() => ({ error: { message: "respuesta no legible" } }));
   if (!res.ok || data.error) return { error: data?.error?.message || `HTTP ${res.status}` };

@@ -164,7 +164,7 @@ ${tipoHint && tipoHint !== "auto" ? `\n- El usuario indicó que el formulario es
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: "claude-sonnet-4-5-20250929",
+        model: "claude-sonnet-5-5", thinking: { type: "between_tools" }, output_config: { effort: "medium" }, // 13-dic-2026: 4-5 retirado el 30-nov
         max_tokens: 2000,
         messages: [
           {

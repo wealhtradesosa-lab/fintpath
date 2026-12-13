@@ -73,7 +73,8 @@ Responde SOLO con el array JSON:`;
         "anthropic-version": "2023-06-01" 
       },
       body: JSON.stringify({ 
-        model: "claude-sonnet-4-5-20250929", 
+        model: "claude-sonnet-5-5", thinking: { type: "between_tools" }, output_config: { effort: "medium" }, // 13-dic-2026: 4-5 retirado el 30-nov
+        
         max_tokens: 4000, 
         messages: [{ role: "user", content: prompt }] 
       })
@@ -86,7 +87,7 @@ Responde SOLO con el array JSON:`;
     }
     
     const data = await r.json();
-    const text = (data.content && data.content[0] && data.content[0].text) || "[]";
+    const text = (data.content || []).map((c) => (c.type === "text" ? c.text || "" : "")).join("") || "[]";
     const clean = text.replace(/```json|```/g, "").trim();
     
     let items;
