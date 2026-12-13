@@ -912,19 +912,23 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   // primer semestre no cuenta ese año); y lo ligado a un activo que el escenario vende se va con la venta.
   const anioHoyF = new Date().getFullYear(), sinAnios = (x) => ({ ...x, desdeAnio: undefined, hastaAnio: undefined });
   const futDatos = { ingresos: [], gastos: [] }, decF = cfg.decisiones || {};
-  const periodo = (x, key) => {
+  // 13-dic-2026 (Santiago: «no me deja editar o terminar este gasto… pensiones y cualquier otro de esa lista»). Lo que empieza
+  // más adelante y viene de tus páginas también se termina en el escenario (cfg.ingresosTerminan / cfg.gastosTerminan con su
+  // clave, igual que lo de hoy) y su valor se cambia con cfg.ingresoHoy / cfg.gastoHoy (ya aplicado en ajustarIngresos/Gastos).
+  const periodo = (x, key, termina = {}) => {
     const d = Math.round(n(x.desdeAnio)) - anioHoyF + 1; if (!(d >= 1 && d <= N)) return null;
     if (fuera.has(key) || (x.activoId && vendidosIds.has(x.activoId))) return null;
     let ultimo = N;
     const pf = anioPlanFin(x, N); if (pf != null) ultimo = Math.min(ultimo, pf - 1);
     const h = Math.round(n(x.hastaAnio)) || 0; if (h > 0) ultimo = Math.min(ultimo, h - anioHoyF + 1);
+    const te = Math.round(n(termina[key])) || 0; if (te >= 1) ultimo = Math.min(ultimo, te - 1);
     const dv = x.activoId ? decF[x.activoId] : null; if (dv && dv.accion === "termina" && n(dv.desde) > 0) ultimo = Math.min(ultimo, Math.round(n(dv.desde)) - 1);
     return ultimo >= d ? { d, ultimo } : null;
   };
-  (user.ingresos || []).forEach((x, k) => { if (!x || x.sim === false || !empiezaDespues(x, anioHoyF)) return; const p = periodo(x, claveIngreso(user.ingresos, k)); if (!p) return;
-    futDatos.ingresos.push({ nombre: x.nombre || tx("Ingreso", "Income"), mensual: montoPromedioMensual(sinAnios(x)) * fxG(x), desde: p.d, ...(p.ultimo < N ? { hasta: p.ultimo } : {}), deDatos: true, activoId: x.activoId || null }); });
-  Object.entries(user.gastos || user.gas || {}).forEach(([cat, items]) => (items || []).forEach((g, idx) => { if (!g || g.sim === false || !empiezaDespues(g, anioHoyF)) return; const p = periodo(g, claveGasto(cat, items, idx)); if (!p) return;
-    futDatos.gastos.push({ nombre: g.c || g.n || g.nombre || cat, anual: montoPromedioMensual(sinAnios(g)) * 12 * fxG(g), desde: p.d, ...(p.ultimo < N ? { anios: p.ultimo - p.d + 1 } : {}), deDatos: true }); }));
+  (user.ingresos || []).forEach((x, k) => { if (!x || x.sim === false || !empiezaDespues(x, anioHoyF)) return; const kI = claveIngreso(user.ingresos, k), p = periodo(x, kI, cfg.ingresosTerminan || {}); if (!p) return;
+    futDatos.ingresos.push({ nombre: x.nombre || tx("Ingreso", "Income"), mensual: montoPromedioMensual(sinAnios(x)) * fxG(x), desde: p.d, ...(p.ultimo < N ? { hasta: p.ultimo } : {}), deDatos: true, dato: kI, activoId: x.activoId || null }); });
+  Object.entries(user.gastos || user.gas || {}).forEach(([cat, items]) => (items || []).forEach((g, idx) => { if (!g || g.sim === false || !empiezaDespues(g, anioHoyF)) return; const kG = claveGasto(cat, items, idx), p = periodo(g, kG, cfg.gastosTerminan || {}); if (!p) return;
+    futDatos.gastos.push({ nombre: g.c || g.n || g.nombre || cat, anual: montoPromedioMensual(sinAnios(g)) * 12 * fxG(g), desde: p.d, ...(p.ultimo < N ? { anios: p.ultimo - p.d + 1 } : {}), deDatos: true, dato: kG }); }));
   const fut = leerFuturos({ ...(cfg.futuros || {}), ingresos: [...((cfg.futuros || {}).ingresos || []), ...futDatos.ingresos], gastos: [...((cfg.futuros || {}).gastos || []), ...futDatos.gastos] }, esc, sup);
   // 19-nov-2026: la renta de un activo puesta dos veces (ingreso futuro
   // vinculado + renta en «Invertir en lo que ya tienes») se cuenta una vez.
@@ -1298,7 +1302,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // gastos de ese año"). Lo que sale, partido por año (suma exacta f.gastos):
     // gastos de Egresos, gastos futuros que corren, los que ya no se pagan y cuotas.
     f.cuota = cuota; f.gastosBase = gastos;
-    f.gastosFut = (fut.gastos || []).filter((x) => t >= x.desde && t <= x.hasta).map((x) => ({ nombre: x.nombre, anual: x.anual * ixI(t), desde: x.desde, hasta: x.hasta, idx: x.idx, deCompra: x.deCompra }));
+    f.gastosFut = (fut.gastos || []).filter((x) => t >= x.desde && t <= x.hasta).map((x) => ({ nombre: x.nombre, anual: x.anual * ixI(t), desde: x.desde, hasta: x.hasta, idx: x.idx, deCompra: x.deCompra, dato: x.dato || null, hoyMes: x.anual / 12 }));
     f.ingresosFut = fut.ingresos.filter((x) => t >= x.desde && t <= x.hasta).map((x) => ({ nombre: x.nombre, anual: x.mensual * 12 * ixI(t), desde: x.desde, idx: x.idx }));
     f.gastosQueSeVan = seVan.filter((g) => t >= g.desde).map((g) => ({ nombre: g.nombre, anual: g.mensual * 12 * Math.pow(1 + gGas, t - 1) }));
     // 20-nov-2026 (Santiago: "¿por qué 2026 detalla más los ingresos y gastos
@@ -1341,7 +1345,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     f.rentasSueltas = [
       ...ingresosHoy.filter((x) => x.pasivo && !(x.activoId && (bOp.rentaNetaPorActivo || {})[x.activoId] != null) && !ingSeVan.some((y) => y.key === x.key && y.desde <= t))
         .map((x) => ({ id: "ing_" + x.key, nombre: x.nombre, clase: "ingreso", valor: 0, renta: x.mensual * 12 * Math.pow(1 + gIng, t - 1), crece: 0 })),
-      ...fut.ingresos.map((x, k) => ({ id: "fut_" + (x.idx != null ? x.idx : k), nombre: x.nombre, clase: "ingreso", activoId: x.activoId || null, valor: 0, renta: t >= x.desde && t <= x.hasta ? x.mensual * 12 * ixI(t) : 0, crece: 0 })),
+      ...fut.ingresos.map((x, k) => ({ id: "fut_" + (x.idx != null ? x.idx : k), nombre: x.nombre, clase: "ingreso", activoId: x.activoId || null, dato: x.dato || null, hoyMes: x.mensual, valor: 0, renta: t >= x.desde && t <= x.hasta ? x.mensual * 12 * ixI(t) : 0, crece: 0 })),
     ].filter((x) => x.renta > 0.5);
     f.patrimonio = activosT - Math.max(0, deuda - abonosVivos) - deudaUnica;
     f.patrimonioReal = f.patrimonio / deflactor;
@@ -1596,7 +1600,7 @@ export function leerFuturos(f = {}, esc, sup = supuestosF10()) {
   const anio = (v, d = 1) => Math.min(10, Math.max(1, Math.round(n(v) || d)));
   const ingresos = (f?.ingresos || []).map((x, idx) => {
     const desde = anio(x.desde);
-    return { idx, nombre: String(x.nombre || "").trim() || tx("Ingreso futuro", "Future income"), mensual: Math.max(0, n(x.mensual)), desde, hasta: vacio(x.hasta) ? 99 : Math.max(desde, anio(x.hasta)), titular: x.titular || null, activoId: x.activoId || null, valorizacionNomPct: vacio(x.valorizacionNomPct) ? null : n(x.valorizacionNomPct) };
+    return { idx, nombre: String(x.nombre || "").trim() || tx("Ingreso futuro", "Future income"), mensual: Math.max(0, n(x.mensual)), desde, hasta: vacio(x.hasta) ? 99 : Math.max(desde, anio(x.hasta)), titular: x.titular || null, activoId: x.activoId || null, dato: x.dato || null, valorizacionNomPct: vacio(x.valorizacionNomPct) ? null : n(x.valorizacionNomPct) };
   }).filter((x) => x.mensual > 0);
   const activos = (f?.activos || []).map((x, idx) => {
     const entrega = anio(x.entrega);
@@ -1617,7 +1621,7 @@ export function leerFuturos(f = {}, esc, sup = supuestosF10()) {
   const gastos = [...(f?.gastos || []).map((x, idx) => {
     const desde = anio(x.desde);
     const anios = vacio(x.anios) ? null : Math.max(1, Math.round(n(x.anios)));
-    return { idx, nombre: String(x.nombre || "").trim() || tx("Gasto futuro", "Future expense"), anual: Math.max(0, n(x.anual)), desde, hasta: anios == null ? 99 : desde + anios - 1 };
+    return { idx, nombre: String(x.nombre || "").trim() || tx("Gasto futuro", "Future expense"), anual: Math.max(0, n(x.anual)), desde, hasta: anios == null ? 99 : desde + anios - 1, dato: x.dato || null };
   }),
   // 24-nov-2026 (Santiago: "en 5 años quiero comprar una casa… lote + casa, metro cuadrado,
   // valorización"). Lo que cuesta tener lo que compras (predial, administración, mantenimiento)
@@ -2331,6 +2335,7 @@ export function gastosLista(userIn = {}, cfgIn = {}) {
     if (!g || g.sim === false) return;
     const key = claveGasto(cat, items, idx), o = (gB[cat] || [])[idx] || g;
     const enEgresos = montoPromedioMensual(o) * fx(o), mensual = montoPromedioMensual(g) * fx(g);
+    if (empiezaDespues(o)) return; // lo que empieza más adelante va en su año, no en lo de hoy
     if (!(enEgresos > 0.5) && !g._corregido) return;
     const vl = luego[key];
     const seVa = fuera.has(key) || (g.activoId && vendidos.has(g.activoId)) ? "venta" : vl ? "ventaLuego" : term[key] ? "acaba" : null;
