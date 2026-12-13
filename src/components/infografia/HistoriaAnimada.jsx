@@ -151,7 +151,7 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
             <div style={{ flex: "1 1 320px", minWidth: 0 }}>
               <input type="range" min={1} max={N} step={1} value={idx + 1} aria-label={tx("Línea de tiempo: elige el año", "Timeline: pick the year")}
                 aria-valuetext={String(m.anio)} onChange={(e) => { setAuto(false); ir(Number(e.target.value) - 1); }}
-                style={{ width: "100%", accentColor: "var(--fp-pos)", cursor: "pointer", height: 24, margin: 0, display: "block" }} />
+                className="fp-range" style={{ "--fp-r-c": "var(--fp-pos)", "--fp-r-p": `${N > 1 ? (idx / (N - 1)) * 100 : 100}%`, margin: "9px 0", display: "block" }} />
               <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 11.5, fontVariantNumeric: "tabular-nums" }}>
                 {mes.map((x, i) => <button key={x.anio} type="button" onClick={() => { setAuto(false); ir(i); }} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: i === idx ? "var(--fp-pos)" : INF.tx2, fontWeight: i === idx ? 800 : 500, fontSize: "inherit" }}>{x.anio}</button>)}
               </div>
