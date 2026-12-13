@@ -167,6 +167,8 @@ export default function PlanInforme({ r, nombre = tx("Este escenario", "This sce
       ...(fy.gastosFut || []).map((x) => ({ nombre: x.nombre, mensual: x.anual / 12, nota: tx("gasto futuro", "future expense") })),
       ...(fy.gastosQueSeVan || []).filter((x) => !(fy.gastosItems || []).some((g) => g.seFue && g.nombre === x.nombre)).map((x) => ({ nombre: tx(`Ya no pagas ${x.nombre}`, `No longer paying ${x.nombre}`), mensual: -x.anual / 12, nota: tx("gasto que se acabó", "expense that ended") })),
       ...(cuotas.length ? cuotas : (fy.cuota || 0) > 0.5 ? [{ nombre: tx("Cuotas de deudas", "Loan payments"), mensual: fy.cuota / 12, nota: tx("deudas que siguen", "remaining debts") }] : []),
+      // 13-dic-2026: el impuesto de renta estimado que se paga este año (Impuestos de la tabla) es un gasto con nombre, no «Ajustes».
+      ...((fy.impuesto || 0) > 0.5 ? [{ nombre: tx("Impuesto de renta estimado", "Estimated income tax"), mensual: fy.impuesto / 12, nota: tx("el que se paga este año", "paid this year") }] : []),
     ].sort((a, b) => b.mensual - a.mensual);
     return { entra: cuadra(entra, (fy.ingresos || 0) / 12), sale: cuadra(sale, (fy.gastos || 0) / 12) };
   }, [r, aSel, fy]);
