@@ -23,9 +23,9 @@ describe("La historia de tus 10 años", () => {
     expect(t).toContain("lo que sale sube a $111.596.325");
     expect(t).toContain("te sobran $124.787.469 al mes");
   });
-  it("se pinta con el primer año y el botón Siguiente", () => {
+  it("se pinta con el primer año, la barra de tiempo y Reproducir", () => {
     const html = renderToString(<HistoriaAnimada mes={mes} netos={[1, 2, 3]} ev={ev} alertas={alertas} />);
-    expect(html).toContain("Siguiente: 2027");
+    expect(html).toContain("Reproducir solo"); expect(html).toContain("type=\"range\""); expect(html).not.toContain("Siguiente:");
     expect(html).toContain("El hilo de tu historia");
   });
 });

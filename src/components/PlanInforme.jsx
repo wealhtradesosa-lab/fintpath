@@ -125,7 +125,6 @@ function seriesPatrimonio(filas, base, max = 9) {
 export default function PlanInforme({ r, nombre = tx("Este escenario", "This scenario"), inflacionPct = inflacionDefaultPct(), modoInicial = "nominal" }) {
   const [modo, setModo] = useState(modoInicial); // nominal | real (plata de hoy)
   const [verTodo, setVerTodo] = useState({}); // listas «Lo que entra / Lo que sale»: 10 más grandes o todas
-  const [historia, setHistoria] = useState(false); // 13-dic-2026: «▶ Ver la historia de tus 10 años»
   const [vistaInv, setVistaInv] = useState("juntas"); // «Cada inversión»: juntas | cada una con su escala
   // 19-nov-2026 (Santiago: "uno debería poder elegir año y ver cómo se comporta
   // todo; si me paro en 2028, mis ingresos y gastos de ese año"). Año elegido
@@ -438,41 +437,12 @@ export default function PlanInforme({ r, nombre = tx("Este escenario", "This sce
       <div style={card}>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
           <h3 style={{ ...h3, margin: 0 }}>{tx("Mes a mes: ¿alcanza para vivir? Así se comporta el plan en el tiempo", "Month by month: is it enough to live on? How the plan holds up over time")}</h3>
-          {/* 13-dic-2026 (Santiago: «darle vida a esta gráfica»): la misma gráfica, contada año por año. */}
-          {/* 13-dic-2026 (Santiago: «no hay cómo regresar a la sección anterior»): el mismo lugar del botón la cierra. */}
-          {historia
-            ? <button type="button" onClick={() => setHistoria(false)} style={{ minHeight: 44, padding: "0 18px", borderRadius: 999, border: "1px solid var(--fp-line)", background: "transparent", color: INF.tx, fontWeight: 700, fontSize: 14, cursor: "pointer" }}>{tx("✕ Cerrar la historia y volver a la gráfica", "✕ Close the story and go back to the chart")}</button>
-            : <button type="button" onClick={() => setHistoria(true)} style={{ minHeight: 44, padding: "0 18px", borderRadius: 999, border: "none", background: "var(--fp-pos)", color: "#04140A", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>{tx("▶ Ver la historia de tus 10 años", "▶ Watch your 10-year story")}</button>}
         </div>
-        {historia ? <div style={{ marginTop: 12 }}><HistoriaAnimada nombre={nombre} mes={mes} netos={filas.slice(1).map((f) => f.patrimonio / d(f))} ev={ev} alertas={r.alertas || []} hitos={hitosEspeciales(r, mes.length)} cambios={cambiosDelAnio(filas, dF)} onCerrar={() => setHistoria(false)} /></div> : <>
         <p style={lead}>{tx(<><b>Línea azul:</b> lo que entra cada mes. <b>Línea roja punteada:</b> lo que sale para vivir. <b>Franja verde:</b> lo que sobra, que no se queda quieto: {r.destinoSobra || "se reinvierte"}. Las líneas verticales marcan los cambios. Mientras la azul esté por encima de la roja, el plan se sostiene solo.</>, <><b>Blue line:</b> what comes in each month. <b>Dashed red line:</b> what goes out to live. <b>Green band:</b> the surplus, which doesn't sit idle: {r.destinoSobra || "it's reinvested"}. Vertical lines mark changes. As long as blue stays above red, the plan pays for itself.</>)}</p>
-        <div style={{ overflowX: "auto" }}><div style={{ minWidth: 560 }}><ResponsiveContainer width="100%" height={300}>
-          <ComposedChart data={mes} margin={{ top: 30, right: 150, left: 6, bottom: 0 }}>
-            <CartesianGrid {...grid} />
-            <XAxis dataKey="anio" {...eje} />
-            <YAxis {...eje} tickFormatter={fmEje} width={104} />
-            <Tooltip content={(q) => <ChartTooltip {...q} payload={(q.payload || []).filter((x) => x.dataKey !== "base")} formatter={tip} />} />
-            <Area type="stepAfter" dataKey="base" stackId="b" stroke="none" fill="transparent" isAnimationActive={false} legendType="none" name=" " tooltipType="none" />
-            <Area type="stepAfter" dataKey="sobra" stackId="b" stroke="none" fill={INF.franja} isAnimationActive={false} name={tx("Sobra", "Surplus")} />
-            {marcas.map((m, i) => <ReferenceLine key={m.anio} x={anioTxt(m.anio)} stroke={INF.ref} strokeDasharray="2 3"
-              label={(q) => <g><circle cx={q.viewBox.x} cy={q.viewBox.y - 14} r={9} fill={INF.navy} /><text x={q.viewBox.x} y={q.viewBox.y - 10} textAnchor="middle" fill="#fff" fontSize={11} fontWeight={700}>{i + 1}</text></g>} />)}
-            <Line type="stepAfter" dataKey="entra" name={tx("Entra", "In")} stroke={INF.azul} strokeWidth={2.5} dot={false} label={finLabel("entra", `${tx("Entra", "In")} ${fmM(mes[mes.length - 1]?.entra)}`, INF.azul)} />
-            <Line type="stepAfter" dataKey="sale" name={tx("Sale", "Out")} stroke={INF.teja} strokeWidth={2} strokeDasharray="5 4" dot={false} label={finLabel("sale", `${tx("Sale", "Out")} ${fmM(mes[mes.length - 1]?.sale)}`, INF.teja)} />
-          </ComposedChart>
-        </ResponsiveContainer></div></div>
-        {/* 19-nov-2026 (Santiago: "muchos problemas de diagramación"): los hitos
-            iban en tres columnas con textos largos cortados a mitad de frase. Ahora
-            es una línea de tiempo: número, año en su columna y cada cambio en su
-            renglón. */}
-        {marcas.length > 0 && <ol style={{ listStyle: "none", padding: 0, margin: "12px 0 4px", display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(100%,400px),1fr))", gap: "10px 24px" }}>
-          {marcas.map((m, i) => <li key={m.anio} style={{ display: "grid", gridTemplateColumns: "20px 44px 1fr", gap: "0 8px", alignItems: "start", fontSize: 13, lineHeight: 1.45, color: INF.tx, paddingTop: 8, borderTop: `1px solid ${INF.linea}` }}>
-            <span style={{ width: 20, height: 20, borderRadius: "50%", background: INF.navy, color: "#fff", fontSize: 11, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", marginTop: 1 }}>{i + 1}</span>
-            <b style={{ fontVariantNumeric: "tabular-nums" }}>{anioTxt(m.anio)}</b>
-            <span style={{ display: "grid", gap: 2, color: INF.tx2, minWidth: 0 }}>{ev.filter((x) => x.anio === m.anio).map((x, k) => <span key={k}>{x.texto}</span>)}</span>
-          </li>)}
-        </ol>}
+        {/* 13-dic-2026 (Santiago: «¿para qué la gráfica estática y la dinámica? dejemos la dinámica»): una sola gráfica, que abre
+            con los 10 años dibujados; la barra de tiempo y «Reproducir» la recorren año por año. */}
+        <div style={{ marginTop: 8 }}><HistoriaAnimada nombre={nombre} mes={mes} netos={filas.slice(1).map((f) => f.patrimonio / d(f))} ev={ev} alertas={r.alertas || []} hitos={hitosEspeciales(r, mes.length)} cambios={cambiosDelAnio(filas, dF)} completa /></div>
         {apretado && <div style={{ fontSize: 12.5, color: INF.tx2, marginTop: 12, paddingTop: 8, borderTop: `1px solid ${INF.linea}` }}>{tx("Año más apretado:", "Tightest year:")} <b style={{ color: apretado.s >= 0 ? INF.tx : INF.txBad }}>{anioTxt(apretado.f.anio)}, {apretado.s >= 0 ? tx(`sobran ${fmM(apretado.s)}`, `${fmM(apretado.s)} surplus`) : tx(`faltan ${fmM(-apretado.s)}`, `${fmM(-apretado.s)} short`)} {tx("al mes", "a month")} ({fmPct(apretado.f.gastos > 0 ? apretado.f.ingresos / apretado.f.gastos * 100 : 0, 0)} {tx("de cobertura", "coverage")})</b>.</div>}
-        </>}
       </div>
       {reinvierteAnio.length > 0 && <div style={{ ...card, borderColor: INF.dorado }}>
         <h3 style={h3}>{tx(`Lo que rinde y no te llega al mes · ${anioCal(aSel)}`, `Returns that don't reach you monthly · ${anioCal(aSel)}`)}</h3>
