@@ -49,15 +49,15 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
   const [c, setC] = useState(0);
   const [auto, setAuto] = useState(false);
   const [video, setVideo] = useState(null); // null | { pct } | { error }
-  const meta = useRef(1), raf = useRef(0), last = useRef(0), cRef = useRef(0), scrub = useRef(false);
-  useEffect(() => { if (scrub.current) return; meta.current = idx + 1;
+  const meta = useRef(1), raf = useRef(0), last = useRef(0), cRef = useRef(0);
+  useEffect(() => { meta.current = idx + 1;
     // Si la pestaña está oculta o la persona pidió menos movimiento, la línea llega de una vez.
     const quieto = typeof document !== "undefined" && (document.hidden || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches));
     if (quieto) { cRef.current = idx + 1; setC(idx + 1); } }, [idx]);
   useEffect(() => {
     const tick = (t) => { const dt = Math.min(64, t - (last.current || t)); last.current = t;
       const m = meta.current, cur = cRef.current;
-      if (Math.abs(cur - m) > 0.001) { const nc = cur < m ? Math.min(m, cur + dt / DIBUJO_MS) : Math.max(m, cur - 2 * dt / DIBUJO_MS); cRef.current = nc; setC(nc); }
+      if (Math.abs(cur - m) > 0.001) { const vel = Math.max(1, Math.abs(m - cur)); const nc = cur < m ? Math.min(m, cur + vel * dt / DIBUJO_MS) : Math.max(m, cur - 2 * vel * dt / DIBUJO_MS); cRef.current = nc; setC(nc); }
       raf.current = requestAnimationFrame(tick); };
     raf.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf.current);
@@ -98,10 +98,8 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
   const fin = idx >= N - 1;
   const ir = (i) => setIdx(Math.max(0, Math.min(N - 1, i)));
   // 13-dic-2026 (Santiago: «funcionaría muy bien con un slider que uno mueva la línea de tiempo; se anima a medida que muevo el
-  // slider»). La barra de tiempo mueve la línea al ritmo del dedo; al soltar, termina de dibujar ese año.
-  const mover = (v) => { scrub.current = true; setAuto(false); const x = Math.max(0.02, Math.min(N, v)); meta.current = x; cRef.current = x; setC(x);
-    setIdx(Math.max(0, Math.min(N - 1, Math.ceil(x) - 1))); };
-  const soltar = () => { if (!scrub.current) return; scrub.current = false; meta.current = Math.max(0, Math.min(N - 1, Math.ceil(cRef.current) - 1)) + 1; };
+  // slider»). La barra de tiempo va año por año.
+  // («más como un slider por año»): cada paso de la barra es un año, y la línea se dibuja hasta el año elegido.
   const cifra = (lab, v, col, fondo) => <div style={{ background: fondo || "var(--fp-raised)", borderRadius: 12, padding: "10px 14px", minWidth: 0 }}><div style={{ fontSize: 12, color: INF.tx2 }}>{lab}</div><div style={{ fontSize: 19, fontWeight: 800, color: col, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v}</div></div>;
   const boton = (txt, on, principal, label) => <button type="button" onClick={on} aria-label={label} style={{ minHeight: 44, padding: "0 18px", borderRadius: 999, border: principal ? "none" : "1px solid var(--fp-line)", background: principal ? "var(--fp-pos)" : "transparent", color: principal ? "#04140A" : INF.tx, fontWeight: principal ? 700 : 600, fontSize: 14, cursor: "pointer" }}>{txt}</button>;
 
@@ -140,10 +138,11 @@ export default function HistoriaAnimada({ nombre = "", mes = [], netos = [], ev 
             <circle cx={Math.min(X1, Math.max(X0, cx))} cy={ys(mes[ci].entra)} r="6" fill={AZUL} />
             <circle cx={Math.min(X1, Math.max(X0, cx))} cy={ys(mes[ci].sale)} r="6" fill={ROJA} />
           </svg>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "4px 0 6px", paddingLeft: `${(X0 / W) * 100}%`, paddingRight: `${((W - X1) / W) * 100}%` }}>
-            <input type="range" min={0} max={N} step={0.01} value={Math.min(N, Math.max(0, c))} aria-label={tx("Línea de tiempo: arrastra para recorrer los años", "Timeline: drag to move through the years")}
-              aria-valuetext={String(m.anio)} onChange={(e) => mover(Number(e.target.value))} onPointerUp={soltar} onKeyUp={soltar} onBlur={soltar} onTouchEnd={soltar}
-              style={{ width: "100%", accentColor: "var(--fp-pos)", cursor: "grab", height: 28 }} />
+          <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "4px 0 6px", paddingLeft: `${(X0 / W) * 100}%`, paddingRight: `${((W - xs(N - 1)) / W) * 100}%` }}>
+            <input type="range" min={1} max={N} step={1} value={idx + 1} list="hist-anios" aria-label={tx("Línea de tiempo: elige el año", "Timeline: pick the year")}
+              aria-valuetext={String(m.anio)} onChange={(e) => { setAuto(false); ir(Number(e.target.value) - 1); }}
+              style={{ width: "100%", accentColor: "var(--fp-pos)", cursor: "pointer", height: 28 }} />
+            <datalist id="hist-anios">{mes.map((x, i) => <option key={x.anio} value={i + 1} label={String(x.anio)} />)}</datalist>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginTop: 8 }}>
             {boton(tx("← Año anterior", "← Previous year"), () => { setAuto(false); ir(idx - 1); }, false)}
