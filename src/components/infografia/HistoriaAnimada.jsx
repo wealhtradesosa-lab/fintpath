@@ -1,0 +1,138 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// FINPATHIA · La historia de tus 10 años (gráfica «Mes a mes» que cobra vida)
+//
+// 13-dic-2026 (Santiago: «ir mostrando las líneas de ingresos y gastos como se
+// van moviendo y qué va pasando en cada año, darle vida a esta gráfica»; la
+// primera maqueta «no alcanza uno ni a leer y no se ve un hilo conductor»).
+// Un año a la vez: la línea azul (entra) y la roja (sale) se dibujan hasta ese
+// año y se detienen; una tarjeta cuenta qué pasó y qué efecto tuvo, y «El hilo
+// de tu historia» suma una línea por año. Avanza con «Siguiente» o solo
+// («Reproducir solo»). Sale de las mismas cifras de la gráfica: no usa IA.
+// ═══════════════════════════════════════════════════════════════════════════
+import { useEffect, useMemo, useRef, useState } from "react";
+import { INF, fmM } from "../../lib/informeTheme.js";
+import { tx } from "../../lib/region.js";
+
+const AZUL = "#4D8FD6", ROJA = "#E07A5F", ORO = "#C9A962", W = 1000, H = 420, X0 = 128, X1 = 985, Y0 = 368, Y1 = 46;
+const LECTURA_MS = 9000, DIBUJO_MS = 1400;
+
+const ease = (k) => 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3);
+const quitaAnio = (s) => String(s || "").replace(/^(En|In) \d{4},? /, "").replace(/^./, (c) => c.toUpperCase());
+
+/** Lo que pasa en el año t: eventos del plan + ventas, obras y pagos únicos de las alertas. */
+export function hechosDelAnio(t, ev = [], alertas = []) {
+  const deEv = ev.filter((e) => (e.anio <= 0 ? 1 : e.anio) === t).map((e) => ({ corto: e.corto, texto: e.texto }));
+  const deAl = alertas.filter((a) => a.anio === t && ["activo_termina", "valorizacion_obra"].includes(a.tipo)).map((a) => {
+    const nom = (/[«"]([^»"]+)[»"]/.exec(a.texto) || [])[1] || "";
+    return { corto: a.tipo === "activo_termina" ? `${tx("Vendes", "You sell")} ${nom}` : nom, texto: quitaAnio(a.texto) };
+  });
+  const vistos = new Set();
+  return [...deAl, ...deEv].filter((x) => { const k = x.texto; if (vistos.has(k)) return false; vistos.add(k); return true; });
+}
+
+/** Una frase con lo que cambió en las líneas frente al año anterior. */
+export function efectoDelAnio(m, prev) {
+  const cmp = (a, b) => (!b ? null : Math.abs(a - b) < Math.max(1, b * 0.01) ? "igual" : a > b ? "sube" : "baja");
+  const ce = cmp(m.entra, prev && prev.entra), cs = cmp(m.sale, prev && prev.sale);
+  const verbo = (c, sujeto, v) => (c === "sube" ? tx(`${sujeto} sube a ${fmM(v)}`, `${sujeto} rises to ${fmM(v)}`) : c === "baja" ? tx(`${sujeto} baja a ${fmM(v)}`, `${sujeto} falls to ${fmM(v)}`) : tx(`${sujeto} se mantiene en ${fmM(v)}`, `${sujeto} holds at ${fmM(v)}`));
+  const so = m.entra - m.sale;
+  const cola = so >= 0 ? tx(`te sobran ${fmM(so)} al mes.`, `${fmM(so)} left over each month.`) : tx(`te faltan ${fmM(-so)} al mes.`, `${fmM(-so)} short each month.`);
+  if (!prev) return tx(`Te entran ${fmM(m.entra)} y salen ${fmM(m.sale)}: ${cola}`, `${fmM(m.entra)} in and ${fmM(m.sale)} out: ${cola}`);
+  return `${verbo(ce, tx("Lo que entra", "Income"), m.entra)} y ${verbo(cs, tx("lo que sale", "spending"), m.sale).replace(/^./, (c) => c.toLowerCase())}: ${cola}`;
+}
+
+export default function HistoriaAnimada({ mes = [], netos = [], ev = [], alertas = [], onCerrar }) {
+  const N = mes.length;
+  const [idx, setIdx] = useState(0);
+  const [c, setC] = useState(0);
+  const [auto, setAuto] = useState(false);
+  const meta = useRef(1), raf = useRef(0), last = useRef(0), cRef = useRef(0);
+  useEffect(() => { meta.current = idx + 1; }, [idx]);
+  useEffect(() => {
+    const tick = (t) => { const dt = Math.min(64, t - (last.current || t)); last.current = t;
+      const m = meta.current, cur = cRef.current;
+      if (Math.abs(cur - m) > 0.001) { const nc = cur < m ? Math.min(m, cur + dt / DIBUJO_MS) : Math.max(m, cur - 2 * dt / DIBUJO_MS); cRef.current = nc; setC(nc); }
+      raf.current = requestAnimationFrame(tick); };
+    raf.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf.current);
+  }, []);
+  useEffect(() => { if (!auto || idx >= N - 1) { if (idx >= N - 1) setAuto(false); return undefined; } const id = setTimeout(() => setIdx((i) => Math.min(N - 1, i + 1)), LECTURA_MS); return () => clearTimeout(id); }, [auto, idx, N]);
+
+  const [maxV, paso] = useMemo(() => { const m = Math.max(1, ...mes.map((x) => Math.max(x.entra, x.sale))) * 1.05, e = Math.pow(10, Math.floor(Math.log10(m)));
+    const st = [0.1, 0.2, 0.25, 0.5, 1, 2].map((k) => k * e).find((x) => Math.ceil(m / x) <= 5) || 2 * e; return [Math.ceil(m / st) * st, st]; }, [mes]);
+  const xs = (i) => X0 + (X1 - X0) * i / Math.max(1, N), ys = (v) => Y0 - (Y0 - Y1) * v / maxV;
+  const escalon = (k) => mes.reduce((d, m, i) => `${d} V${ys(m[k]).toFixed(1)} H${xs(i + 1).toFixed(1)}`, `M${xs(0)},${N ? ys(mes[0][k]).toFixed(1) : Y0}`);
+  const area = useMemo(() => { if (!N) return ""; let d = escalon("entra"); for (let i = N - 1; i >= 0; i--) d += ` V${ys(mes[i].sale).toFixed(1)} H${xs(i).toFixed(1)}`; return d + " Z"; }, [mes, maxV]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hechos = useMemo(() => mes.map((_, i) => hechosDelAnio(i + 1, ev, alertas)), [mes, ev, alertas]);
+  const numeros = useMemo(() => { let n = 0; return hechos.map((h) => (h.length ? ++n : 0)); }, [hechos]);
+  if (!N) return null;
+
+  const m = mes[idx], prev = idx > 0 ? mes[idx - 1] : null, h = hechos[idx];
+  const kNum = ease((c - idx) / 1); // las cifras llegan con la línea
+  const de = prev || m, mezcla = (a, b) => a + (b - a) * (idx === 0 ? 1 : kNum);
+  const cx = X0 + (X1 - X0) * c / N, ci = Math.max(0, Math.min(N - 1, Math.ceil(c) - 1));
+  const titulo = idx === 0 && !h.length ? tx("Hoy: el punto de partida", "Today: the starting point") : h.length ? h.slice(0, 2).map((x) => x.corto).join(" · ") : tx("El plan sigue su curso", "The plan stays on course");
+  const corto = (i) => (hechos[i].length ? hechos[i].slice(0, 2).map((x) => x.corto).join(" · ") : i === 0 ? tx("Punto de partida", "Starting point") : tx("Sin cambios grandes", "No big changes"));
+  const fin = idx >= N - 1;
+  const ir = (i) => setIdx(Math.max(0, Math.min(N - 1, i)));
+  const cifra = (lab, v, col, fondo) => <div style={{ background: fondo || "var(--fp-raised)", borderRadius: 12, padding: "10px 14px", minWidth: 0 }}><div style={{ fontSize: 12, color: INF.tx2 }}>{lab}</div><div style={{ fontSize: 19, fontWeight: 800, color: col, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v}</div></div>;
+  const boton = (txt, on, principal, label) => <button type="button" onClick={on} aria-label={label} style={{ minHeight: 44, padding: "0 18px", borderRadius: 999, border: principal ? "none" : "1px solid var(--fp-line)", background: principal ? "var(--fp-pos)" : "transparent", color: principal ? "#04140A" : INF.tx, fontWeight: principal ? 700 : 600, fontSize: 14, cursor: "pointer" }}>{txt}</button>;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 8 }}>
+        {cifra(tx("Año", "Year"), m.anio, "var(--fp-pos)")}
+        {cifra(tx("Te entra al mes", "In per month"), fmM(mezcla(de.entra, m.entra)), AZUL)}
+        {cifra(tx("Te sale al mes", "Out per month"), fmM(mezcla(de.sale, m.sale)), ROJA)}
+        {cifra(tx("Te sobra al mes", "Left per month"), fmM(mezcla(de.entra - de.sale, m.entra - m.sale)), m.entra >= m.sale ? "var(--fp-pos)" : "var(--fp-neg)")}
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "stretch" }}>
+        <div style={{ flex: "999 1 560px", minWidth: 0 }}>
+          <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label={tx(`Lo que entra y lo que sale al mes, hasta ${m.anio}`, `Monthly income and spending, up to ${m.anio}`)}>
+            <defs><clipPath id="hist-corte"><rect x="0" y="0" height={H} width={Math.max(X0, cx - 2)} /></clipPath></defs>
+            {Array.from({ length: Math.round(maxV / paso) + 1 }, (_, k) => k * paso).map((v) => <g key={v}><line x1={X0} x2={X1} y1={ys(v)} y2={ys(v)} stroke="#8A8F98" strokeOpacity="0.18" /><text x={X0 - 10} y={ys(v) + 4} textAnchor="end" fontSize="12" style={{ fill: INF.tx2 }}>{fmM(v)}</text></g>)}
+            {mes.map((x, i) => <text key={x.anio} x={xs(i)} y={Y0 + 26} textAnchor="middle" fontSize={i === idx ? 14 : 12} fontWeight={i === idx ? 800 : 500} style={{ fill: i === idx ? "var(--fp-pos)" : i <= idx ? INF.tx : INF.tx2 }}>{x.anio}</text>)}
+            <rect x={xs(idx)} y={Y1 - 20} width={xs(idx + 1) - xs(idx)} height={Y0 - Y1 + 20} fill="#8A8F98" fillOpacity="0.07" />
+            <g clipPath="url(#hist-corte)">
+              <path d={area} fill="#6CC58F" fillOpacity="0.16" />
+              <path d={escalon("sale")} fill="none" stroke={ROJA} strokeWidth="3" strokeDasharray="8 6" />
+              <path d={escalon("entra")} fill="none" stroke={AZUL} strokeWidth="3.5" />
+            </g>
+            {mes.map((x, i) => numeros[i] ? <g key={"h" + i} style={{ opacity: c > i ? 1 : 0, transition: "opacity .5s" }}>
+              <line x1={xs(i)} x2={xs(i)} y1={Y1 - 4} y2={Y0} stroke={ORO} strokeWidth="1.2" strokeDasharray="3 5" />
+              <circle cx={xs(i)} cy={Y1 - 18} r="12" fill={i === idx ? ORO : "#1A1F27"} stroke={ORO} strokeWidth="2" />
+              <text x={xs(i)} y={Y1 - 14} textAnchor="middle" fontSize="12" fontWeight="800" fill={i === idx ? "#1A1F27" : ORO}>{numeros[i]}</text>
+            </g> : null)}
+            <circle cx={Math.min(X1, Math.max(X0, cx))} cy={ys(mes[ci].entra)} r="6" fill={AZUL} />
+            <circle cx={Math.min(X1, Math.max(X0, cx))} cy={ys(mes[ci].sale)} r="6" fill={ROJA} />
+          </svg>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginTop: 8 }}>
+            {boton(tx("← Año anterior", "← Previous year"), () => { setAuto(false); ir(idx - 1); }, false)}
+            {boton(fin ? tx("Volver a empezar", "Start over") : tx(`Siguiente: ${mes[idx + 1].anio} →`, `Next: ${mes[idx + 1].anio} →`), () => { if (fin) { cRef.current = 0; setC(0); setAuto(false); ir(0); } else ir(idx + 1); }, true)}
+            {boton(auto ? tx("Pausar", "Pause") : tx("Reproducir solo", "Play on its own"), () => setAuto((a) => !a), false)}
+            <span style={{ fontSize: 13, color: INF.tx2 }}>{tx(`Año ${idx + 1} de ${N}`, `Year ${idx + 1} of ${N}`)}</span>
+            {onCerrar ? <button type="button" onClick={onCerrar} style={{ marginLeft: "auto", minHeight: 44, background: "none", border: "none", color: INF.tx2, fontSize: 13, cursor: "pointer", textDecoration: "underline" }}>{tx("Ver la gráfica completa", "See the full chart")}</button> : null}
+          </div>
+        </div>
+        <div style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div key={idx} style={{ border: `1px solid ${ORO}`, borderRadius: 16, padding: 18, display: "flex", flexDirection: "column", gap: 10, animation: "fpHistEntra .6s ease both" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span style={{ flex: "none", width: 30, height: 30, borderRadius: "50%", background: ORO, color: "#1A1F27", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13 }}>{numeros[idx] || "·"}</span>
+              <span style={{ fontSize: 13, color: INF.txDorado, fontWeight: 600 }}>{m.anio} · {tx("Qué pasa este año", "What happens this year")}</span>
+            </div>
+            <div style={{ fontSize: 19, fontWeight: 700, lineHeight: 1.25, color: INF.tx }}>{titulo}</div>
+            {h.slice(0, 4).map((x, k) => <div key={k} style={{ display: "flex", gap: 8, fontSize: 13.5, lineHeight: 1.5, color: INF.tx2 }}><span style={{ flex: "none", width: 6, height: 6, marginTop: 8, borderRadius: "50%", background: ORO }} /><span>{x.texto}</span></div>)}
+            {h.length > 4 ? <div style={{ fontSize: 12, color: INF.tx2 }}>{tx(`y ${h.length - 4} más en la lista de abajo`, `and ${h.length - 4} more in the list below`)}</div> : null}
+            <div style={{ paddingTop: 10, borderTop: "1px solid var(--fp-raised)", fontSize: 13.5, lineHeight: 1.5, color: INF.txOk }}>{efectoDelAnio(m, prev)}{netos[idx] != null ? ` ${tx(`Patrimonio neto al terminar el año: ${fmM(netos[idx])}.`, `Net worth at year end: ${fmM(netos[idx])}.`)}` : ""}</div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <div style={{ fontSize: 12, color: INF.tx2, marginBottom: 4 }}>{tx("El hilo de tu historia", "The thread of your story")}</div>
+            {mes.slice(0, idx + 1).map((x, i) => <button key={x.anio} type="button" onClick={() => { setAuto(false); ir(i); }} style={{ display: "flex", gap: 10, alignItems: "flex-start", textAlign: "left", background: "none", border: "none", padding: "5px 0", cursor: "pointer", color: i === idx ? INF.tx : INF.tx2, fontSize: 13, lineHeight: 1.4 }}>
+              <span style={{ flex: "none", width: 9, height: 9, marginTop: 4, borderRadius: "50%", background: i === idx ? ORO : "var(--fp-line)" }} /><span><b>{x.anio}</b> · {corto(i)}</span></button>)}
+          </div>
+        </div>
+      </div>
+      <style>{"@keyframes fpHistEntra{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}"}</style>
+    </div>
+  );
+}
