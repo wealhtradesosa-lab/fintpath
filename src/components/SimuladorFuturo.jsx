@@ -845,7 +845,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
 
   return (
     <div>
-      <PageHeader label={tx("Simulador · futuro", "Simulator · next year")} title={tx("¿Me alcanza con la vida que viene?", "Will my money cover the year ahead?")}
+      <PageHeader label={paso === "resultado" ? tx(`Resultado ${año}`, `Result ${año}`) : tx(`Ajusta ${año}`, `Adjust ${año}`)} title={tx("¿Me alcanza con la vida que viene?", "Will my money cover the year ahead?")}
         subtitle={tx(`Tu vida de hoy proyectada a ${año}, con los cambios que sabes que vienen. Tus datos reales no se tocan.`, `Your life today projected to ${año}, with the changes you know are coming. Your real data isn't touched.`)} />
 
       {/* ── Tu año entrante ── */}
@@ -896,8 +896,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         {/* ── Dos secciones: ajustar y ver cómo queda ── */}
         <div role="tablist" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10, marginBottom: 16 }}>
           {[
-            ["ajustar", tx(`1 · Ajusta tu ${año}`, `1 · Adjust your ${año}`), tx("Qué cuenta, cuánto vale y lo que cambia", "What counts, how much, and what changes")],
-            ["resultado", tx(`2 · Cómo queda tu ${año}`, `2 · How your ${año} turns out`), tx("La respuesta, la barra de bienestar y las gráficas", "The answer, the wellbeing bar and the charts")],
+            ["resultado", tx(`Resultado ${año}`, `Result ${año}`), tx("La respuesta, la barra de bienestar y las gráficas", "The answer, the wellbeing bar and the charts")],
+            ["ajustar", tx(`Ajusta ${año}`, `Adjust ${año}`), tx("Qué cuenta, cuánto vale y lo que cambia", "What counts, how much, and what changes")],
           ].map(([id, t, sub]) => {
             const a = paso === id;
             return (
@@ -911,7 +911,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         </div>
         {/* Tira fija: el resultado a la vista mientras se edita abajo (10-oct-2026,
             Santiago: "uno le da Terminar y como que no pasa nada"). */}
-        {/* 5-nov-2026 (auditoría móvil): abajo, no arriba; arriba tapaba la barra de la app. */}{(paso === "ajustar" || !veredictoVisible) && <div role="button" tabIndex={0} onClick={() => setPaso("resultado")} onKeyDown={(e) => { if (e.key === "Enter") setPaso("resultado"); }} title={tx("Ver cómo queda", "See how it turns out")} style={{ cursor: "pointer", position: "fixed", bottom: "max(12px, env(safe-area-inset-bottom))", left: "50%", transform: "translateX(-50%)", width: "min(720px, calc(100vw - 32px))", zIndex: 500, padding: "8px 12px", background: C.surface, border: `1px solid ${vista.queda >= 0 ? Cα.ok25 : "rgba(255,80,0,0.25)"}`, borderRadius: R.md, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, boxShadow: "0 6px 20px rgba(0,0,0,0.35)" }}>
+        {/* 5-nov-2026 (auditoría móvil): abajo, no arriba; arriba tapaba la barra de la app. */}{(paso === "ajustar" || !veredictoVisible) && <div role="button" tabIndex={0} onClick={() => setPaso("resultado")} onKeyDown={(e) => { if (e.key === "Enter") setPaso("resultado"); }} title={tx(`Ver Resultado ${año}`, `See Result ${año}`)} style={{ cursor: "pointer", position: "fixed", bottom: "max(12px, env(safe-area-inset-bottom))", left: "50%", transform: "translateX(-50%)", width: "min(720px, calc(100vw - 32px))", zIndex: 500, padding: "8px 12px", background: C.surface, border: `1px solid ${vista.queda >= 0 ? Cα.ok25 : "rgba(255,80,0,0.25)"}`, borderRadius: R.md, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, boxShadow: "0 6px 20px rgba(0,0,0,0.35)" }}>
           <div style={{ ...F.caption, minWidth: 0 }}>
             <b style={{ color: C.text }}>{foco ? `${mesL(foco.mes)} ${año}` : tx(`Mes típico ${año}`, `Typical month ${año}`)}</b> · {cambios.length} {cambios.length === 1 ? tx("cambio", "change") : tx("cambios", "changes")}
           </div>
@@ -1601,7 +1601,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         </div>
 
         <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 16 }}>
-          <button type="button" style={btn(true)} onClick={() => { setPaso("resultado"); if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" }); }}>{tx(`Ver cómo queda tu ${año} →`, `See how your ${año} turns out →`)}</button>
+          <button type="button" style={btn(true)} onClick={() => { setPaso("resultado"); if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" }); }}>{tx(`Ver Resultado ${año} →`, `See Result ${año} →`)}</button>
         </div>
         </>)}
       </>)}

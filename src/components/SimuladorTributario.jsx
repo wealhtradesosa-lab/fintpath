@@ -712,7 +712,7 @@ export default function SimuladorTributario({ trm, user, onNavigate, onUpdate })
         };
 
         const pgMap = { ingreso: "ing", gasto: "gas", deuda: "deu", inversion: "inv", owner: "set" };
-        const pgLabel = { ingreso: "Ingresos", gasto: "Egresos", deuda: "Deudas", inversion: "Patrimonio", owner: "Config" };
+        const pgLabel = { ingreso: "Ingresos", gasto: "Gastos", deuda: "Deudas", inversion: "Patrimonio", owner: "Config" };
 
         // Agrupar warnings duplicados (mismo code + mismo itemType).
         // Ejemplo: 3 arriendos separados generan 3 warnings

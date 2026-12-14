@@ -489,7 +489,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const filaTerminaSimple = (x, campo, etq) => { const dato = !x.key && x.dato ? x.dato : null, key = x.key || dato, raw = key ? (cfg[campo] || {})[key] : null,
       finDato = key ? (finD[campo === "ingresosTerminan" ? "ingresos" : "gastos"] || {})[key] || null : null,
       fin = raw === "sigue" ? null : (Number(raw) || finDato || null), finDePagina = !!fin && !(Number(raw) > 0),
-      pagina = campo === "ingresosTerminan" ? "Ingresos" : "Egresos";
+      pagina = campo === "ingresosTerminan" ? "Ingresos" : "Gastos";
     const quitarFin = () => pon((p) => { const o = { ...(p[campo] || {}) }; if (finDato) o[key] = "sigue"; else delete o[key]; return { [campo]: o }; });
     const tipoF = campo === "ingresosTerminan" ? "ingreso" : "gasto", itF = key ? (tipoF === "ingreso" ? mapa.ingresos : mapa.gastos).find((q) => q.key === key) : null, abiertaI = !!itF && puedeDatos && fic && fic.tipo === tipoF && fic.id === x.id;
     const fu = !x.key ? futDeFila(x, campo) : null, rangoFu = (d, h) => (h ? tx(`de ${AN[d - 1] || ""} a ${AN[h - 1] || ""}`, `${AN[d - 1] || ""}–${AN[h - 1] || ""}`) : tx(`desde ${AN[d - 1] || ""}`, `from ${AN[d - 1] || ""}`));
@@ -542,7 +542,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const mensualPagina = (it) => (it ? montoPromedioMensual({ ...it, desdeAnio: undefined, hastaAnio: undefined }) * (String(it.moneda || "").toUpperCase() === "USD" ? (trmUsable(user.trm) || 0) : 1) : 0);
   const filaTermina = (x, campo, etq) => { const dato = !x.key && x.dato ? x.dato : null, key = x.key || dato;
     if (!key || demo) return filaTerminaSimple(x, campo, etq);
-    const esG = campo === "gastosTerminan", pagina = esG ? "Egresos" : "Ingresos", tipoF = esG ? "gasto" : "ingreso", hoyCampo = esG ? "gastoHoy" : "ingresoHoy";
+    const esG = campo === "gastosTerminan", pagina = esG ? "Gastos" : "Ingresos", tipoF = esG ? "gasto" : "ingreso", hoyCampo = esG ? "gastoHoy" : "ingresoHoy";
     const it = itemDe(key, esG), itF = (esG ? mapa.gastos : mapa.ingresos).find((q) => q.key === key) || null, abiertaI = !!itF && puedeDatos && fic && fic.tipo === tipoF && fic.id === x.id;
     // Fin que trae la página: la fecha de fin y, en lo que empieza más adelante, «¿Hasta qué año?». t = año en que ya no está.
     const finA = (finD[esG ? "gastos" : "ingresos"] || {})[key] || null, hA = dato ? Math.round(Number(it && it.hastaAnio)) || 0 : 0;
