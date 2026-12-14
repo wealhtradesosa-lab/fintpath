@@ -18,6 +18,7 @@ import { C } from "../lib/designTokens.js";
 import SimToggleInfo from "./SimToggleInfo";
 import PageHeader from "./PageHeader";
 import { fiscalCodeParaTipo } from "../lib/invFiscalCode.js";
+import { CLASIFICACIONES, clasificacionIngreso, clasificacionPorTipo } from "../lib/clasificacionIngreso.js";
 import FechaFin, { FechaInicio, inicioParaGuardar, finParaGuardar } from "./FechaFin.jsx";
 import { planParaGuardar, claveUnidad, aplicarAportesDelAnio } from "../lib/planActivo.js";
 import { conexionesActivo, disponiblesParaConectar } from "../lib/conexionesActivo.js";
@@ -510,6 +511,8 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       hastaMes: ing && ing.hastaMes ? String(ing.hastaMes) : "12",
       mesPago: ing && ing.mesPago ? String(ing.mesPago) : "12",
       ingresoNombre: ing ? (ing.nombre || "") : "",
+      // 14-dic-2026: clasificación que escogió el usuario para el ingreso ("" = la que supone la app por el tipo).
+      ingresoClasificacion: ing && ing.clasificacion ? ing.clasificacion : "",
       aportesPlan: [
         ...(inv.aportes || []).filter((a) => a && Number(a.año) === new Date().getFullYear()).map((a) => ({ anio: String(a.año), mes: String(a.mes), monto: String(a.monto), apId: a.id })),
         ...(Array.isArray(inv.aportesPlan) ? inv.aportesPlan : []).filter((x) => Number(x.anio) > new Date().getFullYear()).map((x) => ({ anio: String(x.anio), monto: String(x.monto) })),
@@ -602,7 +605,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       onSyncUnidades(idActivo, (form.unidades || []).filter((u) => (parseFloat(u.valor) || 0) > 0).map((u, k) => {
         const d = Math.max(1, Math.min(12, parseInt(u.desde) || 1)), h = Math.max(d, Math.min(12, parseInt(u.hasta) || 12));
         return { id: u.id, variable: !!u.variable, nombre: String(u.nombre || "").trim() || `Unidad ${k + 1}`, activoId: idActivo, desdePatrimonio: true, unidad: true, owner: form.owner || "", moneda: u.moneda || "COP", sim: true, tipo: "fijo",
-          categoria: "Arriendo", fiscalCode: esPart ? "DIV_ART49_GRAVADOS" : "NOL_ARRIENDO_INMUEBLE", mensual: Math.round(parseFloat(u.valor) || 0), frecuencia: "mensual", mesPago: 1,
+          ...(() => { const c = form.ingresoClasificacion ? clasificacionIngreso(form.tipo, form.ingresoClasificacion) : { categoria: "Arriendo", fiscalCode: esPart ? "DIV_ART49_GRAVADOS" : "NOL_ARRIENDO_INMUEBLE" }; return { categoria: c.categoria, fiscalCode: c.fiscalCode, clasificacion: c.clasificacion }; })(), mensual: Math.round(parseFloat(u.valor) || 0), frecuencia: "mensual", mesPago: 1,
           desdeMes: d, hastaMes: h, vigenciaModo: d === 1 && h === 12 ? undefined : "limitada",
           // Codex (PR 202): con varias unidades, cada renta conserva su año salvo que lo cambies aquí.
           ...(form._desdeAnioTocado ? inicioParaGuardar(form) : {}), ...(form._finTocado ? finParaGuardar(form) : {}) };
@@ -621,8 +624,8 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
         const nombre = form.ingresoNombre || `${esInmueble ? "Renta" : esParticipacion ? "Dividendos" : "Rendimiento"} — ${updated.n || "activo"}`;
         if (mensual > 0) onSyncIngreso(idActivo, {
           nombre, activoId: idActivo, desdePatrimonio: true, owner: form.owner || "", moneda: form.modo === "tasa" ? (form.moneda || "COP") : (form.rentaMoneda || "COP") /* 6-dic-2026: por tasa, la renta sale del valor del activo y va en su moneda */, sim: true, tipo: "fijo", _absorber: form._absorber || [],
-          categoria: esInmueble ? "Arriendo" : esParticipacion ? "Dividendos" : "Rentas de capital",
-          fiscalCode: esInmueble ? "NOL_ARRIENDO_INMUEBLE" : esParticipacion ? "DIV_ART49_GRAVADOS" : "CAP_RENDIMIENTO_GENERICO",
+          // 14-dic-2026: si el usuario escogió cómo se clasifica, manda eso; si no, lo de siempre según el tipo.
+          ...(() => { const c = clasificacionIngreso(form.tipo, form.ingresoClasificacion); return { categoria: c.categoria, fiscalCode: c.fiscalCode, clasificacion: c.clasificacion }; })(),
           mensual, capital: form.modo === "tasa" ? va : undefined, tasa: form.modo === "tasa" ? tasa : undefined, tasaModo: form.modo === "tasa" ? "anual" : undefined, recibePct: form.modo === "tasa" ? recibe : undefined,
           frecuencia: montosT ? "variable" : vigencia === "anual" ? "anual" : "mensual", mesPago: vigencia === "anual" ? Math.max(1, Math.min(12, parseInt(form.mesPago) || 12)) : 1,
           desdeMes: montosT ? (montosT.findIndex((x) => x > 0) + 1 || 1) : desde, hastaMes: montosT ? (montosT.some((x) => x > 0) ? 12 - [...montosT].reverse().findIndex((x) => x > 0) : 12) : hasta,
@@ -999,6 +1002,13 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                 {/* 9-dic-2026 (Santiago: "¿dónde va el ingreso o renta?, ¿a partir de qué año?, ¿y hasta cuándo?"): con «No» no se veía que ahí está. */}
                 {form.genera !== "si" && <div style={{fontSize:12,color:T.txt3,marginBottom:10,lineHeight:1.5}}>Si los ingresos empiezan más adelante (por ejemplo, en 2027), marca <b>Sí</b> e indica el monto, el año de inicio y el de finalización.</div>}
                 {form.genera === "si" && (<>
+                  {/* 14-dic-2026 (Santiago: «cada activo que genere un ingreso debería poder especificarse cómo se clasifica»;
+                      «que al abrir la ficha uno pueda reclasificar con facilidad»). Arriba, a la vista apenas se dice que sí. */}
+                  <div data-testid="inv-clasificacion">
+                    <In l="¿Cómo se clasifica este ingreso?" value={form.ingresoClasificacion || ""} onChange={(v) => setForm((p) => ({ ...p, ingresoClasificacion: v }))}
+                      options={[{ v: "", l: `${(CLASIFICACIONES.find((c) => c.v === clasificacionPorTipo(form.tipo).v) || {}).l || "Rendimiento"} (la que supone la app por el tipo)` }, ...CLASIFICACIONES.map((c) => ({ v: c.v, l: c.l }))]} />
+                    <div style={{ fontSize: 11, color: T.txt3, marginTop: -6, marginBottom: 10, lineHeight: 1.5 }}>Define cómo se calcula el impuesto de este ingreso en toda la app. Por ejemplo, un fondeo de créditos paga intereses, no dividendos.</div>
+                  </div>
                   {/* 22-nov-2026 (Santiago: "Puerto Madero tiene varias propiedades, unas rentan un valor,
                       otras otro, algunas solo unos meses; esa parte es compleja"). Un inmueble puede
                       tener varias unidades que rentan por separado: se cargan aquí mismo, cada una con
