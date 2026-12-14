@@ -539,6 +539,16 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     if (!esG) { const l = user.ingresos || []; for (let k = 0; k < l.length; k++) if (l[k] && claveIngreso(l, k) === key) return l[k]; return null; }
     for (const [cat, items] of Object.entries(user.gastos || user.gas || {})) for (let k = 0; k < (items || []).length; k++) if (items[k] && claveGasto(cat, items, k) === key) return items[k];
     return null; };
+  // Dónde está en tus páginas, para poder cambiar también allá la fecha de fin (14-dic-2026: «debería avisar que debe cambiar en Ingresos»).
+  const lugarDe = (key, esG) => { if (!key) return null;
+    if (!esG) { const l = user.ingresos || []; for (let k = 0; k < l.length; k++) if (l[k] && claveIngreso(l, k) === key) return { k }; return null; }
+    for (const [cat, items] of Object.entries(user.gastos || user.gas || {})) for (let k = 0; k < (items || []).length; k++) if (items[k] && claveGasto(cat, items, k) === key) return { cat, k };
+    return null; };
+  const ponFinEnPagina = (key, esG, ultimoAnio) => { const lu = lugarDe(key, esG); if (!lu || !onDatos) return false;
+    const cambia = (q) => { const o = { ...q }; delete o.finAnio; delete o.finMes; delete o.hastaAnio; if (ultimoAnio) { o.finAnio = ultimoAnio; o.finMes = 12; if (q.hastaAnio || q.desdeAnio) o.hastaAnio = ultimoAnio; } return o; };
+    if (!esG) onDatos("ingresos", (user.ingresos || []).map((q, j) => (j === lu.k ? cambia(q) : q)));
+    else { const todo = user.gastos || user.gas || {}; onDatos(user.gastos ? "gastos" : "gas", { ...todo, [lu.cat]: (todo[lu.cat] || []).map((g, j) => (j === lu.k ? cambia(g) : g)) }); }
+    return true; };
   const mensualPagina = (it) => (it ? montoPromedioMensual({ ...it, desdeAnio: undefined, hastaAnio: undefined }) * (String(it.moneda || "").toUpperCase() === "USD" ? (trmUsable(user.trm) || 0) : 1) : 0);
   const filaTermina = (x, campo, etq) => { const dato = !x.key && x.dato ? x.dato : null, key = x.key || dato;
     if (!key || demo) return filaTerminaSimple(x, campo, etq);
@@ -554,18 +564,21 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     const valEsc = cHoy != null ? Number(cHoy) || 0 : orig, cambiado = raw != null || cHoy != null || !!cAn;
     const rango = lastJ < startJ ? tx("no entra en este escenario", "not in this scenario") : startJ === 0 && lastJ === N - 1 ? tx("todos los años", "every year") : tx(`de ${AN[startJ]} a ${AN[lastJ]}`, `${AN[startJ]}–${AN[lastJ]}`);
     const linea = <>{`${plata(valEsc)} ${tx("al mes en pesos de hoy", "a month in today's money")} · ${rango}`}{cAn ? ` · ${tx(`desde ${AN[(Number(cAn.desde) || 1) - 1]}: ${plata(Number(cAn.mensual) || 0)} al mes`, `from ${AN[(Number(cAn.desde) || 1) - 1]}: ${plata(Number(cAn.mensual) || 0)}/mo`)}` : ""}
-      {cambiado ? <> · <b style={{ color: C.am }}>{tx("Cambiado en este escenario", "Changed in this scenario")}</b></> : null}</>;
+      {cambiado ? <> · <b style={{ color: C.am }}>{tx("Cambiado en este escenario", "Changed in this scenario")}</b></> : finPag && finEf === finPag ? ` · ${tx(`termina en ${AN[finPag - 2] || AN[0]} porque así está en tu página ${pagina}; para verlo más años, toca Editar`, `ends in ${AN[finPag - 2] || AN[0]} as set on your ${pagina} page; tap Edit to extend it`)}` : null}</>;
     const abierto = edF && edF.key === key;
-    const abrir = () => setEdF({ key, val: miles(Math.round(valEsc)), desde: cAn ? String(cAn.desde) : "1", hasta: lastJ >= N - 1 ? "fin" : String(Math.max(startJ, lastJ)) });
+    const abrir = () => setEdF({ key, pagina: !!onDatos && !!lugarDe(key, esG), val: miles(Math.round(valEsc)), desde: cAn ? String(cAn.desde) : "1", hasta: lastJ >= N - 1 ? "fin" : String(Math.max(startJ, lastJ)) });
     const guardar = () => { const val = Math.max(0, leer(edF.val)), desde = Number(edF.desde) || 1, hasta = edF.hasta;
+      const enPagina = !!edF.pagina && ponFinEnPagina(key, esG, hasta === "fin" ? null : Number(AN[Number(hasta)]));
       pon((p) => { const h = { ...(p[hoyCampo] || {}) }, cg = { ...(p.gastoCambia || {}) }, te = { ...(p[campo] || {}) };
         delete h[key]; delete cg[key];
         if (esG && !dato && desde > 1) cg[key] = { desde, mensual: val }; else if (Math.abs(val - orig) >= 1) h[key] = val;
         const endT = hasta === "fin" ? null : Number(hasta) + 2;
-        if (endT == null || endT > N) { if (finPag) te[key] = "sigue"; else delete te[key]; }
+        if (enPagina) delete te[key]; // la fecha queda en tu página y vale para todos los escenarios
+        else if (endT == null || endT > N) { if (finPag) te[key] = "sigue"; else delete te[key]; }
         else if (finPag && endT === finPag) delete te[key]; else te[key] = endT;
         return esG ? { [hoyCampo]: h, gastoCambia: cg, [campo]: te } : { [hoyCampo]: h, [campo]: te }; });
-      setEdF(null); setHecho(tx(`Listo: guardaste ${x.nombre} en este escenario. Tu página ${pagina} no cambia.`, `Done: ${x.nombre} saved in this scenario. Your ${pagina} page doesn't change.`)); };
+      setEdF(null); setHecho(enPagina ? tx(`Listo: cambiaste en tu página ${pagina} hasta qué año va ${x.nombre}. Vale para todos tus escenarios.`, `Done: you changed the end year of ${x.nombre} on your ${pagina} page. It applies to all scenarios.`)
+        : tx(`Listo: guardaste ${x.nombre} en este escenario. Tu página ${pagina} no cambia.`, `Done: ${x.nombre} saved in this scenario. Your ${pagina} page doesn't change.`)); };
     const volver = () => { pon((p) => { const h = { ...(p[hoyCampo] || {}) }, cg = { ...(p.gastoCambia || {}) }, te = { ...(p[campo] || {}) }; delete h[key]; delete cg[key]; delete te[key];
         return esG ? { [hoyCampo]: h, gastoCambia: cg, [campo]: te } : { [hoyCampo]: h, [campo]: te }; });
       setEdF(null); setHecho(tx(`Listo: ${x.nombre} quedó como en tu página ${pagina}, con su valor y sus años.`, `Done: ${x.nombre} is back to your ${pagina} page.`)); };
@@ -583,7 +596,10 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
         <Campo etiqueta={tx("¿Desde qué año?", "From which year?")}><div style={{ fontSize: 14, color: C.tx, minHeight: 44, display: "flex", alignItems: "center" }}>{dato ? tx(`${AN[startJ]} · lo cambias en tu página ${pagina}`, `${AN[startJ]} · change it on your ${pagina} page`) : tx(`Desde hoy (${AN[0]})`, `From today (${AN[0]})`)}</div></Campo>
         <Campo etiqueta={tx("¿Hasta qué año?", "Until which year?")}><Sel id={"f10-ed-hasta-" + key} value={edF.hasta} on={(v) => setEdF((e) => ({ ...e, hasta: v }))} ops={[...anios.filter(([j]) => Number(j) < N - 1), ["fin", tx(`Hasta el final (${AN[N - 1]})`, `Until the end (${AN[N - 1]})`)]]} /></Campo>
       </div>
-      {finPag ? <div style={{ fontSize: 12, color: C.tx2 }}>{tx(`En tu página ${pagina} termina en ${AN[finPag - 2] || AN[0]}. Aquí lo cambias solo para este escenario.`, `On your ${pagina} page it ends in ${AN[finPag - 2] || AN[0]}. Here you change it only for this scenario.`)}</div> : null}
+      {finPag ? <div style={{ fontSize: 13, color: C.tx, lineHeight: 1.5 }}>{tx(`En tu página ${pagina} termina en ${AN[finPag - 2] || AN[0]}.`, `On your ${pagina} page it ends in ${AN[finPag - 2] || AN[0]}.`)}</div> : null}
+      {onDatos && lugarDe(key, esG) ? <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 13, color: C.tx, lineHeight: 1.5, cursor: "pointer" }}>
+        <input type="checkbox" checked={!!edF.pagina} onChange={(ev) => setEdF((e) => ({ ...e, pagina: ev.target.checked }))} style={{ width: 20, height: 20, marginTop: 1 }} />
+        <span>{tx(`Cambiar también en mi página ${pagina} hasta qué año va (vale para todos los escenarios).`, `Also change the end year on my ${pagina} page (applies to all scenarios).`)}<br /><span style={{ color: C.tx2, fontSize: 12 }}>{tx("Sin marcar, el cambio queda solo en este escenario.", "Unchecked, the change stays in this scenario only.")}</span></span></label> : null}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", borderTop: `1px solid ${C.bd2}`, paddingTop: 12 }}>
         <button type="button" style={btn1} onClick={guardar}>{tx("Guardar", "Save")}</button>
         <button type="button" style={btn2} onClick={() => setEdF(null)}>{tx("Cancelar", "Cancel")}</button>
