@@ -171,14 +171,38 @@ export function opcionesCostos(u, resp, owner) {
  * (arriendo de inmuebles 3,5 %, rendimientos e intereses 7 %). Se resta del impuesto al declarar y baja el anticipo.
  */
 export const RETENCION_TIPICA = { arriendo: 0.035, capital: 0.07 };
-// Si el ingreso viene de Ingresos, manda la retención configurada allí (aplica o no, y su tasa): un dato, un lugar.
-export const retencionDeFila = (it, nat, desdeIngresos) => {
-  if (!it || it.tipo === "noRenta") return 0;
-  if (it.retencion != null && it.retencion !== "") return num(it.retencion);
-  if (nat) return 0;
-  if (desdeIngresos && desdeIngresos.tasa != null) return num(it.monto) * num(desdeIngresos.tasa);
-  return num(it.monto) * (RETENCION_TIPICA[it.tipo] || 0);
+/**
+ * 14-dic-2026 (Santiago: «el sistema no será capaz de estimar la retención… que diga que según la ley tal sobre arriendo
+ * es x %, que se valide con el contador, y si uno quiere cambiarla, que lo haga»). Tarifas de ley por tipo de ingreso.
+ * Solo retiene quien es agente retenedor (empresas, plataformas, el Estado): un huésped o una persona no retiene nada.
+ */
+export const RETENCION_LEY = {
+  arriendo: { tasa: 0.035, que: "arriendo de inmuebles", norma: "DUR 1625 de 2016, art. 1.2.4.10.6" },
+  hospedaje: { tasa: 0.035, que: "servicios de hotelería y hospedaje", norma: "DUR 1625 de 2016" },
+  capital: { tasa: 0.07, que: "intereses y rendimientos financieros", norma: "DUR 1625 de 2016" },
 };
+export const esHospedaje = (it) => /renta\s*corta|airbnb|booking|hu[eé]sped|hosped|hotel/i.test(String(it?.nombre || ""));
+export const pagadorDe = (it) => it?.pagador || (esHospedaje(it) ? "personas" : "empresa");
+/** De dónde sale la retención de un renglón: la tuya > personas (0) > la configurada en Ingresos > la de ley. */
+export function fuenteRetencion(it, nat, desdeIngresos) {
+  if (!it || it.tipo === "noRenta") return { valor: 0, origen: "ninguna" };
+  if (it.retencion != null && it.retencion !== "") return { valor: num(it.retencion), origen: "tuya" };
+  if (nat) return { valor: 0, origen: "ninguna" };
+  if (pagadorDe(it) === "personas") return { valor: 0, origen: "personas" };
+  if (desdeIngresos && desdeIngresos.tasa != null) return { valor: num(it.monto) * num(desdeIngresos.tasa), origen: "ingresos", tasa: num(desdeIngresos.tasa) };
+  const ley = RETENCION_LEY[esHospedaje(it) ? "hospedaje" : it.tipo];
+  return ley ? { valor: num(it.monto) * ley.tasa, origen: "ley", ...ley } : { valor: 0, origen: "ninguna" };
+}
+export const retencionDeFila = (it, nat, desdeIngresos) => fuenteRetencion(it, nat, desdeIngresos).valor;
+/** El porqué de una retención, en una línea. */
+export function textoRetencion(f) {
+  const p = (t) => `${(t * 100).toLocaleString("es-CO", { maximumFractionDigits: 2 })} %`;
+  if (f.origen === "tuya") return "La que escribiste.";
+  if (f.origen === "personas") return "Te pagan personas o huéspedes: no te retienen.";
+  if (f.origen === "ingresos") return `${p(f.tasa)}, la que tiene este ingreso en Ingresos. Valídala con tu contador.`;
+  if (f.origen === "ley") return `Estimada por ley: ${p(f.tasa)} sobre ${f.que} (${f.norma}). Valídala con tu contador o tus certificados.`;
+  return "Sin retención.";
+}
 
 /** Gastos de una fila: lo que escribió el usuario manda; si no escribió nada, los gastos conectados a su activo. */
 export const costosDeFila = (it, auto) => (it && it.costos != null && it.costos !== "" ? num(it.costos) : num(auto?.[it?.id]?.monto));
@@ -193,7 +217,12 @@ export function listaVigente(u, owner, resp = {}) {
   const desdeIngresos = lista2026DesdeIngresos(u, owner?.id);
   if (owner?.type === "juridica" && resp.manual !== true && desdeIngresos.length) {
     const previo = Object.fromEntries((guardada || []).filter((x) => x && x.id).map((x) => [x.id, x]));
-    return desdeIngresos.map((x) => { const p = previo[x.id]; return p && p.retencion != null && p.retencion !== "" ? { ...x, retencion: p.retencion } : x; });
+    return desdeIngresos.map((x) => { const p = previo[x.id]; if (!p) return x;
+      const y = { ...x };
+      if (p.retencion != null && p.retencion !== "") y.retencion = p.retencion;
+      if (p.pagador) y.pagador = p.pagador;
+      return y;
+    });
     // Solo se conserva la retención (se ve y se edita en la tarjeta). Los costos escritos a mano en la lista vieja no:
     // aquí los costos salen de Gastos, y un número que no se ve no puede seguir restando.
   }

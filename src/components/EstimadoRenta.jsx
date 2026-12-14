@@ -7,7 +7,7 @@ import {
   impuestoDividendos, calculosGODelTitular, revisarTitular, pct, mm, impuestoDeclarado, retencionDeclarada, saldoDeclarado,
 } from "../lib/rentaDesdeDeclaracion.js";
 import { TIPOS_INGRESO, tipoDeCategoria } from "../lib/rentaDesdeDeclaracion.js";
-import { serieHistorial, origenIngresos, lista2026DesdeIngresos, listaVigente, opcionesCostos, retencionDeFila } from "../lib/rentaDesdeDeclaracion.js";
+import { serieHistorial, origenIngresos, lista2026DesdeIngresos, listaVigente, opcionesCostos, retencionDeFila, fuenteRetencion, textoRetencion, pagadorDe, CATS_OPERATIVAS } from "../lib/rentaDesdeDeclaracion.js";
 import { Linea, Grafica } from "./RentaUI";
 import { mesesDePago } from "../lib/impuestoReferente";
 import { textoFechaPago } from "./NotaFuenteImpuesto";
@@ -445,9 +445,16 @@ function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
               <div key={x.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", padding: "6px 0", borderTop: `1px solid ${C.border}` }}>
                 <div style={{ flex: "1 1 220px", minWidth: 0 }}>
                   <div style={{ fontSize: 14, color: x.tipo === "noRenta" ? C.muted : C.text }}>{x.nombre}</div>
-                  <div style={F.caption}>{x.tipo === "noRenta" ? "Dividendos no gravados: se declaran, no suman a la renta" : `Retención estimada ${mm(retencionDeFila(x, false, e.retTasas?.[x.id]))}`}</div>
+                  {x.tipo === "noRenta"
+                    ? <div style={F.caption}>Dividendos no gravados: se declaran, no suman a la renta</div>
+                    : (() => { const f = fuenteRetencion(x, false, e.retTasas?.[x.id]); return <div data-testid="er-retencion-origen" style={{ ...F.caption, lineHeight: 1.45 }}>Retención {mm(f.valor)} · {textoRetencion(f)}</div>; })()}
                 </div>
                 <div style={{ fontSize: 14, fontVariantNumeric: "tabular-nums" }}>{mm(x.monto)}</div>
+                {x.tipo !== "noRenta" && <div style={{ flex: "0 1 170px" }}><Campo label="¿Quién te paga?">
+                  <select style={sel_} value={pagadorDe(x)} onChange={(ev) => upd(x.id, { pagador: ev.target.value })} aria-label={`Quién paga ${x.nombre}`}>
+                    <option value="empresa">Una empresa o plataforma</option>
+                    <option value="personas">Personas o huéspedes</option>
+                  </select></Campo></div>}
                 {x.tipo !== "noRenta" && <div style={{ flex: "0 1 200px" }}><Campo label="Retención real (si la sabes)"><Plata value={x.retencion} onChange={(v) => upd(x.id, { retencion: v })} /></Campo></div>}
               </div>
             ))}
@@ -466,6 +473,10 @@ function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
       <div style={{ ...card, background: C.surface }}>
         <div style={F.h3}>Gastos de la sociedad que no son de un activo</div>
         <div style={{ ...F.caption, marginBottom: 6 }}>Prende solo los de la operación. Los de la familia (vivienda, colegios, servicios de la casa) vienen apagados: la DIAN no los acepta aunque los pague la sociedad.</div>
+        {(() => { const fam = gen.items.filter((g) => g.on && !CATS_OPERATIVAS.includes(g.cat)); return fam.length ? (
+          <div data-testid="er-aviso-dian" style={{ border: `1px solid ${C.danger}`, borderRadius: R.md, padding: "10px 12px", margin: "4px 0 10px", fontSize: 13, lineHeight: 1.5 }}>
+            <b style={{ color: C.danger }}>Ojo, nota de la DIAN.</b> Prendiste {fam.length} gasto{fam.length > 1 ? "s" : ""} que parece{fam.length > 1 ? "n" : ""} de la familia ({mm(fam.reduce((t, g) => t + g.anual, 0))} al año). Para que un gasto sea deducible debe tener relación de causalidad con la actividad que produce la renta, ser necesario y proporcional (Art. 107 del Estatuto Tributario). Los gastos personales no cumplen eso aunque los pague la sociedad: la DIAN puede rechazarlos y cobrar sanción por inexactitud (Arts. 647 y 648). Préndelos solo si tu contador confirma que son de la operación, por ejemplo vivienda pactada como salario en especie.
+          </div>) : null; })()}
         {gen.items.length ? gen.items.map((g) => (
           <div key={g.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "3px 0" }}>
             {sw(g.on, () => togGeneral(g.key, g.on), `Restar ${g.nombre}`)}
@@ -473,6 +484,7 @@ function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
             <span style={{ fontSize: 13, fontVariantNumeric: "tabular-nums", color: g.on ? C.text : C.muted }}>−{mm(g.anual)}{g.on && <span style={{ ...F.caption, color: C.ok }}> · ahorra {mm(g.anual * 0.35)}</span>}</span>
           </div>)) : <div style={F.caption}>No hay gastos a su nombre marcados como deducibles en Gastos.</div>}
       </div>
+      <div data-testid="er-nota-estimacion" style={{ ...F.caption, lineHeight: 1.5 }}>Este borrador es una estimación con tus datos de FINPATHIA, no una declaración. Las tarifas de retención son las de ley y no sabemos si quien te paga es agente retenedor. Tu contador debe validar cada cifra con tus certificados y soportes antes de declarar ante la DIAN.</div>
       <div style={{ ...F.caption, lineHeight: 1.5 }}>¿Algo no cuadra? Corrígelo en Patrimonio, Ingresos o Gastos y se actualiza aquí. <button type="button" onClick={() => onChange({ manual: true })} style={{ background: "none", border: "none", padding: 0, color: C.muted, textDecoration: "underline", cursor: "pointer", font: "inherit" }}>Prefiero editar la lista a mano</button></div>
     </div>
   );
@@ -1005,7 +1017,7 @@ function Lista2026({ e, r, registrados, onChange, activoDe = () => "" }) {
               <Campo label="Retención que te hacen (en el año)" ayuda="La que te descuentan al pagarte. Se resta del impuesto al declarar y baja el anticipo.">
                 <Plata value={x.retencion} onChange={(v) => upd(x.id, { retencion: v })} />
                 {(x.retencion == null || x.retencion === "") && retencionDeFila(x, false, e.retTasas?.[x.id]) > 0
-                  ? <span data-testid="er-retencion-tipica" style={{ ...F.caption, color: C.muted }}>Estimada: {mm(retencionDeFila(x, false, e.retTasas?.[x.id]))} ({e.retTasas?.[x.id] ? `${(e.retTasas[x.id].tasa * 100).toLocaleString("es-CO", { maximumFractionDigits: 2 })} %, la que tiene este ingreso en Ingresos` : x.tipo === "arriendo" ? "3,5 %, lo típico en arriendo de inmuebles" : "7 %, lo típico en rendimientos e intereses"}). Corrígela con tus certificados.</span>
+                  ? <span data-testid="er-retencion-tipica" style={{ ...F.caption, color: C.muted }}>{mm(retencionDeFila(x, false, e.retTasas?.[x.id]))} · {textoRetencion(fuenteRetencion(x, false, e.retTasas?.[x.id]))}</span>
                   : (x.retencion == null || x.retencion === "") ? <span style={{ ...F.caption, color: C.muted }}>Escribe la que te hacen, si te hacen.</span> : null}
               </Campo>) : null}
             <div style={{ paddingTop: 37 }}><button type="button" onClick={() => guardar(lista.filter((y) => y.id !== x.id))} style={{ width: "100%", height: 42, borderRadius: R.md, border: `1px solid ${C.border}`, background: "transparent", color: C.danger, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>Ya no lo recibo</button></div>
