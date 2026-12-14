@@ -32,8 +32,8 @@ import { STANDARD_DEDUCTION, US_LIMITS, US_TAX_YEAR, federalTax } from "../lib/j
 // 1-jul a 31-dic: 76 ¢ negocio / 23,5 ¢ médico (IRB 2026-29,
 // https://www.irs.gov/irb/2026-29_irb ; https://www.irs.gov/tax-professionals/standard-mileage-rates).
 // Caridad sigue en 14 ¢ (fijo por ley). Las millas se separan por semestre en
-// deduccionMillaje(); si el usuario no dice cuántas fueron del 2.º semestre se
-// reparten mitad y mitad.
+// deduccionMillaje(); si el usuario deja vacío cuántas fueron del 2.º semestre
+// se reparten mitad y mitad (un 0 escrito sí cuenta: todo fue del 1.er semestre).
 // Millaje 2027: el IRS lo publica en diciembre; mientras tanto se usa la última
 // tarifa vigente (76 ¢ / 23,5 ¢) (POR CONFIRMAR).
 const POR_AÑO = {
@@ -50,16 +50,16 @@ const POR_AÑO = {
 const Y = POR_AÑO[US_TAX_YEAR] || POR_AÑO[Math.max(...Object.keys(POR_AÑO).map(Number))];
 
 // Deducción por millaje del año. Si el año tiene dos tarifas (2026: el IRS la
-// subió el 1-jul), las millas del 2.º semestre van a la tarifa nueva; sin ese
-// dato se reparten mitad y mitad. Devuelve { total, h1, h2, millasH1, millasH2 }.
+// subió el 1-jul), las millas del 2.º semestre van a la tarifa nueva. millasH2
+// vacío (null/undefined/"") = sin dato → mitad y mitad; 0 = ninguna en el 2.º. Devuelve { total, h1, h2, millasH1, millasH2 }.
 export function deduccionMillaje(millas = 0, millasH2 = null, año = US_TAX_YEAR) {
   const t = POR_AÑO[año] || Y;
   const m = Math.max(0, Number(millas) || 0);
   if (!t.MILEAGE_BUSINESS_H2) {
     return { total: m * t.MILEAGE_BUSINESS, h1: m * t.MILEAGE_BUSINESS, h2: 0, millasH1: m, millasH2: 0 };
   }
-  const dadoH2 = millasH2 !== null && millasH2 !== undefined && millasH2 !== "" && Number(millasH2) > 0;
-  const m2 = dadoH2 ? Math.min(m, Number(millasH2)) : m / 2;
+  const dadoH2 = millasH2 !== null && millasH2 !== undefined && millasH2 !== "" && Number.isFinite(Number(millasH2));
+  const m2 = dadoH2 ? Math.min(m, Math.max(0, Number(millasH2))) : m / 2;
   const m1 = m - m2;
   const h1 = m1 * t.MILEAGE_BUSINESS, h2 = m2 * t.MILEAGE_BUSINESS_H2;
   return { total: h1 + h2, h1, h2, millasH1: m1, millasH2: m2 };
@@ -204,7 +204,7 @@ const EMPTY_FORM = {
   businessExpenses:      0,  // Ordinary & necessary IRC § 162
   homeOfficeSqFt:        0,  // IRC § 280A — simplified $5/sqft, max 300
   businessMiles:         0,  // millas de negocio del año (tarifa en POR_AÑO)
-  businessMilesH2:       0,  // 2026: de esas, cuántas fueron del 1-jul al 31-dic (76 ¢)
+  businessMilesH2:       null, // 2026: de esas, cuántas del 1-jul al 31-dic (76 ¢); null = sin dato
   businessMeals:         0,  // IRC § 274 — 50% deductible
   section179:            0,  // IRC § 179 — immediate asset expensing
   professionalDev:       0,  // IRC § 162 — education maintaining skills
@@ -608,8 +608,8 @@ export default function ExpensesModuleUS({ gastos = {}, onUpdate, agi: agiProp =
                 : `${Y.MILEAGE_NOTICE}: $${C.MILEAGE_BUSINESS}/mile for business (${US_TAX_YEAR}). Your deduction: ${fm(schedC.mileage)}. Keep a mileage log — IRS requires contemporaneous records.`} />
             {Y.MILEAGE_BUSINESS_H2 && (
               <Field l="Of those, miles driven Jul 1 – Dec 31" value={form.businessMilesH2}
-                onChange={v=>sf("businessMilesH2",v)}
-                hint={`The IRS raised the rate to $${Y.MILEAGE_BUSINESS_H2}/mile on July 1, ${US_TAX_YEAR}. Leave it at 0 and we split your miles half and half.`} />
+                onChange={v=>sfS("businessMilesH2", v === "" ? null : (parseFloat(v) || 0))}
+                hint={`The IRS raised the rate to $${Y.MILEAGE_BUSINESS_H2}/mile on July 1, ${US_TAX_YEAR}. Type 0 if you drove none after July 1. Leave it blank and we split your miles half and half.`} />
             )}
             <Field l="Business Meals (total, before 50% limit)" value={form.businessMeals}
               onChange={v=>sf("businessMeals",v)}

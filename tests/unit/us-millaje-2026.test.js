@@ -11,8 +11,13 @@ describe("millaje de negocio EE. UU. por año", () => {
     expect(r.millasH2).toBe(4000);
     expect(r.total).toBeCloseTo(6000 * 0.725 + 4000 * 0.76, 6); // 4.350 + 3.040 = 7.390
   });
-  it("2026 sin dato del semestre: mitad y mitad", () => {
-    expect(deduccionMillaje(10000, 0, 2026).total).toBeCloseTo(5000 * 0.725 + 5000 * 0.76, 6); // 7.425
+  it("2026 sin dato del semestre (vacío): mitad y mitad", () => {
+    expect(deduccionMillaje(10000, null, 2026).total).toBeCloseTo(5000 * 0.725 + 5000 * 0.76, 6); // 7.425
+    expect(deduccionMillaje(10000, undefined, 2026).total).toBeCloseTo(7425, 6);
+    expect(deduccionMillaje(10000, "", 2026).total).toBeCloseTo(7425, 6);
+  });
+  it("2026 con 0 millas en el 2.º semestre: todo a 72,5 ¢", () => {
+    expect(deduccionMillaje(10000, 0, 2026).total).toBeCloseTo(7250, 6);
   });
   it("2026: las millas del 2.º semestre no pasan del total", () => {
     expect(deduccionMillaje(1000, 5000, 2026).total).toBeCloseTo(1000 * 0.76, 6);
