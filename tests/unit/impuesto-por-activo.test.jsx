@@ -12,10 +12,12 @@ const filas = [
   fila("ing", "RENTA LAKE HOUSE TRADICIONAL", 351e6, { activoId: "pm", categoria: "Arriendo", fiscalCode: "NOL_ARRIENDO_INMUEBLE" }),
   fila("ing", "RENTA DOMO", 102e6, { activoId: "pm", categoria: "Arriendo", fiscalCode: "NOL_ARRIENDO_INMUEBLE" }),
   fila("ing", "FONDO HOY RAPICREDIT", 657.6e6, { activoId: "rf", categoria: "Rentas de capital", fiscalCode: "CAP_RENDIMIENTO_GENERICO" }),
-  fila("ing", "dividendos rapicredit", 78e6, { categoria: "Dividendos", fiscalCode: "DIV_ART49_GRAVADOS" }),
+  fila("ing", "dividendos rapicredit", 78e6, { categoria: "Dividendos", fiscalCode: "DIV_ART49_NO_GRAVADOS" }),
+  fila("ing", "FONDO COMO DIVIDENDO", 10e6, { categoria: "Dividendos", fiscalCode: "DIV_ART49_GRAVADOS" }),
+  fila("gas", "COLEGIO", 29e6, { fiscalCode: "GAS_JUR_DEDUCIBLE" }, "Educación"),
   fila("gas", "SALARIO MAYORDOMO", 21.6e6, { activoId: "pm" }),
   fila("gas", "COMISION OSCAR", 11.7e6, { activoId: "pm" }),
-  fila("gas", "BROOKFORT", 30.8e6, { fiscalCode: "GAS_JUR_HONORARIOS_PROF" }),
+  fila("gas", "BROOKFORT", 30.8e6, { fiscalCode: "GAS_JUR_HONORARIOS_PROF" }, "Honorarios"),
   fila("gas", "ARRIENDO CASA", 124.8e6, { fiscalCode: "GAS_JUR_NO_DEDUCIBLE" }),
   { kind: "ing", nombre: "SALARIO SOSA", meses: Array(12).fill(13.3e6), ref: { owner: "sosa" } },
 ];
@@ -30,9 +32,13 @@ describe("impuesto por activo", () => {
     expect(pm.neto).toBeCloseTo(351e6 + 102e6 - 21.6e6 - 11.7e6, -2);
   });
   it("dividendos no suman en sociedades; gastos generales solo los deducibles; nada de otro titular", () => {
-    expect(d.sinActivo[0]).toMatchObject({ nombre: "dividendos rapicredit", gravado: false });
-    expect(d.generales.map((g) => g.nombre)).toEqual(["BROOKFORT"]);
-    expect(d.gravados).toBeCloseTo(351e6 + 102e6 + 657.6e6, -2);
+    expect(d.sinActivo.find((x) => x.nombre === "dividendos rapicredit")).toMatchObject({ gravado: false });
+    expect(d.sinActivo.find((x) => x.nombre === "FONDO COMO DIVIDENDO")).toMatchObject({ gravado: true });
+    expect(Object.fromEntries(d.generales.map((g) => [g.nombre, g.on]))).toEqual({ BROOKFORT: true, COLEGIO: false });
+    expect(d.generalesTot).toBeCloseTo(30.8e6, -2);
+    expect(d.gravados).toBeCloseTo(351e6 + 102e6 + 657.6e6 + 10e6, -2);
+    const prendido = impuestoPorActivo({ filas, inv, owner: lag, trm: 3500, dueño, generalesOn: { "Educación::COLEGIO": true } });
+    expect(prendido.generalesTot).toBeCloseTo(30.8e6 + 29e6, -2);
     expect(JSON.stringify(d)).not.toContain("SALARIO SOSA");
   });
   it("palancas y número del contador", () => {
