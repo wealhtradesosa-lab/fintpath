@@ -193,7 +193,9 @@ export function listaVigente(u, owner, resp = {}) {
   const desdeIngresos = lista2026DesdeIngresos(u, owner?.id);
   if (owner?.type === "juridica" && resp.manual !== true && desdeIngresos.length) {
     const previo = Object.fromEntries((guardada || []).filter((x) => x && x.id).map((x) => [x.id, x]));
-    return desdeIngresos.map((x) => { const p = previo[x.id]; return p ? { ...x, retencion: p.retencion, costos: p.costos, perCostos: p.perCostos } : x; });
+    return desdeIngresos.map((x) => { const p = previo[x.id]; return p && p.retencion != null && p.retencion !== "" ? { ...x, retencion: p.retencion } : x; });
+    // Solo se conserva la retención (se ve y se edita en la tarjeta). Los costos escritos a mano en la lista vieja no:
+    // aquí los costos salen de Gastos, y un número que no se ve no puede seguir restando.
   }
   return guardada || (desdeIngresos.length ? desdeIngresos : null);
 }

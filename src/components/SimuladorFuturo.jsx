@@ -1493,7 +1493,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             <ImpuestoDelAnio filas={filas} owners={owners} inv={user.inv || []} trm={user.trm} año={año} impDetalle={impFut.detalle}
               dueño={(f) => { const o = f.ref?.owner ?? f.cambio?.owner; return o && owners.some((x) => x.id === o) ? o : "na"; }}
               ajustes={esc?.impuestoAjustes || {}} onAjustes={(id, v) => actualizar({ impuestoAjustes: { ...(esc?.impuestoAjustes || {}), [id]: v } })}
-              onAbrirActivo={onNavigate ? () => onNavigate("inv") : undefined} />
+              onAbrirActivo={onNavigate ? (id) => { try { if (id) sessionStorage.setItem("fp3_abrir_activo", id); } catch { /* noop */ } onNavigate("inv"); } : undefined} />
           )}
 
           {filas.filter((f) => f.origen === "hoy").length === 0 && (

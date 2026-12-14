@@ -21,6 +21,8 @@ describe("declaración armada desde Mi dinero", () => {
     const l = listaVigente(u, lagoon, { lista2026: [{ id, retencion: 123 }] });
     expect(l[0].retencion).toBe(123);
     expect(l[0].desde).toBe("i1");
+    const viejo = listaVigente(u, lagoon, { lista2026: [{ id, costos: 999 }] });
+    expect(viejo[0].costos).toBeUndefined();
   });
   it("a mano, la sociedad conserva su lista", () => {
     expect(listaVigente(u, lagoon, { manual: true, lista2026: [{ id: "x", monto: 1 }] })).toEqual([{ id: "x", monto: 1 }]);
