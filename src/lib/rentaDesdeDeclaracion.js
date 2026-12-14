@@ -79,6 +79,49 @@ export function lista2026DesdeIngresos(u, ownerId) {
   })).filter((x) => x.monto > 0);
 }
 
+/**
+ * 14-dic-2026 (Santiago: «Lagoon sí tiene costos asociados, por ejemplo Puerto Madero, que renta 39 MM, tiene unos
+ * costos asociados»). Gastos de cada ingreso de la lista que salen de lo que ya está en Gastos: los gastos
+ * encendidos conectados al mismo activo que el ingreso (gasto.activoId === ingreso.activoId), en pesos al año.
+ * Si varios ingresos salen del mismo activo, sus gastos se reparten en proporción a lo que entra.
+ * Devuelve { [idDeLaFila]: { monto, activo, gastos: [{ nombre, anual }] } }.
+ */
+export function costosConectados(u, lista, nombreActivo = {}) {
+  const trm = Number(u?.trm) || 4200;
+  const ingresos = u?.ingresos || u?.ing || [];
+  const activoDeFila = (it) => {
+    const i = ingresos.find((x) => x && String(x.id || "") === String(it?.desde || "") && String(it?.desde || "") !== "");
+    return i && i.activoId ? i.activoId : null;
+  };
+  const gastosDe = {};
+  Object.entries(u?.gastos || u?.gas || {}).forEach(([cat, items]) => (items || []).forEach((g) => {
+    if (!g || g.sim === false || !g.activoId) return;
+    const anual = (Number(totalAnualItem(g)) || 0) * (g.moneda === "USD" ? trm : 1);
+    if (anual > 0) (gastosDe[g.activoId] = gastosDe[g.activoId] || []).push({ nombre: g.c || g.n || g.nombre || cat, anual: Math.round(anual) });
+  }));
+  const porActivo = {};
+  (lista || []).forEach((it) => { const a = activoDeFila(it); if (a && gastosDe[a]) (porActivo[a] = porActivo[a] || []).push(it); });
+  const out = {};
+  Object.entries(porActivo).forEach(([a, filas]) => {
+    const total = gastosDe[a].reduce((t, g) => t + g.anual, 0);
+    const suma = filas.reduce((t, it) => t + Math.max(0, num(it.monto)), 0);
+    filas.forEach((it) => {
+      const parte = suma > 0 ? Math.max(0, num(it.monto)) / suma : 1 / filas.length;
+      out[it.id] = { monto: Math.round(total * parte), activo: nombreActivo[a] || "", gastos: gastosDe[a], compartido: filas.length > 1 };
+    });
+  });
+  return out;
+}
+
+/** Opciones del motor con los gastos conectados del usuario (nombres de activos incluidos). */
+export function opcionesCostos(u, resp) {
+  const nombres = Object.fromEntries((u?.inv || []).filter((a) => a && a.id).map((a) => [a.id, a.n || a.nombre || ""]));
+  return { costosAuto: costosConectados(u, resp?.lista2026, nombres) };
+}
+
+/** Gastos de una fila: lo que escribió el usuario manda; si no escribió nada, los gastos conectados a su activo. */
+export const costosDeFila = (it, auto) => (it && it.costos != null && it.costos !== "" ? num(it.costos) : num(auto?.[it?.id]?.monto));
+
 /** Respuestas por defecto a «¿qué cambió este año?». */
 export const RESPUESTAS_DEFAULT = Object.freeze({
   g: 0.05, sigue: null, lista2026: null, filas: [], nuevos: [], perdidos: [], nuevo: 0, nuevoGastos: 0, perdido: 0, aportes: 0, dep: 0, goSel: "", go: 0, ant: null, casa: 0, estr: {}, off: {},
@@ -173,6 +216,9 @@ export function calculosGODelTitular(calculosGO, owner) {
  * @param {object} resp   respuestas a «¿qué cambió?» (ver RESPUESTAS_DEFAULT)
  * @param {object} [opt]  { calculosGO }
  */
+/** Si lo ordinario del año crece más que esto frente a lo declarado, los costos no crecen en la misma proporción. */
+export const UMBRAL_CRECIMIENTO_COSTOS = 0.3;
+
 export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
   const d = ultimaDeclaracion(owner); if (!d) return null;
   const r = { ...RESPUESTAS_DEFAULT, ...resp };
@@ -233,25 +279,36 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
   const sigueBase = Math.max(0, brutos - perdidoTotal);
   // ── Modo «¿qué recibes este año?»: lo declarado queda fijo como referencia y el año se arma ítem por ítem.
   let ingresosLista = null, aportesLista = [], ordLista = 0, noRentaLista = 0;
+  // 14-dic-2026 (Santiago, caso Lagoon): declaró $92,9 M con costos del 99,6 % y en 2026 recibe $1.236 M, casi todo
+  // intereses sin costos. Con la proporción, la base quedaba en $5,5 M y el impuesto en $1,9 M. Regla: si lo ordinario
+  // del año supera en más del 30 % lo declarado, los costos y deducciones de la declaración NO crecen en la misma
+  // proporción: se toman en pesos (ajustados por la UVT) y cada ingreso resta sus propios costos. Si se parece o baja,
+  // se usa la proporción como siempre.
+  let costosModo = "proporcion", costosFijos = 0, crecimiento = 0;
   if (lista) {
     let ord = 0, div = 0;
     for (const it of lista) {
       if (off["l_" + it.id] || it.tipo === "noRenta") continue; // un préstamo o reembolso no es renta
       const m = num(it.monto); if (!m) continue;
-      if (nat && it.tipo === "dividendos") div += m; else ord += Math.max(0, m - num(it.costos));
+      if (nat && it.tipo === "dividendos") div += m; else ord += Math.max(0, m - costosDeFila(it, opt.costosAuto));
     }
     ingresosLista = lista.reduce((a, it) => a + (off["l_" + it.id] || it.tipo === "noRenta" ? 0 : num(it.monto)), 0);
     noRentaLista = lista.reduce((a, it) => a + (it.tipo === "noRenta" && !off["l_" + it.id] ? num(it.monto) : 0), 0);
     ordLista = ord;
-    // Base del año: lo ordinario con la misma proporción gravable que tuvo la declaración; los dividendos aparte.
-    const nb = ord * pct + div;
+    const ordBruto = lista.reduce((a, it) => a + (off["l_" + it.id] || it.tipo === "noRenta" || (nat && it.tipo === "dividendos") ? 0 : num(it.monto)), 0);
+    crecimiento = ordBruto / brutos - 1;
+    if (crecimiento > UMBRAL_CRECIMIENTO_COSTOS) { costosModo = "fijos"; costosFijos = Math.max(0, brutos - base0) * (uvt / uvtBase); }
+    // Base del año: lo ordinario con la misma proporción gravable que tuvo la declaración (o, si creció mucho, menos
+    // los costos declarados en pesos); los dividendos aparte.
+    const baseOrd = (o) => (costosModo === "fijos" ? Math.max(0, o - costosFijos) : o * pct);
+    const nb = baseOrd(ord) + div;
     descDiv += nat ? 0.19 * Math.max(0, div - 1090 * uvt) : 0;
     retNuevos += nat ? 0.15 * Math.max(0, div - 1090 * uvt) : 0;
     paso("lista", `Tus ingresos de ${anoEst}: ${mm(ingresosLista)} (en ${ano} declaraste ${mm(brutos)})`, nb);
     // Cuánto pesa cada ingreso en el impuesto: se quita uno a la vez.
     for (const it of lista) {
       const m = num(it.monto); if (!m || off["l_" + it.id] || it.tipo === "noRenta") { aportesLista.push({ id: it.id, impuesto: 0 }); continue; }
-      const sinB = it.tipo === "dividendos" && nat ? nb - m : nb - Math.max(0, m - num(it.costos)) * pct;
+      const sinB = it.tipo === "dividendos" && nat ? nb - m : baseOrd(ord - Math.max(0, m - costosDeFila(it, opt.costosAuto))) + div;
       aportesLista.push({ id: it.id, impuesto: Math.max(0, tax(nb) - tax(Math.max(0, sinB))) });
     }
   }
@@ -315,7 +372,7 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     rango: [total * 0.9, total * 1.1], perdidoTotal, ingNuevos, ingresosEst,
     // Piso de comparación: con la tabla, lo que el usuario repartió (más lo declarado sin repartir).
     ingresosAntes: filas ? sumAntesFilas + restoBase : brutos, aportesLista, modoLista: !!lista, noRentaLista, ret, antPagado, antLeido: r.ant == null && ap.leido, saldo,
-    pctA, anticipoSiguiente, totalAlDeclarar, pasos, marginal: nat ? tarifaMarginal241(b, uvt) : TARIFA_SOCIEDADES,
+    pctA, anticipoSiguiente, totalAlDeclarar, pasos, costosAuto: opt.costosAuto || {}, costosModo, costosFijos, crecimiento, marginal: nat ? tarifaMarginal241(b, uvt) : TARIFA_SOCIEDADES,
   };
 }
 

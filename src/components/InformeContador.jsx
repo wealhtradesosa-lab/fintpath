@@ -5,7 +5,7 @@ import { Panel, Bienvenida } from "./RentaUI";
 import { datosParaContador } from "../lib/datosParaContador.js";
 import {
   declaracionesOrdenadas, impuestoDeclarado, retencionDeclarada, saldoDeclarado, estimarDesdeDeclaracion,
-  calculosGODelTitular, lista2026DesdeIngresos, mm,
+  calculosGODelTitular, lista2026DesdeIngresos, mm, opcionesCostos,
 } from "../lib/rentaDesdeDeclaracion.js";
 import { nitDe } from "../lib/impuestoReferente";
 import FichaContador from "./FichaContador";
@@ -24,7 +24,7 @@ function armarTitular(u, o) {
   const resp = { ...(u?.estimadoRenta?.[o.id] || {}) };
   if (resp.lista2026 == null) { const l = lista2026DesdeIngresos(u, o.id); if (l.length) resp.lista2026 = l; }
   let e = null;
-  try { e = estimarDesdeDeclaracion(o, resp, { calculosGO: calculosGODelTitular(u?.calculosGO, o) }); } catch { e = null; }
+  try { e = estimarDesdeDeclaracion(o, resp, { calculosGO: calculosGODelTitular(u?.calculosGO, o), ...opcionesCostos(u, resp) }); } catch { e = null; }
   const declaraciones = declaracionesOrdenadas(o).slice().reverse().map((d) => ({
     ano: Number(d.anoGravable), form: d.tipo, ingresos: Number(d.renglones?.ingresosBrutos) || 0,
     impuesto: impuestoDeclarado(d), retenciones: retencionDeclarada(d), saldo: saldoDeclarado(d).valor,
