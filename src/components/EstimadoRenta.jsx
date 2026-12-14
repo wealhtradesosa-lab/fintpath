@@ -439,7 +439,7 @@ function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
           <div key={k} style={{ ...card, background: C.surface }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
               <div style={F.h3}>{a ? (a.n || a.nombre) : "Ingresos que no salen de un activo"}</div>
-              {a && onNavigate && <button type="button" onClick={() => onNavigate("inv")} style={{ background: "none", border: "none", color: C.ok, textDecoration: "underline", cursor: "pointer", fontSize: 12 }}>Abrir su ficha</button>}
+              {a && onNavigate && <button type="button" onClick={() => { try { sessionStorage.setItem("fp3_abrir_activo", k); } catch { /* noop */ } onNavigate("inv"); }} style={{ background: "none", border: "none", color: C.ok, textDecoration: "underline", cursor: "pointer", fontSize: 12 }}>Abrir su ficha</button>}
             </div>
             {filas.map((x) => (
               <div key={x.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", padding: "6px 0", borderTop: `1px solid ${C.border}` }}>
