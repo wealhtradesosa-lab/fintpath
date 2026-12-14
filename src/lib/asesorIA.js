@@ -51,10 +51,16 @@ export function ordenDeudas(deudas) {
   return { coinciden: avalancha === bola, avalancha: nombre(avalancha), bolaDeNieve: nombre(bola) };
 }
 
+// 13-dic-2026 (Santiago: «leyó dos veces arriendo casa»): con el nombre interno el asesor
+// confundía los gastos de los inmuebles que se arriendan con el arriendo de la vivienda.
+const NOMBRE_CATEGORIA = {
+  "Inmueble arrendado": "Gastos de tus activos (administración, predial y mantenimiento de los inmuebles que arriendas a otros; no es arriendo que pagas)",
+};
+
 /** Gastos encendidos por categoría, en monto promedio mensual, de mayor a menor. */
 export function gastosPorCategoria(user) {
   return Object.entries((user && user.gas) || {})
-    .map(([cat, items]) => ({ cat, total: encendidos(items).reduce((s, g) => s + montoPromedioMensual(g), 0) }))
+    .map(([cat, items]) => ({ cat: NOMBRE_CATEGORIA[cat] || cat, total: encendidos(items).reduce((s, g) => s + montoPromedioMensual(g), 0) }))
     .filter((g) => g.total > 0)
     .sort((a, b) => b.total - a.total);
 }

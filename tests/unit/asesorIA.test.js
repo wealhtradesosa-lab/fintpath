@@ -276,3 +276,11 @@ describe("normalizarMarkdown", () => {
     expect(normalizarMarkdown("a\n```\nb\n```\nc")).toBe("a\nb\nc");
   });
 });
+
+describe("asesor: nombres de categorías que no se confunden", () => {
+  it("«Inmueble arrendado» llega como gastos de tus activos, no como arriendo", () => {
+    const g = gastosPorCategoria({ gas: { "Inmueble arrendado": [{ m: 13474200 }], "Vivienda": [{ m: 13333333 }] } });
+    expect(g[0].cat.startsWith("Gastos de tus activos")).toBe(true);
+    expect(g[1].cat).toBe("Vivienda");
+  });
+});
