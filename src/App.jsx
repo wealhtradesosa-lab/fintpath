@@ -2544,28 +2544,8 @@ export default function FinPath(){
             subtitle={tx("Tu patrimonio y salud financiera, de un vistazo.","Your net worth and financial health at a glance.")}
           />
           {!sinDatos&&((u?.p?.name)==="Usuario"||!(u?.p?.name))&&<div style={{background:"rgba(59,130,246,0.06)",border:"1px solid rgba(59,130,246,0.12)",borderRadius:12,padding:"10px 14px",marginTop:10,fontSize:12,color:T.bl,cursor:"pointer"}} onClick={()=>setPg("set")}>{tx("Configura tu nombre en ","Add your name in ")}<strong>Config</strong>{tx(" para personalizar tu experiencia"," to personalize your experience")}</div>}
-          {/* Banner Pro Familiar — suscripción activa.
-              11-oct-2026: Checkout ya no da prueba. Quien tiene planAccount
-              === "pro_familiar" ya pagó (el primer cobro es inmediato),
-              aunque le queden días de la prueba de la app (trialEnd, 14 días
-              desde el registro, independiente de Stripe). Antes este banner
-              decía "Trial gratuito" y "se cobra $27 USD/mes" mientras
-              trialActive, asumiendo que trialEnd coincidía con un trial de
-              Stripe; ya no es así, así que siempre muestra "activo". */}
-          {planAccount==="pro_familiar"&&<div style={{background:trialActive?"linear-gradient(135deg,rgba(59,130,246,0.06),rgba(0,200,5,0.04))":"linear-gradient(135deg,rgba(59,130,246,0.06),rgba(59,130,246,0.04))",border:"1px solid rgba(59,130,246,0.15)",borderRadius:12,padding:"clamp(8px, 2vw, 12px) clamp(10px, 3vw, 16px)",marginTop:8,display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}>
-            <div style={{display:"flex",alignItems:"center",gap:8,flex:"1 1 200px",minWidth:0}}>
-              <span style={{fontSize:14,flexShrink:0}}></span>
-              <div style={{flex:1,minWidth:0}}>
-                <div style={{fontSize:12,fontWeight:600,color:"#3b82f6"}}>
-                  {tx("Plan Pro Familiar activo","Pro Family plan active")}
-                </div>
-                <div style={{fontSize:11,color:T.tx3,lineHeight:1.4,marginTop:1}}>
-                  {tx("Hasta 10 personas pueden compartir esta cuenta","Up to 10 people can share this account")}
-                </div>
-              </div>
-            </div>
-            <button onClick={()=>setPg("acc")} style={{background:"linear-gradient(135deg,#3b82f6,#3b82f6)",color:"#fff",border:"none",padding:"10px 14px",borderRadius:8,cursor:"pointer",fontWeight:600,fontSize:12,flexShrink:0}}>{tx("Mi Cuenta →","My Account →")}</button>
-          </div>}
+          {/* 14-dic-2026 (Santiago: «eso de plan pro no sé por qué aparece ahí como si fuera tan importante»): el plan activo
+              ya no va en el Dashboard; se ve en Mi cuenta. */}
           {/* Banner Pro Trial — solo para users que NO compraron Pro Familiar.
               Flujo: registro → 14 días Pro gratis en la app (trialEnd) →
               suscripción. Desde el 11-oct-2026 Checkout cobra de inmediato:
@@ -3686,7 +3666,7 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
                 {(+f.mult||1)===100&&+f.sh>0&&+f.pr>0&&<div style={{fontSize:12,color:T.gn,marginTop:8,fontFamily:"monospace"}}>
                   {f.sh} contrato{+f.sh===1?"":"s"} × ${f.pr} × 100 = {fm((+f.sh)*(+f.pr)*100)}
                 </div>}
-              </div></div><div style={{display:"flex",gap:12,justifyContent:"flex-end"}}><Bt v="s" onClick={()=>setMd(null)}>Cancelar</Bt><Bt onClick={()=>{add("ibk",{tk:f.tk||"",n:f.n||"",sh:+f.sh||0,cb:+f.cb||0,pr:+f.pr||0,tg:+f.tg||0,mult:+f.mult||1});setMd(null);sF({})}}>Agregar</Bt></div></Md></div>);
+              </div></div><div style={{display:"flex",gap:12,justifyContent:"flex-end"}}><Bt v="s" onClick={()=>setMd(null)}>Cancelar</Bt><Bt onClick={()=>{upd("ibk",[...((u&&u.ibk)||[]),{id:"ibk_"+Date.now(),tk:f.tk||"",n:f.n||"",sh:+f.sh||0,cb:+f.cb||0,pr:+f.pr||0,tg:+f.tg||0,mult:+f.mult||1}]) /* 14-dic-2026: «add» no existía; agregar una posición fallaba */;setMd(null);sF({})}}>Agregar</Bt></div></Md></div>);
         case"gas":return isUS?<ExpensesModuleUS gastos={(u&&u.gas)||{}} onUpdate={v=>upd("gas",v)} agi={t.ti*12}/>:<GastosModule monedaVista={cur} trm={trm} owners={u?.owners||[]} ingresos={u?.ingresos||[]} gastos={(u&&u.gas)||{}} onUpdate={v=>upd("gas",v)} fmt={fm} onImport={()=>setShowImport(true)} plan={plan} onUpgrade={()=>setPg("price")} user={u} authUser={authUser} onIrAPatrimonio={()=>setPg("inv")}/>;
         case"deu":return<DeudasModule trm={trmPais} owners={u?.owners||[]} deudas={(u&&u.deu)||[]} inversiones={(u&&u.inv)||[]} onUpdate={v=>upd("deu",v)} fmt={isUS?plataRegion:fm} onImport={()=>setShowImport(true)} user={u} plan={plan} onUpgrade={()=>setPg("price")} authUser={authUser} cashFlow={t.cf} onExtraADeudasChange={setExtraADeudas} onIrAPatrimonio={()=>setPg("inv")}/>;
     case"met":return isUS
@@ -4151,7 +4131,7 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
               {((u&&u.ingresos)||[]).filter(i=>i.sim!==false).filter(i=>i.sim!==false&&montoPromedioMensual(i)>0).sort((a,b)=>montoPromedioMensual(b)-montoPromedioMensual(a)).slice(0,6).map((i,idx)=>(
                 <div key={idx} style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"4px 0",borderBottom:"1px solid "+T.border}}>
                   <span style={{color:T.tx2}}>{i.nombre}</span>
-                  <span style={{fontWeight:600,fontFamily:"monospace",color:T.gn}}>{fmmontoPromedioMensual(i)}</span>
+                  <span style={{fontWeight:600,fontFamily:"monospace",color:T.gn}}>{fm(montoPromedioMensual(i)*(String(i.moneda||"").toUpperCase()==="USD"?trm:1))}{tx("/mes","/mo")}</span>
                 </div>
               ))}
               <div style={{display:"flex",justifyContent:"space-between",fontSize:13,padding:"6px 0",fontWeight:700}}>
