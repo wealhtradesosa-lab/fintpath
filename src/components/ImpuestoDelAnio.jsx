@@ -21,8 +21,8 @@ export default function ImpuestoDelAnio({ filas, owners = [], inv = [], trm, due
   const [sel, setSel] = useState(() => (conImpuesto.find((o) => o.type === "juridica") || conImpuesto[0])?.id);
   const owner = conImpuesto.find((o) => o.id === sel) || conImpuesto[0];
   if (!owner) return null;
-  const d = impuestoPorActivo({ filas, inv, owner, trm, dueño });
   const aj = ajustes[owner.id] || {};
+  const d = impuestoPorActivo({ filas, inv, owner, trm, dueño, generalesOn: aj.generalesOn || {} });
   const set = (patch) => onAjustes && onAjustes(owner.id, { ...aj, ...patch });
   const motor = impDetalle.find((x) => x.name === owner.name);
   const motorBruto = motor ? (motor.impBruto != null ? Number(motor.impBruto) || 0 : Number(motor.impuesto) || 0) : 0;
@@ -59,7 +59,7 @@ export default function ImpuestoDelAnio({ filas, owners = [], inv = [], trm, due
                 {onAbrirActivo && <button type="button" onClick={() => onAbrirActivo(a.id)} style={{ background: "none", border: "none", color: C.ok, textDecoration: "underline", cursor: "pointer", fontSize: 12 }}>{tx("Abrir su ficha", "Open its card")}</button>}
               </div>
               <div style={{ ...F.label, fontSize: 11, marginTop: 8 }}>{tx("Ingresos", "Income")}</div>
-              {a.ingresos.map((x, i) => <div key={"i" + i}>{linea(<>{x.nombre}<span style={F.caption}>{x.gravado ? (x.tasaRet ? tx(` · retención ${(x.tasaRet * 100).toLocaleString("es-CO", { maximumFractionDigits: 2 })} %`, "") : "") : tx(" · dividendos: no suman a la renta (confírmalo con tu contador)", " · dividends: not taxable")}</span></>, fm(x.anual), { color: x.gravado ? C.text : C.subtle, padding: "2px 0" })}</div>)}
+              {a.ingresos.map((x, i) => <div key={"i" + i}>{linea(<>{x.nombre}<span style={F.caption}>{x.gravado ? (x.tasaRet ? tx(` · retención ${(x.tasaRet * 100).toLocaleString("es-CO", { maximumFractionDigits: 2 })} %`, "") : "") : tx(" · dividendos no gravados: no suman a la renta", " · non-taxable dividends")}</span></>, fm(x.anual), { color: x.gravado ? C.text : C.subtle, padding: "2px 0" })}</div>)}
               {a.gastos.length > 0 && <div style={{ ...F.label, fontSize: 11, marginTop: 8 }}>{tx("Gastos conectados", "Linked expenses")}</div>}
               {a.gastos.map((g, i) => <div key={"g" + i}>{linea(g.nombre, "−" + fm(g.anual), { padding: "2px 0" })}</div>)}
               {linea(<b style={{ color: C.text }}>{tx("Deja para el impuesto", "Taxable net")}</b>, <b style={{ color: C.text }}>{fm(a.neto)}</b>, { marginTop: 8, paddingTop: 8, borderTop: `1px solid ${C.border}` })}
@@ -74,8 +74,15 @@ export default function ImpuestoDelAnio({ filas, owners = [], inv = [], trm, due
           {d.esJ && (
             <div style={card}>
               <div style={{ ...F.h3, fontSize: 14 }}>{tx("Gastos de la sociedad que no son de un activo", "Company expenses not tied to an asset")}</div>
-              <div style={F.caption}>{tx("Los que en Gastos están a su nombre y marcados como deducibles (Art. 107).", "Those in its name marked deductible.")}</div>
-              {d.generales.length ? d.generales.map((g, i) => <div key={i}>{linea(g.nombre + (g.parcial ? " (50 %)" : ""), "−" + fm(g.anual), { padding: "2px 0" })}</div>)
+              <div style={{ ...F.caption, lineHeight: 1.5 }}>{tx("Prende solo los que son de la operación de la sociedad. Los de la familia (vivienda, colegios, servicios de la casa) vienen apagados: la DIAN no los acepta aunque los pague la sociedad.", "Turn on only the company's operating expenses.")}</div>
+              {d.generales.length ? d.generales.map((g) => (
+                <div key={g.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 0" }}>
+                  <button type="button" aria-pressed={g.on} aria-label={tx(`Restar ${g.nombre}`, `Deduct ${g.nombre}`)} onClick={() => set({ generalesOn: { ...(aj.generalesOn || {}), [g.key]: !g.on } })}
+                    style={{ flex: "none", width: 40, height: 24, borderRadius: 999, border: "none", background: g.on ? C.ok : C.border, position: "relative", cursor: "pointer" }}>
+                    <span style={{ position: "absolute", top: 3, left: g.on ? 19 : 3, width: 18, height: 18, borderRadius: "50%", background: "#fff" }} /></button>
+                  <div style={{ flex: 1, minWidth: 0, fontSize: 13, color: g.on ? C.text : C.subtle }}>{g.nombre}{g.parcial ? " (50 %)" : ""} <span style={F.caption}>· {g.cat}</span></div>
+                  <span style={{ ...F.mono, fontSize: 13, color: g.on ? C.text : C.subtle }}>−{fm(g.anual)}</span>
+                </div>))
                 : <div style={{ ...F.caption, marginTop: 4 }}>{tx("Ninguno marcado como deducible todavía: contador, bancos, ICA, 4×1000…", "None marked deductible yet.")}</div>}
             </div>
           )}
