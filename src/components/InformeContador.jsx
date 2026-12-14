@@ -8,6 +8,9 @@ import {
   calculosGODelTitular, lista2026DesdeIngresos, mm,
 } from "../lib/rentaDesdeDeclaracion.js";
 import { nitDe } from "../lib/impuestoReferente";
+import FichaContador from "./FichaContador";
+import { armarFicha } from "../lib/fichaContador.js";
+import { textoFechaPago } from "./NotaFuenteImpuesto";
 
 /**
  * Impuestos › Informe para el contador (30-oct-2026, Santiago: "en impuestos, una
@@ -29,7 +32,7 @@ function armarTitular(u, o) {
   }));
   return {
     id: o.id, nombre: o.name || "Sin nombre", tipo: o.type === "juridica" ? "juridica" : "natural", nit: nitDe(o),
-    declaraciones, e, datos: datosParaContador(u, o.id),
+    declaraciones, e, datos: datosParaContador(u, o.id), ficha: e ? armarFicha(o, resp, e) : null, fechaPago: textoFechaPago(o),
     cambios: e ? e.pasos.map((p) => `${p.texto}: ${p.delta >= 0 ? "+" : "−"}${mm(Math.abs(p.delta))}`) : [],
   };
 }
@@ -142,8 +145,8 @@ function Detalle({ titulares }) {
           <summary style={{ ...F.h3, cursor: "pointer" }}>{t.nombre} <span style={F.caption}>· {t.tipo === "juridica" ? "Sociedad" : "Persona natural"}{t.nit ? ` · ${t.nit}` : ""}</span></summary>
           {tabla("Declaraciones", ["Año", "Ingresos", "Impuesto", "Retenciones", "Saldo"],
             t.declaraciones.map((d) => [d.ano, mm(d.ingresos), mm(d.impuesto), mm(d.retenciones), d.saldo < 0 ? `${mm(-d.saldo)} a favor` : mm(d.saldo)]))}
-          {t.e && tabla(`Estimado renta ${t.e.anoEst}`, ["Concepto", "Valor"], [
-            ["Impuesto estimado", mm(t.e.total)], ["Retenciones estimadas", mm(t.e.ret)], [`Anticipo ${t.e.anoEst + 1}`, mm(t.e.anticipoSiguiente)], ["Total a pagar al declarar", mm(t.e.totalAlDeclarar)]])}
+          {t.ficha && <div style={{ marginTop: 12 }}><FichaContador titular={t.nombre} ficha={t.ficha} fechaPago={t.fechaPago} titulo={`Estimado renta ${t.ficha.anoEst}`}
+            estado="Viene del borrador de la Calculadora de declaración, que se guarda solo mientras escribes." /></div>}
           {tabla("Patrimonio (bienes)", ["Bien", "Tipo", "Valor"], t.datos.bienes.map((x) => [x.nombre, x.tipo, mm(x.valor)]), sum(t.datos.bienes, "valor"))}
           {tabla("Deudas", ["Deuda", "Tipo", "Saldo"], t.datos.deudas.map((x) => [x.nombre, x.tipo, mm(x.saldo)]), sum(t.datos.deudas, "saldo"))}
           {tabla("Ingresos", ["Ingreso", "Tipo", "Al año"], t.datos.ingresos.map((x) => [x.nombre, x.tipo, mm(x.anual)]), sum(t.datos.ingresos, "anual"))}

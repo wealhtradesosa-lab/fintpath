@@ -14,6 +14,8 @@ import { textoFechaPago } from "./NotaFuenteImpuesto";
 import { Panel, Bienvenida, SelectorTitular, Kpi, KpiGrid, Plata, Campo, Grid, Aviso, inp, card } from "./RentaUI";
 
 import { fmtPlataEs } from "../lib/formato.js";
+import FichaContador from "./FichaContador";
+import { armarFicha, cambiosDelAnio, patrimonioDicho, estrategiasMarcadas, preguntasContador, mismasRespuestas } from "../lib/fichaContador.js";
 /**
  * Impuestos → «Lo que viene»: cuánto me va a tocar pagar de renta este año.
  *
@@ -52,10 +54,13 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
 
   // Guardar las respuestas sin disparar un guardado por cada tecla
   const t = useRef(null);
+  const primera = useRef(true);
+  const [guardadoEn, setGuardadoEn] = useState(null); // hora del último guardado automático del borrador
   useEffect(() => {
     if (!onGuardar) return;
+    if (primera.current) { primera.current = false; return; } // al abrir no hay nada nuevo que guardar
     clearTimeout(t.current);
-    t.current = setTimeout(() => onGuardar(estado), 900);
+    t.current = setTimeout(() => { onGuardar(estado); setGuardadoEn(new Date()); }, 900);
     return () => clearTimeout(t.current);
   }, [estado]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -79,9 +84,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
   const e = owner ? estimarDesdeDeclaracion(owner, r, { calculosGO: gos }) : null;
   const ops = e ? oportunidades(owner, e) : [];
   const ahorro = ahorroMarcado(ops, r?.estr);
-  const patDicho = (rr) => { const R0 = owner && ultimaDeclaracion(owner)?.renglones; if (!R0 || R0.patrimonioBruto == null) return null;
-    const pm = rr?.patrim || {}; const bienes = pm.bienes?.estado === "cambia" ? Number(pm.bienes.ahora) || 0 : Number(R0.patrimonioBruto) || 0;
-    const deudas = pm.deudas?.estado === "cambia" ? Number(pm.deudas.ahora) || 0 : Number(R0.deudas) || 0; return bienes - deudas; };
+  const patDicho = (rr) => patrimonioDicho(owner, rr);
   const pat = owner ? patrimonioInfo(owner, r?.casa, patDicho(r)) : null;
   const tit = e ? revisarTitular(ingApp[owner.id], e) : null;
 
@@ -94,32 +97,13 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
     const oo = ee ? oportunidades(owner, ee) : [];
     return { r: rr, e: ee, ops: oo, ahorro: ahorroMarcado(oo, rr?.estr), pat: patrimonioInfo(owner, rr?.casa, patDicho(rr)) };
   };
-  const cambiosTexto = (rr, ee) => {
-    const c = [];
-    for (const f of rr.filas || []) {
-      const antes = Number(f.antes) || 0, ahora = f.estado === "no" ? 0 : f.estado === "cambia" ? Number(f.ahora) || 0 : antes;
-      if (ahora !== antes) c.push(antes ? `${f.nombre || "Ingreso"}: ${mm(antes)} → ${mm(ahora)}` : `Ingreso nuevo: ${f.nombre || "sin nombre"} ${mm(ahora)}`);
-    }
-    for (const p of rr.perdidos || []) if (Number(p.monto)) c.push(`Ya no recibe: ${p.nombre || "un ingreso"} ${mm(p.monto)}`);
-    if (rr.sigue != null && rr.sigue !== "") c.push(`Lo de siempre: ${mm(ee.brutos)} el año pasado → ${mm(rr.sigue)} este año`);
-    else if (rr.g) c.push(`Ingresos de siempre: ${rr.g > 0 ? "suben" : "bajan"} ~${Math.round(Math.abs(rr.g) * 100)}%`);
-    for (const n of rr.nuevos || []) if (Number(n.monto)) c.push(`Ingreso nuevo: ${n.nombre || "sin nombre"} (${(TIPOS_INGRESO.find(([k]) => k === n.tipo) || [, "Otro"])[1]}) ${mm(n.monto)}${Number(n.costos) ? `, costos ${mm(n.costos)}` : ""}`);
-    if (rr.nuevo) c.push(`Ingreso nuevo: ${mm(rr.nuevo)}${rr.nuevoGastos ? `, con costos de ${mm(rr.nuevoGastos)}` : ""}`);
-    if (rr.perdido) c.push(`Ingreso que deja de recibir: ${mm(rr.perdido)}`);
-    if (rr.aportes) c.push(`Aportes voluntarios a pensión o AFC: ${mm(rr.aportes)}`);
-    if (rr.dep) c.push(`Dependientes: ${rr.dep > 0 ? "+" : ""}${rr.dep}`);
-    if (ee.go) c.push(ee.gc ? `Venta: ${ee.gc.nombre} (precio ${mm(ee.gc.resumen?.venta)}, ganancia ocasional optimizada ${mm(ee.go)})` : `Venta de activo: ganancia ocasional ${mm(ee.go)}`);
-    for (const p of ee.pasos) if (p.off) c.push(`Apagado en esta simulación: ${p.texto}`);
-    return c;
-  };
+  const cambiosTexto = (rr, ee) => cambiosDelAnio(rr, ee);
   const [envio, setEnvio] = useState("");
   const descargarPDF = async (rr = r, nombre, compartir = false) => {
     const k = calcular(rr); if (!k.e) return;
     const { exportResumenContadorPDF } = await import("../lib/pdfSectionExport.js");
-    const estrategias = k.ops.filter((op) => !op.info && rr.estr?.[op.id]?.on).map((op) => ({ titulo: op.titulo, norma: op.norma, ahorro: op.ahorro(rr.estr[op.id].v), valor: op.entero ? String(rr.estr[op.id].v) : mm(rr.estr[op.id].v) }));
-    const preguntas = ["¿Las retenciones estimadas coinciden con los certificados del año?", "¿Aplican las estrategias marcadas y con qué soportes?"];
-    if (k.pat && !k.pat.sociedad && (k.pat.aplica || k.pat.cerca)) preguntas.push("Impuesto al patrimonio: valor patrimonial de los activos y exclusión de la casa de habitación.");
-    if (k.e.anticipoSiguiente > 0) preguntas.push("¿Conviene pedir reducción del anticipo (Art. 809)?");
+    const estrategias = estrategiasMarcadas(k.ops, rr.estr);
+    const preguntas = preguntasContador(k.e, k.pat);
     const { datosParaContador } = await import("../lib/datosParaContador.js");
     const res = await exportResumenContadorPDF({ titular: nombre ? `${owner.name} · ${nombre}` : owner.name, e: k.e, cambios: cambiosTexto(rr, k.e), estrategias, patrimonio: k.pat, preguntas, datos: datosParaContador(u, owner.id), compartir });
     if (compartir) setEnvio(res === "compartido" ? "Listo, enviado." : res === "descargado" ? "Se descargó el PDF: adjúntalo en tu correo o WhatsApp para tu contador." : "");
@@ -149,6 +133,16 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
   };
   const abrirVersion = (v) => { setEstado((s0) => ({ ...s0, [owner.id]: { ...RESPUESTAS_DEFAULT, ...v.resp } })); setAbierta(v.id); setNombreV(v.nombre); };
   const borrarVersion = (v) => { onGuardarVersiones?.((u?.versionesRenta || []).filter((x) => x.id !== v.id)); if (abierta === v.id) { setAbierta(null); setNombreV(""); } };
+
+  const ficha = e ? armarFicha(owner, r, e, { ops, pat }) : null;
+  const vAbierta = versiones.find((v) => v.id === abierta);
+  const hora = guardadoEn ? guardadoEn.toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" }) : null;
+  const estadoGuardado = vAbierta
+    ? (mismasRespuestas({ ...RESPUESTAS_DEFAULT, ...vAbierta.resp }, r)
+      ? { tono: "ok", corto: `Versión «${vAbierta.nombre}» guardada`, texto: `Estás viendo la versión «${vAbierta.nombre}», guardada el ${new Date(vAbierta.fecha).toLocaleDateString("es-CO", { day: "numeric", month: "long" })}. Está en «Tus versiones guardadas», abajo en esta ficha.` }
+      : { tono: "warn", corto: "Cambios sin guardar en la versión", texto: `Cambiaste la versión «${vAbierta.nombre}». El borrador se guarda solo, pero la versión no: toca «Guardar cambios» abajo para actualizarla.` })
+    : { tono: "ok", corto: hora ? `Borrador guardado a las ${hora}` : "Borrador guardado en tu cuenta",
+        texto: `${hora ? `Borrador guardado automáticamente a las ${hora}.` : "Tu borrador se guarda solo en tu cuenta mientras escribes."} Queda aquí la próxima vez que entres. Para tener varios escenarios, guárdalo como versión con un nombre.` };
 
   return (
     <div style={{ display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" }}>
@@ -195,9 +189,19 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
       )}
 
       {e && sel !== "grupo" && (<>
-        {versiones.length > 0 && (
-          <div style={{ ...F.body, color: C.text }}>Tienes {versiones.length} cálculo{versiones.length > 1 ? "s" : ""} guardado{versiones.length > 1 ? "s" : ""} para {owner.name}. <button type="button" onClick={() => document.getElementById("guardar-calculo")?.scrollIntoView({ behavior: "smooth", block: "start" })} style={{ ...F.body, fontWeight: 700, color: C.accent, background: "none", border: "none", padding: 0, cursor: "pointer" }}>Verlos o abrir uno ↓</button></div>
-        )}
+        {versiones.length > 0 && (() => { const v = versiones.find((x) => x.id === abierta) || versiones[0]; return (
+          <div style={{ ...card, display: "flex", flexWrap: "wrap", gap: "8px 16px", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ flex: "1 1 260px" }}>
+              <div style={F.label}>{abierta === v.id ? "Versión abierta" : "Último cálculo guardado"} de {owner.name}</div>
+              <div style={{ ...F.h3, marginTop: 2 }}>{v.nombre}</div>
+              <div style={F.caption}>Guardado el {new Date(v.fecha).toLocaleDateString("es-CO", { day: "numeric", month: "long", year: "numeric" })} · total a pagar al declarar {mm(v.resumen?.totalAlDeclarar)}{versiones.length > 1 ? ` · ${versiones.length} versiones guardadas` : ""}</div>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              {abierta !== v.id && <button type="button" onClick={() => abrirVersion(v)} style={{ padding: "9px 14px", borderRadius: R.md, border: `1px solid ${C.border}`, background: "transparent", color: C.text, fontWeight: 700, fontSize: 13, cursor: "pointer" }}>Abrir esta versión</button>}
+              <button type="button" onClick={() => document.getElementById("ficha-contador")?.scrollIntoView({ behavior: "smooth", block: "start" })} style={{ padding: "9px 14px", borderRadius: R.md, border: "none", background: "none", color: C.accent, fontWeight: 700, fontSize: 13, cursor: "pointer" }}>Ver la ficha para tu contador ↓</button>
+            </div>
+          </div>
+        ); })()}
         <Panel titulo="2. Su ficha: lo que declaró el año pasado" sub={`${e.d.tipo === "F110" ? "Formulario 110" : "Formulario 210"} · año gravable ${e.ano} · traída del historial`}>
           <KpiGrid>
             <Kpi k="Ingresos brutos" v={mm(e.d.renglones.ingresosBrutos)} />
@@ -272,22 +276,25 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
               );
             })}
           </ul>
-          {/* 30-oct-2026 (Santiago: "que el contador vea la información"). Primer paso: un PDF
-              con lo que ya está cargado, enviado desde el celular por WhatsApp o correo. */}
-          <div style={{ marginTop: 14, padding: "12px 14px", borderRadius: R.md, border: `1px solid ${C.border}` }}>
-            <div style={{ ...F.h3 }}>Para tu contador</div>
-            <div style={{ ...F.caption, marginTop: 2 }}>Un PDF con tu declaración anterior, lo que cambió, este estimado y lo que ya tienes en FINPATHIA: ingresos, bienes, deudas y los gastos que cuentan para la renta. Tus gastos del día a día no van.</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-              <button type="button" onClick={() => descargarPDF(r, abierta ? nombreV : undefined, true)} style={{ padding: "9px 14px", borderRadius: R.md, border: "none", background: C.accent, color: C.text, fontWeight: 700, fontSize: 13, cursor: "pointer" }}>Enviar a mi contador</button>
-              <button type="button" onClick={() => descargarPDF(r, abierta ? nombreV : undefined)} style={{ padding: "9px 14px", borderRadius: R.md, border: `1px solid ${C.border}`, background: "transparent", color: C.muted, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>Descargar PDF</button>
-            </div>
-            {envio && <div style={{ ...F.caption, marginTop: 8, color: C.ok }}>{envio}</div>}
-          </div>
         </Panel>
+
+        <FichaContador id="ficha-contador" titular={owner.name} ficha={ficha} fechaPago={textoFechaPago(owner)}
+          estado={estadoGuardado.texto} estadoTono={estadoGuardado.tono}
+          accion={<button type="button" onClick={() => descargarPDF(r, abierta ? nombreV : undefined, true)} style={{ padding: "10px 14px", borderRadius: R.md, border: `1px solid ${C.ok}`, background: C.ok, color: "#000", fontWeight: 700, fontSize: 14, cursor: "pointer", whiteSpace: "nowrap" }}>Enviar a mi contador</button>}>
+          {envio && <div style={{ ...F.caption, marginTop: 8, color: C.ok }}>{envio}</div>}
+          <Versiones nombre={nombreV} setNombre={setNombreV} sugerido={sugerirNombre()} abierta={abierta} versiones={versiones}
+            puedeGuardar={!!onGuardarVersiones} actual={{ total: e.total, totalAlDeclarar: e.totalAlDeclarar, ahorro }}
+            onGuardar={guardarVersion} onAbrir={abrirVersion} onBorrar={borrarVersion} onPDF={(v) => descargarPDF({ ...RESPUESTAS_DEFAULT, ...v.resp }, v.nombre)}
+            onDescargar={() => descargarPDF(r, abierta ? nombreV : undefined)}
+            onNueva={() => { setEstado((s0) => { const n = { ...s0 }; delete n[owner.id]; return n; }); setAbierta(null); setNombreV(""); }} />
+          <div style={{ ...F.caption, marginTop: 14, padding: "8px 10px", borderRadius: R.md, background: Cα.warn08, border: `1px solid ${Cα.warn25}` }}>
+            Estimación para visualizar escenarios. No es asesoría ni recomendación tributaria. Toda decisión debe consultarse con tu contador o un asesor experto.
+          </div>
+        </FichaContador>
 
         {pat && (!pat.sociedad || pat.extraordinario) && <Patrimonio pat={pat} casa={r.casa} onCasa={(v) => set(owner.id, { casa: v })} />}
 
-        <Panel titulo="5. Oportunidades para pagar menos" sub="Detectadas con su declaración y lo que tiene en FINPATHIA. Marca las que vas a hacer y mira cómo cambia el impuesto.">
+        <Panel titulo="6. Oportunidades para pagar menos" sub="Detectadas con su declaración y lo que tiene en FINPATHIA. Marca las que vas a hacer y mira cómo cambia el impuesto.">
           <div style={{ ...card, background: Cα.ok08, borderColor: Cα.ok25, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))", gap: 12 }}>
             <div><div style={F.label}>Hoy va para</div><div style={F.monoXl}>{mm(e.total)}</div></div>
             <div><div style={F.label}>Con lo que marcaste</div><div style={F.monoXl}>{mm(Math.max(0, e.total - ahorro))}</div></div>
@@ -299,12 +306,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
           </div>
         </Panel>
 
-        <div id="guardar-calculo" />
-        <Versiones nombre={nombreV} setNombre={setNombreV} sugerido={sugerirNombre()} abierta={abierta} versiones={versiones}
-          puedeGuardar={!!onGuardarVersiones} actual={{ total: e.total, totalAlDeclarar: e.totalAlDeclarar, ahorro }}
-          onGuardar={guardarVersion} onAbrir={abrirVersion} onBorrar={borrarVersion} onPDF={(v) => descargarPDF({ ...RESPUESTAS_DEFAULT, ...v.resp }, v.nombre)}
-          onNueva={() => { setEstado((s0) => { const n = { ...s0 }; delete n[owner.id]; return n; }); setAbierta(null); setNombreV(""); }} />
-        <Panel titulo="6. Antes del 31 de diciembre">
+        <Panel titulo="7. Antes del 31 de diciembre">
           <ul style={{ ...F.body, margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
             {e.totalAlDeclarar > 0 && <li><Calendario e={e} /></li>}
             <li><b style={{ color: C.text }}>Ejecuta las estrategias que marcaste:</b> cuentan solo si quedan hechas y soportadas dentro de este año.</li>
@@ -318,6 +320,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
           <div>
             <div style={F.label}>{owner.name} · te toca pagar {textoFechaPago(owner)} de {e.anoEst + 1}</div>
             <div style={{ ...F.monoXl, color: C.warn }}>{mm(e.totalAlDeclarar)}</div>
+            <div style={{ ...F.caption, color: estadoGuardado.tono === "warn" ? C.warn : C.ok }}>{estadoGuardado.corto}</div>
           </div>
           {/* 30-oct-2026 (Santiago: "no están bien diseñadas para mobile"): en el celular la barra
               fija queda en una línea; el desglose está arriba, en «Tu cuenta». */}
@@ -452,19 +455,22 @@ function Grupo({ owners, respDe, calculosGO }) {
 }
 
 // Barra de versiones: guardar el escenario con un nombre, abrir, comparar y descargar cada uno.
-function Versiones({ nombre, setNombre, sugerido, abierta, versiones, puedeGuardar, actual, onGuardar, onAbrir, onBorrar, onPDF, onNueva }) {
+function Versiones({ nombre, setNombre, sugerido, abierta, versiones, puedeGuardar, actual, onGuardar, onAbrir, onBorrar, onPDF, onDescargar, onNueva }) {
   const btn = (primario) => ({ padding: "0 14px", height: 42, borderRadius: R.md, border: primario ? "none" : `1px solid ${C.border}`, background: primario ? C.accent : "transparent", color: primario ? C.text : C.muted, fontWeight: 700, fontSize: 13, cursor: "pointer", whiteSpace: "nowrap" });
   const td = { padding: "8px 6px", borderBottom: `1px solid ${C.border}`, textAlign: "right", fontFamily: "ui-monospace, Menlo, monospace", whiteSpace: "nowrap" };
   return (
-    <Panel titulo="Guardar este cálculo" sub="Cuando termines, guárdalo con un nombre. Puedes guardar varios escenarios («con venta», «sin venta», «con aportes») para compararlos y mandarle al contador el que decidas.">
+    <div style={{ marginTop: 18, paddingTop: 14, borderTop: `1px solid ${C.border}` }}>
+      <div style={F.h3}>Tus versiones guardadas</div>
+      <div style={{ ...F.caption, marginTop: 2, marginBottom: 10 }}>Guarda escenarios con nombre («con venta», «sin venta») para compararlos y mandarle al contador el que decidas.</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "end" }}>
         <div style={{ flex: "1 1 260px" }}>
           <Campo label={abierta ? "Nombre de la versión abierta" : "Nombre de la versión"}>
             <input style={inp} value={nombre} placeholder={sugerido} onChange={(ev) => setNombre(ev.target.value)} />
           </Campo>
         </div>
-        <button type="button" disabled={!puedeGuardar} onClick={() => onGuardar(false)} style={btn(true)}>{abierta ? "Guardar cambios" : "Guardar versión"}</button>
+        <button type="button" disabled={!puedeGuardar} onClick={() => onGuardar(false)} style={btn(true)}>{abierta ? "Guardar cambios" : "Guardar como versión"}</button>
         {abierta && <button type="button" onClick={() => onGuardar(true)} style={btn(false)}>Guardar como versión nueva</button>}
+        <button type="button" onClick={onDescargar} style={btn(false)}>Descargar PDF</button>
         <button type="button" onClick={onNueva} style={btn(false)}>+ Empezar de cero</button>
       </div>
       {versiones.length > 0 && (
@@ -497,7 +503,7 @@ function Versiones({ nombre, setNombre, sugerido, abierta, versiones, puedeGuard
           </table>
         </div>
       )}
-    </Panel>
+    </div>
   );
 }
 
