@@ -229,7 +229,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
         </Panel>
 
         <Panel titulo="3. ¿Qué cambió este año?" sub="Cuéntanos con tus palabras y números. Si algo no cambió, déjalo como está.">
-          <Lista2026 e={e} r={r} registrados={lista2026DesdeIngresos(u, owner.id)} onChange={(patch) => set(owner.id, patch)} />
+          <Lista2026 e={e} r={r} registrados={lista2026DesdeIngresos(u, owner.id)} activoDe={activoDeFilaLista(u)} onChange={(patch) => set(owner.id, patch)} />
           <CambioPatrimonio e={e} r={r} onChange={(patrim) => set(owner.id, { patrim })} owner={owner}
             deudasApp={(u?.deu || []).filter((d) => d && d.owner === owner.id && d.sim !== false).reduce((a, d) => a + (Number(d.mt) || 0) * (d.moneda === "USD" ? (Number(u?.trm) || 4200) : 1), 0)}
             bienesApp={(u?.inv || []).filter((i) => i && i.owner === owner.id && i.sim !== false).reduce((a, i) => a + (Number(i.va) || 0) * (i.moneda === "USD" ? (Number(u?.trm) || 4200) : 1), 0)} />
@@ -398,6 +398,13 @@ function Patrimonio({ pat, casa, onCasa }) {
       {(pat.aplica || pat.cerca) && <div style={{ marginTop: 12 }}><Aviso><b>{pat.aplica ? "Te aplica." : "Te estás acercando al umbral."}</b> Opciones que se revisan con el contador: excluir la casa de habitación; que algunos activos estén a nombre de la sociedad (este impuesto es para personas); y revisar el valor patrimonial de acciones e inmuebles, que se declaran por su costo fiscal y no por su valor comercial.</Aviso></div>}
     </Panel>
   );
+}
+
+/** Nombre del activo del que sale un renglón de la lista (por el ingreso registrado al que está unido). */
+function activoDeFilaLista(u) {
+  const ing = u?.ingresos || u?.ing || [];
+  const nom = Object.fromEntries((u?.inv || []).filter((a) => a && a.id).map((a) => [a.id, a.n || a.nombre || ""]));
+  return (x) => { const i = x?.desde ? ing.find((y) => y && String(y.id || "") === String(x.desde)) : null; return i && i.activoId ? nom[i.activoId] || "" : ""; };
 }
 
 function Grupo({ owners, respDe, calculosGO, u }) {
@@ -849,7 +856,7 @@ function CambioPatrimonio({ e, r, onChange, owner, deudasApp = 0, bienesApp = 0 
 // «¿Qué ingresos tienes este año?» (29-oct-2026, Santiago: "no tiene sentido inventar los 418 MM
 // que ya fueron declarados; que uno calcule cada cosa de este año"). Lo declarado queda fijo como
 // referencia; el año en curso se arma ítem por ítem, empezando por lo registrado en FINPATHIA.
-function Lista2026({ e, r, registrados, onChange }) {
+function Lista2026({ e, r, registrados, onChange, activoDe = () => "" }) {
   const lista = Array.isArray(r.lista2026) ? r.lista2026 : [];
   const guardar = (l) => onChange({ lista2026: l });
   const upd = (id, patch) => guardar(lista.map((x) => (x.id === id ? { ...x, ...patch } : x)));
@@ -879,9 +886,18 @@ function Lista2026({ e, r, registrados, onChange }) {
         <div style={F.label}>Tu {e.anoEst} · lo que estás recibiendo</div>
         <div style={{ ...F.h2, marginTop: 4 }}>¿Qué ingresos tienes en {e.anoEst}?</div>
         <p style={{ ...F.body, margin: "4px 0 6px" }}>{registrados.length ? "Los trajimos de tus ingresos en FINPATHIA. Revisa cada uno: ajusta el monto, quita lo que ya no recibes y agrega lo nuevo." : "Agrega cada ingreso que estás recibiendo este año: salario, honorarios, arriendos, utilidades…"} Puedes poner el monto al mes o al año.</p>
+        {/* 14-dic-2026 (Santiago, captura de Lagoon): renglones escritos a mano no están unidos a sus ingresos ni a sus activos,
+            así que no traen gastos conectados ni retención. Se avisa y se ofrece unirlos. */}
+        {registrados.length > 0 && lista.some((x) => !x.desde) && (
+          <div data-testid="er-desconectados" style={{ ...F.caption, color: C.warn, background: C.surface, border: `1px solid ${C.border}`, borderRadius: R.md, padding: "10px 12px", margin: "6px 0 4px", lineHeight: 1.5 }}>
+            {`${lista.filter((x) => !x.desde).length === 1 ? "Un ingreso está escrito a mano" : `${lista.filter((x) => !x.desde).length} ingresos están escritos a mano`} y no está unido a tus Ingresos ni a su activo: no trae sus gastos conectados ni su retención. `}
+            <button type="button" onClick={() => guardar(registrados)} style={{ background: "none", border: "none", padding: 0, color: C.ok, textDecoration: "underline", cursor: "pointer", font: "inherit" }}>Usar mis ingresos registrados, unidos a sus activos</button>
+          </div>
+        )}
         {lista.map((x) => (
           <div key={x.id} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(max(170px, calc((100% - 41px) / 5)), 1fr))", gap: 10, alignItems: "start", padding: "10px 0", borderTop: `1px solid ${C.border}` }}>
-            <Campo label="Ingreso"><input style={inp} value={x.nombre} placeholder="Ej. salario" onChange={(ev) => upd(x.id, { nombre: ev.target.value })} /></Campo>
+            <Campo label="Ingreso"><input style={inp} value={x.nombre} placeholder="Ej. salario" onChange={(ev) => upd(x.id, { nombre: ev.target.value })} />
+              {activoDe(x) ? <span data-testid="er-activo" style={{ ...F.caption, color: C.muted }}>De {activoDe(x)}</span> : null}</Campo>
             {e.nat ? <Campo label="¿Qué es esta plata?" ayuda="El nombre puede ser cualquiera; el tipo define el impuesto."><select style={sel_} value={x.tipo} onChange={(ev) => upd(x.id, { tipo: ev.target.value })}>{TIPOS_INGRESO.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Campo> : <div />}
             <Campo label={`Monto en ${e.anoEst}`}>
               <PlataPeriodo value={x.monto} per={x.per} onPer={(p) => upd(x.id, { per: p })} onChange={(v) => upd(x.id, { monto: v })} />

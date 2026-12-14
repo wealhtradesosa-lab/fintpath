@@ -33,6 +33,7 @@ import PageHeader from "./PageHeader";
 import { estimarImpuestoReferente, pagosDeclaracion } from "../lib/impuestoReferente";
 import { C, Cα, F, R } from "../lib/designTokens";
 import SankeyFlujo from "./SankeyFlujo";
+import ImpuestoDelAnio from "./ImpuestoDelAnio";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from "recharts";
 import { ChartGradients, ChartTooltip, axisProps, gridProps, CHART } from "../lib/chartTheme.jsx";
 import { snapshotPatrimonio, estimarAmortizacionAnual } from "../lib/proyeccionPatrimonio.js";
@@ -1477,15 +1478,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
               </div>
             );
           })}
-                    {!esNa && (
-                      <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: R.md, background: C.raised, display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "baseline" }}>
-                        <span style={{ ...F.h3, fontSize: 13 }}>{tx(`Impuesto de renta estimado de ${año}`, `Estimated ${año} income tax`)}</span>
-                        <span style={{ ...F.mono, fontSize: 13, color: C.text }}>
-                          {fm(impBruto)} {tx("en el año", "for the year")}
-                          <span style={{ ...F.caption, marginLeft: 8 }}>{impRet > 0 ? tx(`· te retienen ${fm(impRet)} · al declarar ${fm(Math.max(0, impBruto - impRet))}`, `· withheld ${fm(impRet)} · due at filing ${fm(Math.max(0, impBruto - impRet))}`) : tx(`· ${fm(impBruto / 12)} al mes`, `· ${fm(impBruto / 12)} a month`)}</span>
-                        </span>
-                      </div>
-                    )}
+                    {/* 14-dic-2026: el impuesto de cada titular se ve, por activo, en «Impuesto de renta de AAAA» (abajo). */}
                   </div>
                 </div>
               );
@@ -1493,6 +1486,15 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           })()}
 
           <GrupoImpuestos pago={pagoFut} año={año} porMes={porMes} onNavigate={onNavigate} onVerMes={(m) => setMesFoco(m)} />
+
+          {/* 14-dic-2026 (Santiago): el impuesto del año, por titular y por activo, con lo ya conectado en las fichas;
+              palancas y el número del contador se guardan en este escenario. */}
+          {!esUS() && (
+            <ImpuestoDelAnio filas={filas} owners={owners} inv={user.inv || []} trm={user.trm} año={año} impDetalle={impFut.detalle}
+              dueño={(f) => { const o = f.ref?.owner ?? f.cambio?.owner; return o && owners.some((x) => x.id === o) ? o : "na"; }}
+              ajustes={esc?.impuestoAjustes || {}} onAjustes={(id, v) => actualizar({ impuestoAjustes: { ...(esc?.impuestoAjustes || {}), [id]: v } })}
+              onAbrirActivo={onNavigate ? () => onNavigate("inv") : undefined} />
+          )}
 
           {filas.filter((f) => f.origen === "hoy").length === 0 && (
             <div style={F.body}>{tx(`No hay nada encendido para simular. Revisa los interruptores "simular" en Ingresos, Egresos y Deudas${onNavigate ? "" : "."}`, `Nothing is turned on to simulate. Check the "simulate" switches in Income, Expenses and Debts${onNavigate ? "" : "."}`)}</div>
