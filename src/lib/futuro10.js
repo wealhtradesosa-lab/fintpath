@@ -916,19 +916,20 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   // 13-dic-2026 (Santiago: «no me deja editar o terminar este gasto… pensiones y cualquier otro de esa lista»). Lo que empieza
   // más adelante y viene de tus páginas también se termina en el escenario (cfg.ingresosTerminan / cfg.gastosTerminan con su
   // clave, igual que lo de hoy) y su valor se cambia con cfg.ingresoHoy / cfg.gastoHoy (ya aplicado en ajustarIngresos/Gastos).
-  const periodo = (x, key, termina = {}) => {
+  // 14-dic-2026: lo que el escenario dice del fin (un año o «sigue», en cfgM) reemplaza la fecha de fin de la página, como en lo de hoy.
+  const periodo = (x, key, termina = {}, propio = {}) => {
     const d = Math.round(n(x.desdeAnio)) - anioHoyF + 1; if (!(d >= 1 && d <= N)) return null;
     if (fuera.has(key) || (x.activoId && vendidosIds.has(x.activoId))) return null;
     let ultimo = N;
-    const pf = anioPlanFin(x, N); if (pf != null) ultimo = Math.min(ultimo, pf - 1);
+    const pf = propio[key] != null ? null : anioPlanFin(x, N); // lo que el escenario dijo (un año o «sigue») reemplaza la fecha de la página if (pf != null) ultimo = Math.min(ultimo, pf - 1);
     const h = Math.round(n(x.hastaAnio)) || 0; if (h > 0) ultimo = Math.min(ultimo, h - anioHoyF + 1);
     const te = Math.round(n(termina[key])) || 0; if (te >= 1) ultimo = Math.min(ultimo, te - 1);
     const dv = x.activoId ? decF[x.activoId] : null; if (dv && dv.accion === "termina" && n(dv.desde) > 0) ultimo = Math.min(ultimo, Math.round(n(dv.desde)) - 1);
     return ultimo >= d ? { d, ultimo } : null;
   };
-  (user.ingresos || []).forEach((x, k) => { if (!x || x.sim === false || !empiezaDespues(x, anioHoyF)) return; const kI = claveIngreso(user.ingresos, k), p = periodo(x, kI, cfg.ingresosTerminan || {}); if (!p) return;
+  (user.ingresos || []).forEach((x, k) => { if (!x || x.sim === false || !empiezaDespues(x, anioHoyF)) return; const kI = claveIngreso(user.ingresos, k), p = periodo(x, kI, cfg.ingresosTerminan || {}, cfgM.ingresosTerminan || {}); if (!p) return;
     futDatos.ingresos.push({ nombre: x.nombre || tx("Ingreso", "Income"), mensual: montoPromedioMensual(sinAnios(x)) * fxG(x), desde: p.d, ...(p.ultimo < N ? { hasta: p.ultimo } : {}), deDatos: true, dato: kI, activoId: x.activoId || null }); });
-  Object.entries(user.gastos || user.gas || {}).forEach(([cat, items]) => (items || []).forEach((g, idx) => { if (!g || g.sim === false || !empiezaDespues(g, anioHoyF)) return; const kG = claveGasto(cat, items, idx), p = periodo(g, kG, cfg.gastosTerminan || {}); if (!p) return;
+  Object.entries(user.gastos || user.gas || {}).forEach(([cat, items]) => (items || []).forEach((g, idx) => { if (!g || g.sim === false || !empiezaDespues(g, anioHoyF)) return; const kG = claveGasto(cat, items, idx), p = periodo(g, kG, cfg.gastosTerminan || {}, cfgM.gastosTerminan || {}); if (!p) return;
     futDatos.gastos.push({ nombre: g.c || g.n || g.nombre || cat, anual: montoPromedioMensual(sinAnios(g)) * 12 * fxG(g), desde: p.d, ...(p.ultimo < N ? { anios: p.ultimo - p.d + 1 } : {}), deDatos: true, dato: kG }); }));
   const fut = leerFuturos({ ...(cfg.futuros || {}), ingresos: [...((cfg.futuros || {}).ingresos || []), ...futDatos.ingresos], gastos: [...((cfg.futuros || {}).gastos || []), ...futDatos.gastos] }, esc, sup);
   // 19-nov-2026: la renta de un activo puesta dos veces (ingreso futuro

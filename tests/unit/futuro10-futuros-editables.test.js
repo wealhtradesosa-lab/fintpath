@@ -33,3 +33,24 @@ describe("lo que empieza más adelante y viene de tus páginas se edita en el es
     expect(fila(cam, 1).gastos).toBeCloseTo(fila(base, 1).gastos, 0); // hoy no cambia
   });
 });
+
+describe("«Que siga» gana sobre la fecha de fin de la página (14-dic-2026)", () => {
+  const u2 = { ...user, ingresos: [user.ingresos[0], { ...user.ingresos[1], desdeAnio: y + 1, finAnio: y + 4, finMes: 12 }] };
+  const k2 = claveIngreso(u2.ingresos, 1);
+  const ing = (r, t) => (r.filas[t].rentasSueltas || []).find((x) => x.dato === k2);
+  it("con la fecha de Ingresos se acaba", () => {
+    const r = proyectarFuturo10(u2, {});
+    expect(ing(r, 3)).toBeTruthy();
+    expect(ing(r, 8)).toBeFalsy();
+  });
+  it("con «sigue» en el escenario vuelve a rentar hasta el final", () => {
+    const r = proyectarFuturo10(u2, { ingresosTerminan: { [k2]: "sigue" } });
+    expect(ing(r, 8)).toBeTruthy();
+    expect(ing(r, 10)).toBeTruthy();
+  });
+  it("un año puesto en el escenario manda", () => {
+    const r = proyectarFuturo10(u2, { ingresosTerminan: { [k2]: 9 } });
+    expect(ing(r, 8)).toBeTruthy();
+    expect(ing(r, 9)).toBeFalsy();
+  });
+});

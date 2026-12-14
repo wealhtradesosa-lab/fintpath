@@ -10,7 +10,7 @@ import { mapaConexiones, cuentaDeActivo } from "../lib/conexiones.js";
 import { trmUsable } from "../lib/trm.js";
 import { tx, miles } from "../lib/region.js";
 import { TARIFA_GO } from "../lib/normaGananciaOcasional.js";
-import { supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
+import { finalesDeDatos, supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
 
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", bd2: "rgba(var(--fp-ink),0.2)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
 const plata = (v) => (v < -0.5 ? "−" : "") + "$" + miles(Math.abs(Math.round(v)));
@@ -179,6 +179,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const ingL = user.ingresos || [], invL = (user.inv || []).filter((a) => a && a.id), puedeDatos = !!onDatos && !demo && invL.length > 0;
   // Qué está conectado a qué (ingresos, gastos y deudas de cada inversión) y qué está suelto por error.
   const mapa = useMemo(() => mapaConexiones(user, cfg), [user, cfg]);
+  const finD = useMemo(() => finalesDeDatos(user, N), [user, N]); // fechas de fin puestas en Ingresos/Egresos
   const nomInv = (id) => mapa.nombreActivo(id) || tx("tu inversión", "your investment");
   const TIPO = { ingreso: tx("Ingreso", "Income"), gasto: tx("Gasto", "Expense"), deuda: tx("Deuda", "Debt") };
   // Conecta o desconecta (activoId "") un ingreso, un gasto o una deuda. Cambia los datos de todas las páginas.
@@ -470,7 +471,13 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
         <button type="button" style={btn1} onClick={guardarFut}>{editando ? tx("Guardar cambios", "Save changes") : esG ? tx("Agregar el gasto", "Add the expense") : tx("Agregar el ingreso", "Add the income")}</button>
         <button type="button" style={lnk} onClick={() => { setLqv(null); setLqvErr(""); }}>{tx("Cancelar", "Cancel")}</button></div>
     </div>; };
-  const filaTermina = (x, campo, etq) => { const dato = !x.key && x.dato ? x.dato : null, key = x.key || dato, fin = key ? (cfg[campo] || {})[key] : null;
+  // 14-dic-2026 (Santiago: «quiero volver a poner que renta en años futuros donde ya está en cero y no me deja»). Si la fecha de fin
+  // viene de la página Ingresos/Egresos, borrarla del escenario no basta (vuelve a aplicar): hay que dejar dicho «sigue».
+  const filaTermina = (x, campo, etq) => { const dato = !x.key && x.dato ? x.dato : null, key = x.key || dato, raw = key ? (cfg[campo] || {})[key] : null,
+      finDato = key ? (finD[campo === "ingresosTerminan" ? "ingresos" : "gastos"] || {})[key] || null : null,
+      fin = raw === "sigue" ? null : (Number(raw) || finDato || null), finDePagina = !!fin && !(Number(raw) > 0),
+      pagina = campo === "ingresosTerminan" ? "Ingresos" : "Egresos";
+    const quitarFin = () => pon((p) => { const o = { ...(p[campo] || {}) }; if (finDato) o[key] = "sigue"; else delete o[key]; return { [campo]: o }; });
     const tipoF = campo === "ingresosTerminan" ? "ingreso" : "gasto", itF = key ? (tipoF === "ingreso" ? mapa.ingresos : mapa.gastos).find((q) => q.key === key) : null, abiertaI = !!itF && puedeDatos && fic && fic.tipo === tipoF && fic.id === x.id;
     const fu = !x.key ? futDeFila(x, campo) : null, rangoFu = (d, h) => (h ? tx(`de ${AN[d - 1] || ""} a ${AN[h - 1] || ""}`, `${AN[d - 1] || ""}–${AN[h - 1] || ""}`) : tx(`desde ${AN[d - 1] || ""}`, `from ${AN[d - 1] || ""}`));
     const jIni = x.v.findIndex((v) => v > 0.5);
@@ -479,6 +486,8 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
         {!demo && fu.esI && fu.o.activoId && nombreActivo(fu.o.activoId) ? <button type="button" style={{ ...lnk, color: C.am }} onClick={() => pasarAlActivo(fu.k, fu.o)}>{tx(`Pasarlo al renglón de ${nombreActivo(fu.o.activoId)} (para no contarlo dos veces)`, `Move it to ${nombreActivo(fu.o.activoId)}'s row`)}</button> : null}
         {demo ? null : <><button type="button" style={lnk} onClick={() => { setLqvErr(""); editarFut(fu.esI, fu.k, fu.o); irA("f10-proyecta"); }}>{tx("Cambiar", "Edit")}</button><button type="button" style={lnk} onClick={() => quitarFut(fu.esI ? "ingresos" : "gastos", fu.k)}>{tx("Eliminar", "Delete")}</button></>}</span>
       : fu && fu.deDatos ? tx(`Empieza más adelante · viene de tu página ${fu.esI ? "Ingresos" : "Gastos"} (ahí lo cambias)`, `Starts later · from your ${fu.esI ? "Income" : "Expenses"} page`) : tx("Empieza más adelante", "Starts later")) : fin ? `${etq} ${AN[fin - 1]}` : tx("Toca un año para terminarlo", "Tap a year to end it");
+    const sigueBtn = fin && key && !demo ? <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{finDePagina ? tx(` · fecha puesta en tu página ${pagina}`, ` · date set on your ${pagina} page`) : ""}{" · "}
+      <button type="button" style={lnk} onClick={quitarFin}>{tx(`Que siga hasta ${AN[N - 1]}`, `Keep it until ${AN[N - 1]}`)}</button></span> : null;
     // 30-nov-2026 (Santiago: "¿por qué uno no puede editar en el creador de escenarios los gastos…? solo deja terminar o eliminar";
     // "por ejemplo disminuye arriendo y no me deja"). Cambiar el valor al mes en este escenario, desde hoy o desde un año: desde hoy va
     // en cfg.gastoHoy / cfg.ingresoHoy; desde un año siguiente (solo gastos) en cfg.gastoCambia. Egresos e Ingresos no se tocan.
@@ -491,7 +500,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
       setVtaEd(null); };
     const quitarV = () => pon((p) => { const h = { ...(p[hoyCampo] || {}) }, cg = { ...(p.gastoCambia || {}) }; delete h[key]; delete cg[key]; return esG ? { [hoyCampo]: h, gastoCambia: cg } : { [hoyCampo]: h }; });
     const editarV = key && !demo ? <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{" · "}
-      {!abiertoV && cHoy != null ? <span style={{ color: C.am }}>{dato ? tx(`En este escenario: ${plata(Number(cHoy) || 0)} al mes en pesos de hoy`, `In this scenario: ${plata(Number(cHoy) || 0)}/mo in today's money`) : tx(`En este escenario: ${plata(Number(cHoy) || 0)} al mes desde ${AN[0]}`, `In this scenario: ${plata(Number(cHoy) || 0)}/mo from ${AN[0]}`)}</span> : null}
+      {!abiertoV && cHoy != null ? <span style={{ color: C.am }}>{dato ? tx(`En este escenario: ${plata(Number(cHoy) || 0)} al mes en pesos de hoy`, `In this scenario: ${plata(Number(cHoy) || 0)}/mo in today's money`) : tx(`En este escenario: ${plata(Number(cHoy) || 0)} al mes desde ${AN[0]}`, `In this scenario: ${plata(Number(cHoy) || 0)}/mo from ${AN[0]}`)}{itF && itF.mensual != null ? tx(` (en tu página ${pagina}: ${plata(Math.round(Number(itF.mensual) || 0))} al mes)`, ` (on your ${pagina} page: ${plata(Math.round(Number(itF.mensual) || 0))}/mo)`) : ""}</span> : null}
       {!abiertoV && cAn ? <span style={{ color: C.am }}>{tx(`En este escenario cambia desde ${AN[(Number(cAn.desde) || 1) - 1]}`, `In this scenario it changes from ${AN[(Number(cAn.desde) || 1) - 1]}`)}</span> : null}
       {abiertoV ? <>
         <Txt id={"f10-vg-" + key} value={vtaTxt} on={setVtaTxt} ph="0" plataIn />
@@ -499,11 +508,11 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
         {dato ? null : esG ? <Sel id={"f10-vg-desde-" + key} value={String(vgDesde)} on={(v) => setVgDesde(v)} ops={AN.map((a, k) => [String(k + 1), String(a)])} /> : <span style={{ fontSize: 12, color: C.tx2 }}>{AN[0]}</span>}
         <button type="button" style={{ ...btn2, minHeight: 44 }} onClick={guardarV}>{tx("Guardar", "Save")}</button>
         <button type="button" style={lnk} onClick={() => setVtaEd(null)}>{tx("Cancelar", "Cancel")}</button></>
-        : <button type="button" style={lnk} aria-label={`${tx("Cambiar el valor al mes de", "Change the monthly amount of")} ${x.nombre}`} onClick={() => { setVtaEd("vg:" + key); setVgDesde(cAn ? String(cAn.desde) : "1"); setVtaTxt(miles(Math.round(cHoy != null ? Number(cHoy) : dato ? Number(x.hoyMes) || 0 : (x.v[0] || 0)))); }}>{cHoy != null || cAn ? tx("Cambiar otra vez", "Change again") : tx("Cambiar el valor", "Change the amount")}</button>}
-      {!abiertoV && (cHoy != null || cAn) ? <button type="button" style={lnk} onClick={quitarV}>{tx(esG ? "Volver al valor de Egresos" : "Volver al valor de Ingresos", "Back to the original")}</button> : null}</span> : null;
-    return <div key={x.id} style={{ display: "flex", flexDirection: "column", gap: 6 }}><Fila hijo nombre={itF ? nombreFic(x.nombre, tipoF, x.id) : x.nombre} sub={<>{txtSub}{editarV}{marca(itF, tipoF, x.id)}</>}
+        : <button type="button" style={lnk} aria-label={`${tx("Cambiar el valor al mes de", "Change the monthly amount of")} ${x.nombre}`} onClick={() => { setVtaEd("vg:" + key); setVgDesde(cAn ? String(cAn.desde) : "1"); setVtaTxt(miles(Math.round(cHoy != null ? Number(cHoy) : dato ? Number(x.hoyMes) || 0 : (x.v[0] || 0)))); }}>{tx("Cambiar el valor al mes", "Change the monthly amount")}</button>}
+      {!abiertoV && (cHoy != null || cAn) ? <button type="button" style={lnk} onClick={quitarV}>{tx(`Usar el valor de tu página ${pagina}`, `Use the value from your ${pagina} page`)}</button> : null}</span> : null;
+    return <div key={x.id} style={{ display: "flex", flexDirection: "column", gap: 6 }}><Fila hijo nombre={itF ? nombreFic(x.nombre, tipoF, x.id) : x.nombre} sub={<>{txtSub}{sigueBtn}{editarV}{marca(itF, tipoF, x.id)}</>}
       celdas={cels(x.v, { caja: true, cada: (v, j) => ({ tag: fin === j + 1 ? tx("Termina", "Ends") : (!key || dato) && j > 0 && v > 0.5 && x.v[j - 1] < 0.5 ? tx("Empieza", "Starts") : "", tagColor: C.rd, aria: `${tx("Terminar", "End")} ${x.nombre} ${tx("en", "in")} ${AN[j]}`,
-        onClick: !key || j === 0 || demo || (dato && j <= jIni) ? undefined : () => pon((p) => { const o = { ...(p[campo] || {}) }; if (fin === j + 1) delete o[key]; else o[key] = j + 1; return { [campo]: o }; }) }) })} />{abiertaI ? fichaItem(tipoF, itF) : null}</div>; };
+        onClick: !key || j === 0 || demo || (dato && j <= jIni) ? undefined : fin === j + 1 ? quitarFin : () => pon((p) => ({ [campo]: { ...(p[campo] || {}), [key]: j + 1 } })) }) })} />{abiertaI ? fichaItem(tipoF, itF) : null}</div>; };
 
   const estadoInv = (id) => { const a = mapa.activos[id], p = [a.ingresos.length ? tx("ingreso", "income") : "", a.gastos.length ? tx("gasto", "expense") : "", a.deudas.length ? tx("deuda", "debt") : ""].filter(Boolean), n0 = a.ingresos.length + a.gastos.length + a.deudas.length;
     const con = n0 ? `${n0} ${n0 === 1 ? tx("conexión", "connection") : tx("conexiones", "connections")}: ${p.join(", ")}` : "";
