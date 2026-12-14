@@ -15,6 +15,7 @@ import { Panel, Bienvenida, SelectorTitular, Kpi, KpiGrid, Plata, Campo, Grid, A
 
 import { fmtPlataEs } from "../lib/formato.js";
 import FichaContador from "./FichaContador";
+import { avisoNoAsesoria } from "../lib/avisoLegal.js";
 import { armarFicha, cambiosDelAnio, patrimonioDicho, estrategiasMarcadas, preguntasContador, mismasRespuestas } from "../lib/fichaContador.js";
 /**
  * Impuestos → «Lo que viene»: cuánto me va a tocar pagar de renta este año.
@@ -288,7 +289,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
             onDescargar={() => descargarPDF(r, abierta ? nombreV : undefined)}
             onNueva={() => { setEstado((s0) => { const n = { ...s0 }; delete n[owner.id]; return n; }); setAbierta(null); setNombreV(""); }} />
           <div style={{ ...F.caption, marginTop: 14, padding: "8px 10px", borderRadius: R.md, background: Cα.warn08, border: `1px solid ${Cα.warn25}` }}>
-            Estimación para visualizar escenarios. No es asesoría ni recomendación tributaria. Toda decisión debe consultarse con tu contador o un asesor experto.
+            {avisoNoAsesoria()}
           </div>
         </FichaContador>
 

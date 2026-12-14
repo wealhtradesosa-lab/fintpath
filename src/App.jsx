@@ -1,4 +1,5 @@
 import { avisar, confirmar, pedir } from "./lib/dialogos.js";
+import { avisoNoAsesoria } from "./lib/avisoLegal.js";
 import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense} from "react"; // arriba: en desarrollo Vite convierte este import en const (los lazy() de abajo lo necesitan ya)
 import AvisoVersion from "./components/AvisoVersion";
 import { Trash2 } from "./components/Iconos.jsx";
@@ -4530,6 +4531,7 @@ img, video, iframe, canvas, svg { max-width: 100%; height: auto; }
         {(pagoEstado.tipo!=="procesando"||pagoEstado.cerrable)&&<button onClick={()=>setPagoEstado(null)} style={{background:"transparent",border:"none",color:"#64748b",cursor:"pointer",fontSize:18,lineHeight:1,padding:0,flexShrink:0}}>×</button>}
       </div>
     </div>}
+    {/* 13-dic-2026: aviso único de no asesoría, al pie de todas las pantallas (lib/avisoLegal.js) */}<footer role="contentinfo" style={{padding:"16px 20px 24px",borderTop:`1px solid ${T.border}`,marginTop:24,fontSize:12,lineHeight:1.5,color:T.tx3,textAlign:"center"}}>{avisoNoAsesoria(isEN)}</footer>
     <AvisoVersion/>{toast&&<div style={{position:"fixed",top:"max(16px, env(safe-area-inset-top))",left:"50%",transform:"translateX(-50%)",maxWidth:"calc(100vw - 32px)",boxSizing:"border-box",textAlign:"center",background:"#00c805",color:"#000",padding:"12px 24px",borderRadius:12,fontWeight:700,fontSize:13,zIndex:9999,boxShadow:"0 8px 32px rgba(0,0,0,0.4)",animation:"slideUp 0.3s ease"}}>{toast}</div>}</main>
   </div></RoleProvider>;
 }

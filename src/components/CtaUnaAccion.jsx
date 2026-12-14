@@ -178,7 +178,7 @@ export default function CtaUnaAccion({
           {showSupuestos ? "Ocultar" : "¿Por qué esta sugerencia?"}
         </button>
         <div style={{ fontSize: 11, color: T.txt3 || "var(--fp-txt3)", lineHeight: 1.4 }}>
-          Estimación · no es asesoría financiera ni tributaria.
+          Estimación con tus datos.
         </div>
       </div>
 

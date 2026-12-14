@@ -1,3 +1,4 @@
+import { AVISO_NO_ASESORIA } from "./avisoLegal.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // exportarCalculadoraPDF — PDF de lo que se ve en una calculadora (5-nov-2026)
 //
@@ -22,8 +23,7 @@
 
 const ACCION = /^(abrir|abierto|borrar|guardar|exportar|cerrar|ocultar|ver |ver$|descargar|calcular|editar|eliminar|copiar|compartir|limpiar|reiniciar|imprimir|\+|×|✕)/i;
 
-export const AVISO_CALCULADORA =
-  "Documento informativo generado por FINPATHIA con los datos ingresados. No es asesoría financiera, tributaria ni legal: las cifras son estimaciones que dependen de supuestos y de la norma vigente a la fecha, y cualquier decisión requiere la revisión de un experto.";
+export const AVISO_CALCULADORA = AVISO_NO_ASESORIA.es;
 
 function textoDe(el) {
   if (el.tagName === "SELECT") return el.options[el.selectedIndex]?.text || "";

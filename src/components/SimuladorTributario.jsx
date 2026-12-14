@@ -893,7 +893,7 @@ export default function SimuladorTributario({ trm, user, onNavigate, onUpdate })
       ))}
 
       <div style={{ fontSize: 11, color: T.txt3, textAlign: "center", marginTop: 16, lineHeight: 1.6 }}>
-        Estimaciones basadas en la normativa tributaria colombiana vigente. UVT 2026: {fm(UVT)} (Resolución DIAN 000238). No constituye asesoría fiscal profesional.
+        Estimaciones basadas en la normativa tributaria colombiana vigente. UVT 2026: {fm(UVT)} (Resolución DIAN 000238).
       </div>
     </div>
   );

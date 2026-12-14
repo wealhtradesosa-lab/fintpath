@@ -1,3 +1,4 @@
+import { avisoNoAsesoria } from "./avisoLegal.js";
 import { avisar } from "./dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // FINPATHIA · pdfSectionExport.js — PDF por módulo (Patrimonio, Ingresos,
@@ -55,7 +56,7 @@ const L = {
     costoIntereses: "Costo anual en intereses",
     tagline: "Tu family office",
     sinItems: (q) => `No hay ${q} activos para exportar. Enciende al menos uno con el toggle ✅.`,
-    nota: "Documento generado por FINPATHIA. Incluye únicamente los ítems activos (los apagados con el toggle quedan fuera de las tablas y de los totales). Cifras de referencia, no constituyen asesoría fiscal ni estados financieros auditados.",
+    nota: "Documento generado por FINPATHIA. Incluye únicamente los ítems activos (los apagados con el toggle quedan fuera de las tablas y de los totales). Cifras de referencia, no son estados financieros auditados.",
   },
   en: {
     loc: "en-US", cur: "$",
@@ -201,13 +202,16 @@ function footer(doc, nota) {
     doc.setPage(p);
     doc.setDrawColor(...LINE);
     doc.setLineWidth(0.3);
-    doc.line(M, H - 16, W - M, H - 16);
+    doc.line(M, H - 22, W - M, H - 22);
 
-    doc.setFont("helvetica", "normal");
+    // 13-dic-2026: aviso único de no asesoría en todas las páginas de todos los PDF.
+    doc.setFont("helvetica", "bold");
     doc.setFontSize(7);
     doc.setTextColor(...GRAY);
-    doc.text(nota, M, H - 11, { maxWidth: W - M * 2 - 25 });
-    doc.text(`${p} / ${total}`, W - M, H - 11, { align: "right" });
+    doc.text(pdfTxt(avisoNoAsesoria(String(LOC).startsWith("en"))), M, H - 18, { maxWidth: W - M * 2 - 25 });
+    doc.setFont("helvetica", "normal");
+    if (nota) doc.text(nota, M, H - 10, { maxWidth: W - M * 2 - 25 });
+    doc.text(`${p} / ${total}`, W - M, H - 18, { align: "right" });
   }
 }
 
@@ -250,7 +254,7 @@ const tableStyle = {
   bodyStyles: { fontSize: 8.5, textColor: INK },
   alternateRowStyles: { fillColor: [248, 248, 250] },
   footStyles: { fillColor: [238, 238, 242], textColor: INK, fontStyle: "bold", fontSize: 8.5 },
-  margin: { left: 14, right: 14, bottom: 22 },
+  margin: { left: 14, right: 14, bottom: 26 },
 };
 
 
@@ -596,7 +600,7 @@ export async function exportGananciaOcasionalPDF(r, datos) {
     const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 14;
     let y = chrome(doc, { titulo: pdfTxt(datos._nombre || (datos.inmueble ? `Ganancia ocasional · ${datos.inmueble}` : "Venta de inmueble · ganancia ocasional")) });
 
-    const salto = (alto) => { if (y + alto > H - 24) { doc.addPage(); y = 20; } };
+    const salto = (alto) => { if (y + alto > H - 26) { doc.addPage(); y = 20; } };
     const titulo = (t) => {
       salto(14);
       doc.setFont("helvetica", "bold"); doc.setFontSize(11.5); doc.setTextColor(...INK);
@@ -720,7 +724,7 @@ export async function exportGananciaOcasionalPDF(r, datos) {
 
     titulo("Aviso legal");
     parrafo(AVISO_LEGAL_GO, { color: GRAY, size: 8.5 });
-  }, "Estimación de FINPATHIA para planear con tu contador. No es asesoría tributaria ni legal; FINPATHIA no se hace responsable por decisiones tomadas con este documento.");
+  }, "Estimación de FINPATHIA para planear con tu contador. FINPATHIA no se hace responsable por decisiones tomadas con este documento.");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -734,7 +738,7 @@ export async function exportResumenContadorPDF({ titular, e, cambios = [], estra
   return build(buildFilename(pdfTxt(`Resumen contador ${titular}`)), (doc, autoTable) => {
     const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 14;
     let y = chrome(doc, { titulo: pdfTxt(`Resumen para el contador · ${titular}`) });
-    const salto = (alto) => { if (y + alto > H - 24) { doc.addPage(); y = 20; } };
+    const salto = (alto) => { if (y + alto > H - 26) { doc.addPage(); y = 20; } };
     const titulo = (t) => { salto(14); doc.setFont("helvetica", "bold"); doc.setFontSize(11.5); doc.setTextColor(...INK); doc.text(pdfTxt(t), M, y); y += 6; };
     const lista = (items) => { doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...INK);
       items.forEach((t) => { doc.splitTextToSize(pdfTxt("- " + t), W - M * 2).forEach((ln) => { salto(5); doc.text(ln, M, y); y += 4.2; }); }); y += 3; };
@@ -804,7 +808,7 @@ export async function exportResumenContadorPDF({ titular, e, cambios = [], estra
     titulo("Preguntas para revisar"); lista(preguntas);
     titulo("Aviso legal"); doc.setFontSize(8); doc.setTextColor(...GRAY);
     doc.splitTextToSize(pdfTxt(AVISO_LEGAL_GO), W - M * 2).forEach((ln) => { salto(4); doc.text(ln, M, y); y += 3.6; });
-  }, pdfTxt("Documento generado por FINPATHIA. Estimación de referencia; no es asesoría tributaria. Validar con un contador público."),
+  }, pdfTxt("Documento generado por FINPATHIA. Estimación de referencia. Validar con un contador público."),
   { compartir, titulo: `Resumen para el contador · ${titular}`, texto: `Hola, te comparto el resumen de mi renta de ${titular} hecho en FINPATHIA.` });
 }
 
@@ -820,7 +824,7 @@ export async function exportInformeContadorPDF({ titulares = [], compartir = fal
   return build(buildFilename(pdfTxt("Informe contador")), (doc, autoTable) => {
     const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 14;
     let y = chrome(doc, { titulo: pdfTxt("Informe para el contador") });
-    const salto = (alto) => { if (y + alto > H - 24) { doc.addPage(); y = 20; } };
+    const salto = (alto) => { if (y + alto > H - 26) { doc.addPage(); y = 20; } };
     const titulo = (t, size = 11.5) => { salto(30); doc.setFont("helvetica", "bold"); doc.setFontSize(size); doc.setTextColor(...INK); doc.text(pdfTxt(t), M, y); y += 6; };
     const nota = (t) => { doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(...GRAY); doc.splitTextToSize(pdfTxt(t), W - M * 2).forEach((ln) => { salto(5); doc.text(ln, M, y); y += 4; }); y += 2; };
     const tabla = (head, filas, total) => {
@@ -866,6 +870,6 @@ export async function exportInformeContadorPDF({ titulares = [], compartir = fal
       titulo(t.tipo === "juridica" ? "Costos y gastos" : "Gastos que cuentan para la renta");
       tabla(["Gasto", "Categoría", "Al año"], t.datos.gastos.map((x) => [x.nombre, x.cat, x.anual]), sum(t.datos.gastos, "anual"));
     });
-  }, pdfTxt("Documento generado por FINPATHIA con la información del cliente. Estimación de referencia; no es asesoría tributaria."),
+  }, pdfTxt("Documento generado por FINPATHIA con la información del cliente. Estimación de referencia."),
   { compartir, titulo: "Informe para el contador", texto: `Hola, te comparto mi informe de FINPATHIA (${nombres}).` });
 }
