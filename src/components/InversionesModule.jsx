@@ -252,13 +252,24 @@ function PlanDelActivo({ form, setForm }) {
 
 // 9-dic-2026 (Santiago: "uno casi que debería poder abrir el activo y ver qué conexiones tiene con ingresos, deudas o gastos;
 // así el sistema asocia y entiende"). Lo unido al activo, cuándo cuenta, y lo suelto que parece suyo para conectarlo con un toque.
-function ConexionesDelActivo({ user, deudas, activoId, onConectar, onInicio }) {
+export function ConexionesDelActivo({ user, deudas, activoId, onConectar, onInicio }) {
   const c = conexionesActivo(user || {}, deudas || [], activoId);
   // 9-dic-2026 (Santiago: "donde sea uno esté, por ejemplo en activos, me permita relacionar un gasto existente o un ingreso
   // existente, y poner fechas de inicio"). Conectar cualquier cosa que ya tienes (no solo lo que se parece por el nombre) y
   // decir desde qué año cuenta.
-  const disp = disponiblesParaConectar(user || {}, deudas || [], activoId);
+  const dispTodo = disponiblesParaConectar(user || {}, deudas || [], activoId);
   const [elige, setElige] = useState(""); const [empieza, setEmpieza] = useState("");
+  // 14-dic-2026 (Santiago: «muy difícil en un listado tan grande ubicar los ítems… a medida que se van asociando a activos la
+  // lista debería ir disminuyendo… solo se ven los que faltan por asociar»). Por defecto solo lo que no está en ningún activo;
+  // lo que está en otro activo se ve a pedido (y se puede mover). Buscador por nombre o categoría.
+  const [verOtros, setVerOtros] = useState(false); const [busca, setBusca] = useState("");
+  const sinTilde = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const coincide = (x) => !busca.trim() || sinTilde(`${x.nombre} ${x.cat || ""}`).includes(sinTilde(busca.trim()));
+  const filtra = (l) => l.filter((x) => (verOtros || !x.donde) && coincide(x));
+  const disp = { ingresos: filtra(dispTodo.ingresos), gastos: filtra(dispTodo.gastos), deudas: filtra(dispTodo.deudas) };
+  const nEnOtro = [...dispTodo.ingresos, ...dispTodo.gastos, ...dispTodo.deudas].filter((x) => x.donde).length;
+  const nTodo = dispTodo.ingresos.length + dispTodo.gastos.length + dispTodo.deudas.length;
+  const nDisp = disp.ingresos.length + disp.gastos.length + disp.deudas.length;
   const hoyA = new Date().getFullYear(), aniosIni = Array.from({ length: 11 }, (_, k) => hoyA + k);
   const selIni = (v, on, id) => <select id={id} value={v || ""} onChange={(e) => on(e.target.value)} aria-label="Empieza" style={{ background: T.bg2 || T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, color: T.txt, fontSize: 12, padding: "4px 6px" }}>
     {aniosIni.map((a) => <option key={a} value={a === hoyA ? "" : String(a)}>{a === hoyA ? "Desde hoy" : `Desde ${a}`}</option>)}</select>;
@@ -284,20 +295,27 @@ function ConexionesDelActivo({ user, deudas, activoId, onConectar, onInicio }) {
       {grupo("Ingresos", c.ingresos.map((x) => fila("i" + x.k, nom(x.nombre, x.cuando, x.apagado), <><span style={{ fontSize: 13, color: T.green }}>{plata(x.mensual, x.moneda)}/mes</span>{!x.dePatrimonio && onInicio ? selIni(x.desdeAnio, (v) => onInicio("ingreso", { k: x.k }, v)) : null}</>, quitar("ingreso", { k: x.k }, x.dePatrimonio))), "Ninguno.")}
       {grupo("Gastos", c.gastos.map((x) => fila("g" + x.cat + x.idx, nom(x.nombre, x.cuando, x.apagado), <><span style={{ fontSize: 13, color: T.red }}>−{plata(x.mensual, x.moneda)}/mes</span>{!x.dePatrimonio && onInicio ? selIni(x.desdeAnio, (v) => onInicio("gasto", { cat: x.cat, idx: x.idx }, v)) : null}</>, quitar("gasto", { cat: x.cat, idx: x.idx }, x.dePatrimonio))), "Ninguno.")}
       {grupo("Deudas", c.deudas.map((x) => fila("d" + x.k, nom(x.nombre, `saldo ${plata(x.saldo, x.moneda)}`), <span style={{ fontSize: 13, color: T.red }}>−{plata(x.cuota, x.moneda)}/mes</span>, quitar("deuda", { k: x.k }, false))), "Ninguna.")}
-      {onConectar && (disp.ingresos.length + disp.gastos.length + disp.deudas.length) > 0 ? (
-        <div style={{ marginTop: 6, paddingTop: 8, borderTop: `1px dashed ${T.border}` }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 6 }}>Vincular un ingreso, gasto o deuda que ya tienes registrado</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+      {onConectar && nTodo > 0 ? (
+        <div id="inv-vincular" style={{ marginTop: 6, paddingTop: 8, borderTop: `1px dashed ${T.border}` }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 4 }}>Vincular un ingreso, gasto o deuda que ya tienes registrado</div>
+          {(c.ingresos.length + c.gastos.length + c.deudas.length) > 0 && <div data-testid="inv-ya-vinculados" style={{ fontSize: 12, color: T.txt3, marginBottom: 6, lineHeight: 1.5 }}>
+            Ya vinculados a este activo: {[...c.ingresos, ...c.gastos, ...c.deudas].map((x) => x.nombre).join(" · ")}</div>}
+          <input id="inv-conectar-busca" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nombre o categoría (ej. macarena, predial)" aria-label="Buscar qué vincular"
+            style={{ width: "100%", boxSizing: "border-box", marginBottom: 8, background: T.bg2 || T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, color: T.txt, fontSize: 13, padding: "8px 10px" }} />
+          {nDisp === 0 ? <div style={{ fontSize: 12, color: T.txt3, padding: "2px 0 6px" }}>{busca.trim() ? "Nada coincide con lo que buscas" : "No queda nada suelto por asociar"}{!verOtros && nEnOtro > 0 ? " entre lo que no está en ningún activo." : "."}</div> : null}
+          <div style={{ display: nDisp ? "flex" : "none", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
             <select id="inv-conectar-elige" value={elige} onChange={(e) => setElige(e.target.value)} style={{ flex: "1 1 220px", minWidth: 0, background: T.bg2 || T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, color: T.txt, fontSize: 13, padding: "8px 10px" }}>
-              <option value="">Elige un ingreso, gasto o deuda…</option>
-              {disp.ingresos.length ? <optgroup label="Ingresos">{disp.ingresos.map((x) => <option key={"i" + x.k} value={`i|${x.k}`}>{x.nombre} · {plata(x.mensual, x.moneda)}/mes{x.donde ? ` · ${x.donde}` : ""}{x.apagado ? " · inactivo" : ""}</option>)}</optgroup> : null}
-              {disp.gastos.length ? <optgroup label="Gastos">{disp.gastos.map((x) => <option key={"g" + x.cat + x.idx} value={`g|${x.cat}|${x.idx}`}>{x.nombre} ({x.cat}) · {plata(x.mensual, x.moneda)}/mes{x.donde ? ` · ${x.donde}` : ""}{x.apagado ? " · inactivo" : ""}</option>)}</optgroup> : null}
-              {disp.deudas.length ? <optgroup label="Deudas">{disp.deudas.map((x) => <option key={"d" + x.k} value={`d|${x.k}`}>{x.nombre} · cuota {plata(x.cuota, x.moneda)}{x.donde ? ` · ${x.donde}` : ""}</option>)}</optgroup> : null}
+              <option value="">{verOtros ? `Elige (${nDisp})…` : `Elige entre los ${nDisp} que faltan por asociar…`}</option>
+              {disp.ingresos.length ? <optgroup label="Ingresos">{disp.ingresos.map((x) => <option key={"i" + x.k} value={`i|${x.k}`} style={x.donde ? { color: "#888" } : undefined}>{x.nombre} · {plata(x.mensual, x.moneda)}/mes{x.donde ? ` · ${x.donde}` : ""}{x.apagado ? " · inactivo" : ""}</option>)}</optgroup> : null}
+              {disp.gastos.length ? <optgroup label="Gastos">{disp.gastos.map((x) => <option key={"g" + x.cat + x.idx} value={`g|${x.cat}|${x.idx}`} style={x.donde ? { color: "#888" } : undefined}>{x.nombre} ({x.cat}) · {plata(x.mensual, x.moneda)}/mes{x.donde ? ` · ${x.donde}` : ""}{x.apagado ? " · inactivo" : ""}</option>)}</optgroup> : null}
+              {disp.deudas.length ? <optgroup label="Deudas">{disp.deudas.map((x) => <option key={"d" + x.k} value={`d|${x.k}`} style={x.donde ? { color: "#888" } : undefined}>{x.nombre} · cuota {plata(x.cuota, x.moneda)}{x.donde ? ` · ${x.donde}` : ""}</option>)}</optgroup> : null}
             </select>
             {elige && !elige.startsWith("d|") ? selIni(empieza, setEmpieza, "inv-conectar-empieza") : null}
             <button type="button" disabled={!elige} onClick={conectarElegido} style={{ background: elige ? T.green : "transparent", color: elige ? "#000" : T.txt3, border: `1px solid ${elige ? T.green : T.border}`, borderRadius: 8, minHeight: 36, padding: "0 14px", fontSize: 13, fontWeight: 600, cursor: elige ? "pointer" : "default" }}>Vincular</button>
           </div>
           {elige && disp[elige[0] === "i" ? "ingresos" : elige[0] === "g" ? "gastos" : "deudas"].find((x) => (elige[0] === "g" ? `g|${x.cat}|${x.idx}` : `${elige[0]}|${x.k}`) === elige)?.donde ? <div style={{ fontSize: 12, color: T.txt3, marginTop: 4 }}>Se vincula a este activo y deja de estar vinculado al otro.</div> : null}
+          {nEnOtro > 0 && <button type="button" id="inv-ver-otros" onClick={() => { setVerOtros((v) => !v); setElige(""); }} style={{ ...lnk, marginTop: 6 }}>
+            {verOtros ? "Ocultar los que ya están en otro activo" : (nEnOtro === 1 ? "Ver también el que ya está en otro activo (para moverlo)" : `Ver también los ${nEnOtro} que ya están en otro activo (para moverlos)`)}</button>}
         </div>
       ) : null}
       {nSueltos > 0 && onConectar ? (
