@@ -19,7 +19,7 @@
 import { estimarImpuesto } from "./taxCO.js";
 import { esUS } from "./region.js";
 import { estimarImpuestoUS } from "./impuestoUS.js";
-import { ultimaDeclaracion, declaracionesOrdenadas, estimarDesdeDeclaracion, calculosGODelTitular, impuestoDeclarado, retencionDeclarada, lista2026DesdeIngresos, saldoDeclarado, opcionesCostos } from "./rentaDesdeDeclaracion.js";
+import { ultimaDeclaracion, declaracionesOrdenadas, estimarDesdeDeclaracion, calculosGODelTitular, impuestoDeclarado, retencionDeclarada, lista2026DesdeIngresos, listaVigente, saldoDeclarado, opcionesCostos } from "./rentaDesdeDeclaracion.js";
 
 const num = (v) => Number(v) || 0;
 const bruto = (d) => (d?.impBruto != null ? num(d.impBruto) : num(d?.impuesto));
@@ -56,7 +56,7 @@ export function calibracionReferente(u, { modo = "actual", hoy = new Date() } = 
       continue;
     }
     const resp = { ...(u?.estimadoRenta?.[o.id] || {}), goSel: "" };
-    if (resp.lista2026 == null) { const l = lista2026DesdeIngresos(u, o.id); if (l.length) resp.lista2026 = l; } // igual que la Calculadora
+    { const l = listaVigente(u, o, resp); if (l) resp.lista2026 = l; } // igual que la Calculadora
     const gos = { calculosGO: calculosGODelTitular(u?.calculosGO, o) };
     const e = estimarDesdeDeclaracion(o, resp, { ...gos, ...opcionesCostos(u, resp, o) });
     if (!e) continue;
