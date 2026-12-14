@@ -7,7 +7,7 @@ import {
   impuestoDividendos, calculosGODelTitular, revisarTitular, pct, mm, impuestoDeclarado, retencionDeclarada, saldoDeclarado,
 } from "../lib/rentaDesdeDeclaracion.js";
 import { TIPOS_INGRESO, tipoDeCategoria } from "../lib/rentaDesdeDeclaracion.js";
-import { serieHistorial, origenIngresos, lista2026DesdeIngresos, opcionesCostos } from "../lib/rentaDesdeDeclaracion.js";
+import { serieHistorial, origenIngresos, lista2026DesdeIngresos, opcionesCostos, retencionDeFila } from "../lib/rentaDesdeDeclaracion.js";
 import { Linea, Grafica } from "./RentaUI";
 import { mesesDePago } from "../lib/impuestoReferente";
 import { textoFechaPago } from "./NotaFuenteImpuesto";
@@ -82,7 +82,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
   const owner = owners.find((o) => o.id === sel);
   const r = owner ? respDe(owner) : null;
   const gos = owner ? calculosGODelTitular(calculosGO, owner) : [];
-  const e = owner ? estimarDesdeDeclaracion(owner, r, { calculosGO: gos, ...opcionesCostos(u, r) }) : null;
+  const e = owner ? estimarDesdeDeclaracion(owner, r, { calculosGO: gos, ...opcionesCostos(u, r, owner) }) : null;
   const ops = e ? oportunidades(owner, e) : [];
   const ahorro = ahorroMarcado(ops, r?.estr);
   const patDicho = (rr) => patrimonioDicho(owner, rr);
@@ -94,7 +94,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
 
   // Calcula todo para un juego de respuestas: el actual o una versión guardada.
   const calcular = (rr) => {
-    const ee = estimarDesdeDeclaracion(owner, rr, { calculosGO: gos, ...opcionesCostos(u, rr) });
+    const ee = estimarDesdeDeclaracion(owner, rr, { calculosGO: gos, ...opcionesCostos(u, rr, owner) });
     const oo = ee ? oportunidades(owner, ee) : [];
     return { r: rr, e: ee, ops: oo, ahorro: ahorroMarcado(oo, rr?.estr), pat: patrimonioInfo(owner, rr?.casa, patDicho(rr)) };
   };
@@ -401,7 +401,7 @@ function Patrimonio({ pat, casa, onCasa }) {
 }
 
 function Grupo({ owners, respDe, calculosGO, u }) {
-  const filas = owners.map((o) => ({ o, e: estimarDesdeDeclaracion(o, respDe(o), { calculosGO: calculosGODelTitular(calculosGO, o), ...opcionesCostos(u, respDe(o)) }) }));
+  const filas = owners.map((o) => ({ o, e: estimarDesdeDeclaracion(o, respDe(o), { calculosGO: calculosGODelTitular(calculosGO, o), ...opcionesCostos(u, respDe(o), o) }) }));
   const con = filas.filter((f) => f.e);
   const T = con.reduce((a, { e }) => ({ a: a.a + e.impBase, b: a.b + e.total, c: a.c + e.totalAlDeclarar }), { a: 0, b: 0, c: 0 });
   const socs = con.filter((f) => !f.e.nat), pers = con.filter((f) => f.e.nat);
@@ -764,10 +764,13 @@ function Cuenta({ e, ahorro }) {
         <div style={{ ...F.label, padding: "8px 0 4px" }}>1 · Cuánto paga renta</div>
         {fila(`Tus ingresos de ${e.anoEst}`, e.ingresosEst)}
         {/* 14-dic-2026: si los ingresos crecieron mucho, los costos no se suponen en la misma proporción. */}
-        {e.costosModo === "fijos" && <div data-testid="er-costos-fijos" style={{ ...F.caption, color: C.warn, margin: "6px 0 2px", lineHeight: 1.5 }}>
-          {`Tus ingresos ordinarios subieron ${Math.round(e.crecimiento * 100).toLocaleString("es-CO")} % frente a ${e.ano}. No suponemos costos en la misma proporción: usamos los de tu declaración en pesos (${mm(e.costosFijos)}) y lo que escribas en «Gastos de este ingreso» de cada uno. Escribe ahí lo que te cuesta generarlo.`}
+        {e.costosModo !== "proporcion" && e.costosModo && <div data-testid="er-costos-fijos" style={{ ...F.caption, color: C.warn, margin: "6px 0 2px", lineHeight: 1.5 }}>
+          {`Tus ingresos ordinarios subieron ${Math.round(e.crecimiento * 100).toLocaleString("es-CO")} % frente a ${e.ano}. No suponemos costos en la misma proporción: ${e.costosModo === "fijos-registrados" ? `usamos los gastos generales deducibles que tiene registrados en Gastos (${mm(e.costosFijos)}, más que los ${e.ano} de su declaración)` : `usamos los de tu declaración en pesos (${mm(e.costosFijos)})`} y lo que escribas en «Gastos de este ingreso» de cada uno. Escribe ahí lo que te cuesta generarlo.`}
+          {!e.nat && <div style={{ marginTop: 4 }}>{e.gastosGenerales?.total > 0
+            ? `Gastos generales deducibles a su nombre en Gastos: ${mm(e.gastosGenerales.total)} al año (${e.gastosGenerales.items.slice(0, 6).map((x) => x.nombre + (x.parcial ? " al 50 %" : "")).join(", ")}${e.gastosGenerales.items.length > 6 ? "…" : ""}).`
+            : "No tiene gastos generales marcados como deducibles en Gastos (contador, bancos, nómina, ICA, depreciación…). Márcalos allí con su tratamiento fiscal y se restan aquí."}</div>}
         </div>}
-        {fila(e.nat ? "Lo que no paga renta: aportes, exentas, deducciones y costos" : "Costos y deducciones", noPaga, { signo: "− ", sub: e.costosModo === "fijos" ? `Los de tu declaración ${e.ano} en pesos, más los gastos de cada ingreso` : `Proporción de tu declaración ${e.ano}` })}
+        {fila(e.nat ? "Lo que no paga renta: aportes, exentas, deducciones y costos" : "Costos y deducciones", noPaga, { signo: "− ", sub: e.costosModo === "fijos-registrados" ? "Tus gastos generales deducibles registrados, más los gastos de cada ingreso" : e.costosModo === "fijos" ? `Los de tu declaración ${e.ano} en pesos, más los gastos de cada ingreso` : `Proporción de tu declaración ${e.ano}` })}
         {fila("Lo que sí paga renta (base gravable)", e.base, { signo: "= ", fuerte: true, linea: true })}
         {fila(e.nat ? "Impuesto de renta según la tabla (Art. 241)" : "Impuesto de renta (35%)", e.renta, { sub: e.nat ? `Tu tarifa más alta es ${Math.round(e.marginal * 100)}%` : undefined })}
         {e.go > 0 && fila("Ganancia ocasional de la venta (15%)", e.go, { signo: "+ " })}
@@ -902,6 +905,14 @@ function Lista2026({ e, r, registrados, onChange }) {
                   );
                 })()}
               </Campo>) : <div />}
+            {/* 14-dic-2026: en sociedades, la retención que le practican a cada ingreso (se resta del impuesto y baja el anticipo). */}
+            {!e.nat && x.tipo !== "noRenta" ? (
+              <Campo label="Retención que te hacen (en el año)" ayuda="La que te descuentan al pagarte. Se resta del impuesto al declarar y baja el anticipo.">
+                <Plata value={x.retencion} onChange={(v) => upd(x.id, { retencion: v })} />
+                {(x.retencion == null || x.retencion === "") && retencionDeFila(x, false, e.retTasas?.[x.id]) > 0
+                  ? <span data-testid="er-retencion-tipica" style={{ ...F.caption, color: C.muted }}>Estimada: {mm(retencionDeFila(x, false, e.retTasas?.[x.id]))} ({e.retTasas?.[x.id] ? `${(e.retTasas[x.id].tasa * 100).toLocaleString("es-CO", { maximumFractionDigits: 2 })} %, la que tiene este ingreso en Ingresos` : x.tipo === "arriendo" ? "3,5 %, lo típico en arriendo de inmuebles" : "7 %, lo típico en rendimientos e intereses"}). Corrígela con tus certificados.</span>
+                  : (x.retencion == null || x.retencion === "") ? <span style={{ ...F.caption, color: C.muted }}>Escribe la que te hacen, si te hacen.</span> : null}
+              </Campo>) : null}
             <div style={{ paddingTop: 37 }}><button type="button" onClick={() => guardar(lista.filter((y) => y.id !== x.id))} style={{ width: "100%", height: 42, borderRadius: R.md, border: `1px solid ${C.border}`, background: "transparent", color: C.danger, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>Ya no lo recibo</button></div>
           </div>
         ))}

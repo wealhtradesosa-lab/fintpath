@@ -87,3 +87,40 @@ describe("calculadora: gastos conectados al activo de cada ingreso", () => {
     expect(conEscrito.base).toBeGreaterThan(conAuto.base);
   });
 });
+
+import { gastosGeneralesSociedad, retencionDeFila } from "../../src/lib/rentaDesdeDeclaracion.js";
+
+describe("calculadora de sociedades: gastos generales deducibles y retenciones", () => {
+  const lag = { id: "lag", name: "inversiones lagoon", type: "juridica", declaraciones: [{ tipo: "F110", anoGravable: 2025, renglones: { ingresosBrutos: 92_900_000, costosDeducciones: 92_489_000, rentaLiquidaGravable: 411_000, impuestoCalculado: 144_000, impuestoNeto: 144_000 } }] };
+  const u = { trm: 3500, inv: [], ingresos: [], gas: {
+    Honorarios: [{ c: "BROOKFORT", m: 30_800_000, frecuencia: "anual", owner: "lag", fiscalCode: "GAS_JUR_HONORARIOS_PROF" }],
+    Nómina: [{ c: "NOMINA", m: 10_000_000, frecuencia: "mensual", owner: "lag", fiscalCode: "GAS_JUR_NOMINA" }],
+    Vivienda: [{ c: "ARRIENDO CASA", m: 10_400_000, frecuencia: "mensual", owner: "lag", fiscalCode: "GAS_JUR_NO_DEDUCIBLE" }],
+    Transporte: [{ c: "CAMIONETA", m: 2_000_000, frecuencia: "mensual", owner: "lag", fiscalCode: "GAS_HON_VEHICULO" }],
+    Otro: [{ c: "DE OTRO", m: 5_000_000, frecuencia: "mensual", owner: "sosa", fiscalCode: "GAS_JUR_DEDUCIBLE" }],
+  } };
+  it("suma solo lo deducible a nombre de la sociedad (vehículo al 50 %)", () => {
+    const g = gastosGeneralesSociedad(u, lag);
+    expect(g.items.map((x) => x.nombre)).toEqual(expect.arrayContaining(["NOMINA", "CAMIONETA"]));
+    expect(g.items.map((x) => x.nombre)).not.toContain("ARRIENDO CASA");
+    expect(g.items.map((x) => x.nombre)).not.toContain("DE OTRO");
+    expect(g.items.find((x) => x.nombre === "CAMIONETA").anual).toBe(12_000_000);
+  });
+  it("si superan los costos declarados, mandan los registrados", () => {
+    const lista = [{ id: "rf", tipo: "capital", monto: 478_800_000 }];
+    const base = estimarDesdeDeclaracion(lag, { lista2026: lista });
+    const con = estimarDesdeDeclaracion(lag, { lista2026: lista }, { gastosGenerales: gastosGeneralesSociedad(u, lag) });
+    expect(con.costosModo).toBe("fijos-registrados");
+    expect(con.base).toBeLessThan(base.base);
+  });
+  it("retenciones: típicas por tipo si no se escriben; las escritas mandan; bajan lo que se paga al declarar", () => {
+    expect(retencionDeFila({ tipo: "arriendo", monto: 100e6 }, false)).toBeCloseTo(3.5e6);
+    expect(retencionDeFila({ tipo: "capital", monto: 100e6 }, false)).toBeCloseTo(7e6);
+    expect(retencionDeFila({ tipo: "arriendo", monto: 100e6, retencion: 1e6 }, false)).toBe(1e6);
+    expect(retencionDeFila({ tipo: "arriendo", monto: 100e6 }, true)).toBe(0);
+    const sinRet = estimarDesdeDeclaracion(lag, { lista2026: [{ id: "a", tipo: "arriendo", monto: 400e6, retencion: 0 }] });
+    const conRet = estimarDesdeDeclaracion(lag, { lista2026: [{ id: "a", tipo: "arriendo", monto: 400e6 }] });
+    expect(conRet.renta).toBeCloseTo(sinRet.renta, -2);
+    expect(conRet.totalAlDeclarar).toBeLessThan(sinRet.totalAlDeclarar - 14e6);
+  });
+});
