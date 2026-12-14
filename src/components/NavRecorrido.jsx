@@ -14,7 +14,7 @@ export const RECORRIDOS = {
   // quitó: repetía el menú y sus «pasos» se confundían con los pasos 1 a 5 del plan a 10 años.
   ia: { get titulo() { return tx("Asesor IA", "AI Advisor"); }, pasos: [
     paso(["asesor"], "asesor", ["Pregúntale", "Ask it"], ["lo que quieras, en un chat", "anything, in a chat"]),
-    paso(["coach"], "coach", ["Tu equipo de asesores", "Your advisory team"], ["cinco miradas a tu plata", "five takes on your money"]),
+    paso(["coach"], "coach", ["Equipo de asesores", "Advisory team"], ["cinco miradas a tu plata", "five takes on your money"]),
   ] },
 };
 

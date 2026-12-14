@@ -618,7 +618,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
   return (
     <div>
       <PageHeader
-        label="Egresos"
+        label="Gastos"
         title="Tus gastos"
         subtitle={`${activos.length}${activos.length !== allItems.length ? ` de ${allItems.length}` : ""} gasto${activos.length !== 1 ? "s" : ""} en ${cats.length} categorías · Total: ${fm(totalMes)}/mes · ${fm(totalMes * 12 + totalExtrasAño)}/año`}
         rightSlot={<>

@@ -250,7 +250,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
 .fp-titulo-edit { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 2px 6px; margin-left: -7px; width: 100%; min-width: 0; outline: none; }
 .fp-titulo-edit:hover { border-color: rgba(var(--fp-ink),0.14); }
 .fp-titulo-edit:focus { border-color: var(--fp-azul, #4c7dff); }`}</style>
-      <PageHeader label={tx("Mi futuro a 10 años", "My 10-year future")} title={tx("¿Cómo se ve tu patrimonio en 10 años?", "What does your net worth look like in 10 years?")} compact
+      <PageHeader label={(() => { const a0 = new Date().getFullYear(), r = `${a0}–${a0 + 9}`; return vista === "creados" ? tx(`Resultado ${r}`, `Result ${r}`) : tx(`Ajusta ${r}`, `Adjust ${r}`); })()} title={tx("¿Cómo se ve tu patrimonio en 10 años?", "What does your net worth look like in 10 years?")} compact
         subtitle={modoCrear === "tabla" ? tx("Arma tu escenario en una sola pantalla: revisas lo que tienes año por año, decides qué vendes y en qué inviertes, y lo guardas. Tus datos reales no se tocan.", "Build your scenario on one screen: review what you have year by year, decide what you sell and where you invest, and save it. Your real data isn't touched.") : tx("Cinco pasos: decides sobre lo que tienes, agregas lo que viene, mueves tu plata, miras el resultado y lo guardas. Tus datos reales no se tocan.", "Five steps: decide on what you have, add what's coming, move your money, see the result and save it. Your real data isn't touched.")} />
       <div style={{ ...card, borderColor: C.am, fontSize: 12, color: C.tx2 }}>{avisoF10()}</div>
 
@@ -1152,7 +1152,7 @@ function cambiosDelAnio(r, cfg, anio, foto) {
   const porque = (x, pag) => (x.conVentaDe ? tx(`se va con la venta de ${x.conVentaDe}`, `goes with the sale of ${x.conVentaDe}`) : x.origen === "datos" ? tx(`su fecha de fin está en ${pag}`, `its end date is on ${pag === "Ingresos" ? "Income" : "Expenses"}`) : tx("lo marcaste en el paso 1", "you marked it in step 1"));
   (r.ingSeVan || []).filter((x) => x.desde === anio).forEach((x) => out.push({ nombre: x.nombre, mes: -x.mensual, que: tx(`se acaba: ${porque(x, "Ingresos")}`, `stops: ${porque(x, "Ingresos")}`) }));
   (cfg.nuevas || []).forEach((x, k) => { const p = x && x.pagaAnios ? x.pagaAnios[anio] : null; if (p == null || p === "") return; const a = (foto.porActivo || []).find((y) => y.id === "nueva_" + k); out.push({ nombre: (a && a.nombre) || x.nombre || tx("Tu inversión", "Your investment"), mes: a && a.renta > 0.5 ? a.renta / 12 : null, que: tx(`te paga el ${p} % de lo que rinde, solo este año`, `pays you ${p}% of what it earns, this year only`), quitarPaga: { k, anio } }); });
-  (r.seVan || []).filter((x) => x.desde === anio).forEach((x) => out.push({ nombre: x.nombre, mes: x.mensual, ahorro: true, que: tx(`ya no lo pagas: ${porque(x, "Egresos")}`, `no longer paid: ${porque(x, "Egresos")}`) }));
+  (r.seVan || []).filter((x) => x.desde === anio).forEach((x) => out.push({ nombre: x.nombre, mes: x.mensual, ahorro: true, que: tx(`ya no lo pagas: ${porque(x, "Gastos")}`, `no longer paid: ${porque(x, "Gastos")}`) }));
   Object.entries(leerCambios(cfg, N)).filter(([, c]) => c.desde === anio).forEach(([id, c]) => {
     const a = (r.activos || []).find((x) => x.id === id); if (!a) return;
     const rentaDe = (fila) => ((fila && fila.porActivo) || []).find((x) => x.id === id)?.renta || 0;

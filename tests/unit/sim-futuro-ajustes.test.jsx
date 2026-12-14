@@ -41,8 +41,8 @@ describe("Año entrante sin escenario", () => {
     expect(html).toContain("Arriendo local");
     expect(html).toContain("Persona natural");
     expect(html).toContain("Impuesto de renta estimado de 2027");
-    expect(html).toContain("1 · Ajusta tu 2027");
-    expect(html).toContain("2 · Cómo queda tu 2027");
+    expect(html).toContain("Ajusta 2027");
+    expect(html).toContain("Resultado 2027");
   });
   it("«Cómo queda» muestra la respuesta, la barra de bienestar y la gráfica de lo que entra y sale", () => {
     const html = renderToStaticMarkup(createElement(SimuladorFuturo, { user, escenarios: [], onUpdate: () => {}, pasoInicial: "resultado" }));

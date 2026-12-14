@@ -456,7 +456,7 @@ export default function FlujoAnual({ user, trm = 4200, isEN = false }) {
   return (
     <div>
       <PageHeader
-        label={L.titulo}
+        label={tx(`Resultado ${año}`, `Result ${año}`)}
         title={tx(`Cómo se comporta tu año ${año}`, `How your ${año} behaves`)}
         // 21-oct-2026 — Decía "Planifica con datos reales", la misma mala
         // interpretación del nombre viejo ("Este año · lo real"): acá no hay
