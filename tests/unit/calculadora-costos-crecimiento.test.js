@@ -43,3 +43,47 @@ describe("calculadora: costos cuando los ingresos crecen mucho", () => {
     expect(rf).toBeCloseTo(478_800_000 * 0.35, -5); // los costos fijos ya los absorbe el otro ingreso
   });
 });
+
+import { costosConectados, opcionesCostos } from "../../src/lib/rentaDesdeDeclaracion.js";
+
+describe("calculadora: gastos conectados al activo de cada ingreso", () => {
+  // Puerto Madero: dos rentas (tradicional y corta) y gastos conectados a la propiedad; un gasto suelto no cuenta.
+  const u = {
+    trm: 3500,
+    inv: [{ id: "pm", n: "PROPIEDAD PUERTO MADERO" }],
+    ingresos: [
+      { id: "trad", nombre: "RENTA LAKE HOUSE TRADICIONAL", activoId: "pm", owner: "lag" },
+      { id: "corta", nombre: "RENTA LAKE HOUSE (RENTA CORTA)", activoId: "pm", owner: "lag" },
+      { id: "rf", nombre: "FONDO HOY RAPICREDIT", owner: "lag" },
+    ],
+    gas: {
+      "Inmueble arrendado": [{ c: "COMISION OSCAR", m: 3_900_000, frecuencia: "mensual", activoId: "pm" }],
+      Mantenimiento: [{ c: "AYUDANTES PUERTO MADERO", m: 350_000, frecuencia: "mensual", activoId: "pm" }, { c: "SAL PISCINA", m: 35_000, frecuencia: "mensual", activoId: "pm", sim: false }],
+      Alimentación: [{ c: "MERCADO CASA", m: 5_500_000, frecuencia: "mensual" }],
+    },
+  };
+  const lista = [
+    { id: "a", desde: "trad", tipo: "arriendo", monto: 300_000_000 },
+    { id: "b", desde: "corta", tipo: "arriendo", monto: 100_000_000 },
+    { id: "c", desde: "rf", tipo: "capital", monto: 478_800_000 },
+  ];
+
+  it("toma los gastos encendidos conectados al activo y los reparte entre sus ingresos", () => {
+    const m = costosConectados(u, lista, { pm: "PROPIEDAD PUERTO MADERO" });
+    const total = (3_900_000 + 350_000) * 12; // el apagado no cuenta; el mercado no está conectado
+    expect(m.a.monto + m.b.monto).toBeCloseTo(total, -1);
+    expect(m.a.monto).toBeCloseTo(total * 0.75, -1);
+    expect(m.a.activo).toBe("PROPIEDAD PUERTO MADERO");
+    expect(m.c).toBeUndefined(); // un ingreso sin activo no trae gastos
+  });
+
+  it("si no escribes nada se restan solos; si escribes un valor, manda el tuyo", () => {
+    const sociedadL = { id: "lag", name: "inversiones lagoon", type: "juridica", declaraciones: [{ tipo: "F110", anoGravable: 2025, renglones: { ingresosBrutos: 92_900_000, costosDeducciones: 92_489_000, rentaLiquidaGravable: 411_000, impuestoCalculado: 144_000, impuestoNeto: 144_000 } }] };
+    const sinAuto = estimarDesdeDeclaracion(sociedadL, { lista2026: lista });
+    const conAuto = estimarDesdeDeclaracion(sociedadL, { lista2026: lista }, opcionesCostos(u, { lista2026: lista }));
+    expect(sinAuto.base - conAuto.base).toBeCloseTo((3_900_000 + 350_000) * 12, -2);
+    const escrito = lista.map((x) => (x.id === "a" ? { ...x, costos: 0 } : x));
+    const conEscrito = estimarDesdeDeclaracion(sociedadL, { lista2026: escrito }, opcionesCostos(u, { lista2026: escrito }));
+    expect(conEscrito.base).toBeGreaterThan(conAuto.base);
+  });
+});

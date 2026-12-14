@@ -7,7 +7,7 @@ import {
   impuestoDividendos, calculosGODelTitular, revisarTitular, pct, mm, impuestoDeclarado, retencionDeclarada, saldoDeclarado,
 } from "../lib/rentaDesdeDeclaracion.js";
 import { TIPOS_INGRESO, tipoDeCategoria } from "../lib/rentaDesdeDeclaracion.js";
-import { serieHistorial, origenIngresos, lista2026DesdeIngresos } from "../lib/rentaDesdeDeclaracion.js";
+import { serieHistorial, origenIngresos, lista2026DesdeIngresos, opcionesCostos } from "../lib/rentaDesdeDeclaracion.js";
 import { Linea, Grafica } from "./RentaUI";
 import { mesesDePago } from "../lib/impuestoReferente";
 import { textoFechaPago } from "./NotaFuenteImpuesto";
@@ -82,7 +82,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
   const owner = owners.find((o) => o.id === sel);
   const r = owner ? respDe(owner) : null;
   const gos = owner ? calculosGODelTitular(calculosGO, owner) : [];
-  const e = owner ? estimarDesdeDeclaracion(owner, r, { calculosGO: gos }) : null;
+  const e = owner ? estimarDesdeDeclaracion(owner, r, { calculosGO: gos, ...opcionesCostos(u, r) }) : null;
   const ops = e ? oportunidades(owner, e) : [];
   const ahorro = ahorroMarcado(ops, r?.estr);
   const patDicho = (rr) => patrimonioDicho(owner, rr);
@@ -94,7 +94,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
 
   // Calcula todo para un juego de respuestas: el actual o una versión guardada.
   const calcular = (rr) => {
-    const ee = estimarDesdeDeclaracion(owner, rr, { calculosGO: gos });
+    const ee = estimarDesdeDeclaracion(owner, rr, { calculosGO: gos, ...opcionesCostos(u, rr) });
     const oo = ee ? oportunidades(owner, ee) : [];
     return { r: rr, e: ee, ops: oo, ahorro: ahorroMarcado(oo, rr?.estr), pat: patrimonioInfo(owner, rr?.casa, patDicho(rr)) };
   };
@@ -183,7 +183,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
         <Panel titulo="1. ¿A quién le calculamos?"><SelectorTitular owners={owners} value={sel} onChange={setSel} /></Panel>
       )}
 
-      {sel === "grupo" && <Grupo owners={owners} respDe={respDe} calculosGO={calculosGO} />}
+      {sel === "grupo" && <Grupo owners={owners} respDe={respDe} calculosGO={calculosGO} u={u} />}
 
       {owner && !e && sel !== "grupo" && (
         <Aviso><b>{owner.name} no tiene declaración cargada.</b> Súbela en «Historial» (el PDF del formulario {owner.type === "juridica" ? "110" : "210"}) y la leemos sola.</Aviso>
@@ -400,8 +400,8 @@ function Patrimonio({ pat, casa, onCasa }) {
   );
 }
 
-function Grupo({ owners, respDe, calculosGO }) {
-  const filas = owners.map((o) => ({ o, e: estimarDesdeDeclaracion(o, respDe(o), { calculosGO: calculosGODelTitular(calculosGO, o) }) }));
+function Grupo({ owners, respDe, calculosGO, u }) {
+  const filas = owners.map((o) => ({ o, e: estimarDesdeDeclaracion(o, respDe(o), { calculosGO: calculosGODelTitular(calculosGO, o), ...opcionesCostos(u, respDe(o)) }) }));
   const con = filas.filter((f) => f.e);
   const T = con.reduce((a, { e }) => ({ a: a.a + e.impBase, b: a.b + e.total, c: a.c + e.totalAlDeclarar }), { a: 0, b: 0, c: 0 });
   const socs = con.filter((f) => !f.e.nat), pers = con.filter((f) => f.e.nat);
@@ -889,6 +889,18 @@ function Lista2026({ e, r, registrados, onChange }) {
               <Campo label={x.tipo === "arriendo" ? "Gastos de este arriendo" : "Gastos de este ingreso"}
                 ayuda={x.tipo === "arriendo" ? "Administración, predial, mantenimiento, seguro, intereses del crédito. Se restan antes del impuesto." : "Lo que te cuesta generarlo (con factura). Se resta antes del impuesto."}>
                 <PlataPeriodo value={x.costos} per={x.perCostos || x.per} onPer={(p) => upd(x.id, { perCostos: p })} onChange={(v) => upd(x.id, { costos: v })} />
+                {/* 14-dic-2026: los gastos conectados al activo de este ingreso (en Gastos) se toman solos si no escribes nada. */}
+                {(() => {
+                  const a = (e.costosAuto || {})[x.id];
+                  if (!a) return null;
+                  const escrito = x.costos != null && x.costos !== "";
+                  return (
+                    <span data-testid="er-costos-conectados" style={{ ...F.caption, color: escrito ? C.muted : C.ok, lineHeight: 1.45 }}>
+                      {escrito ? `Escribiste otro valor. Tus gastos conectados${a.activo ? ` a ${a.activo}` : ""} suman ${mm(a.monto)} al año. ` : `Tomado de tus gastos conectados${a.activo ? ` a ${a.activo}` : ""}: ${mm(a.monto)} al año${a.compartido ? " (repartido con los otros ingresos de ese activo)" : ""}. `}
+                      {escrito && <button type="button" onClick={() => upd(x.id, { costos: "" })} style={{ background: "none", border: "none", padding: 0, color: C.ok, textDecoration: "underline", cursor: "pointer", font: "inherit" }}>Usar esos</button>}
+                    </span>
+                  );
+                })()}
               </Campo>) : <div />}
             <div style={{ paddingTop: 37 }}><button type="button" onClick={() => guardar(lista.filter((y) => y.id !== x.id))} style={{ width: "100%", height: 42, borderRadius: R.md, border: `1px solid ${C.border}`, background: "transparent", color: C.danger, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>Ya no lo recibo</button></div>
           </div>

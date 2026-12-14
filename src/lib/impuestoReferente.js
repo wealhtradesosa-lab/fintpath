@@ -19,7 +19,7 @@
 import { estimarImpuesto } from "./taxCO.js";
 import { esUS } from "./region.js";
 import { estimarImpuestoUS } from "./impuestoUS.js";
-import { ultimaDeclaracion, declaracionesOrdenadas, estimarDesdeDeclaracion, calculosGODelTitular, impuestoDeclarado, retencionDeclarada, lista2026DesdeIngresos, saldoDeclarado } from "./rentaDesdeDeclaracion.js";
+import { ultimaDeclaracion, declaracionesOrdenadas, estimarDesdeDeclaracion, calculosGODelTitular, impuestoDeclarado, retencionDeclarada, lista2026DesdeIngresos, saldoDeclarado, opcionesCostos } from "./rentaDesdeDeclaracion.js";
 
 const num = (v) => Number(v) || 0;
 const bruto = (d) => (d?.impBruto != null ? num(d.impBruto) : num(d?.impuesto));
@@ -58,13 +58,13 @@ export function calibracionReferente(u, { modo = "actual", hoy = new Date() } = 
     const resp = { ...(u?.estimadoRenta?.[o.id] || {}), goSel: "" };
     if (resp.lista2026 == null) { const l = lista2026DesdeIngresos(u, o.id); if (l.length) resp.lista2026 = l; } // igual que la Calculadora
     const gos = { calculosGO: calculosGODelTitular(u?.calculosGO, o) };
-    const e = estimarDesdeDeclaracion(o, resp, gos);
+    const e = estimarDesdeDeclaracion(o, resp, { ...gos, ...opcionesCostos(u, resp) });
     if (!e) continue;
     // El pago al declarar sí lleva la ganancia ocasional (se paga en la misma declaración):
     // mismo número que «Te toca pagar» de la Calculadora.
     const respTodo = { ...(u?.estimadoRenta?.[o.id] || {}) };
     if (respTodo.lista2026 == null && resp.lista2026) respTodo.lista2026 = resp.lista2026;
-    let eTodo = e; try { eTodo = estimarDesdeDeclaracion(o, respTodo, gos) || e; } catch { /* sin GO */ }
+    let eTodo = e; try { eTodo = estimarDesdeDeclaracion(o, respTodo, { ...gos, ...opcionesCostos(u, respTodo) }) || e; } catch { /* sin GO */ }
     // Si el motor casi no ve ingresos de este titular, no sirve como base de escala: valor absoluto.
     cal[o.name] = {
       ownerId: o.id, type: o.type || (e.nat ? "natural" : "juridica"), renta: e.renta, ret: e.ret, ano: e.anoEst,
