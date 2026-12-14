@@ -1,3 +1,4 @@
+import { avisoNoAsesoria } from "../lib/avisoLegal.js";
 import { useState, useMemo, useCallback } from "react";
 import { partesObligacion } from "../lib/desgloseLibertad.js";
 import { fmtNumEs, fmtTasaEs, fmtPlataEs } from "../lib/formato.js";
@@ -1332,7 +1333,9 @@ export default function SimuladorAvanzado({ user, impuestoData, totals, fmt, onN
                   const base = montoDelMes(i, añoPdf, mesVisualizado) * (i.moneda === "USD" ? trmPdf : 1);
                   return { i, v: getVal("ing_"+idx, base) };
                 }).filter(Boolean).sort((a,b)=>b.v-a.v);
-                const ingRows = ingMes.map(({ i, v }) => {
+                // 14-dic-2026 (Santiago: «este reporte no parece estar bien»): lo que no entra este mes va en una sola línea, no como renglones vacíos.
+                const noEntran = ingMes.filter(({ v }) => !(v > 0)).map(({ i }) => i.nombre || "").filter(Boolean);
+                const ingRows = ingMes.filter(({ v }) => v > 0).map(({ i, v }) => {
                 const cap = i.capital && i.tasa ? `<span style="color:#888;font-size:10px">Capital: ${fmtPlataEs(i.capital)} × ${fmtTasaEs(i.tasa)}</span>` : "";
                 const monto = v > 0
                   ? `<span style="font-weight:600;color:#00a804">$${Math.round(v).toLocaleString("es-CO")}</span>`
@@ -1350,7 +1353,7 @@ export default function SimuladorAvanzado({ user, impuestoData, totals, fmt, onN
               }).filter(g=>g.total>0).sort((a,b)=>b.total-a.total);
               const gasRows = gasCats.map(g => {
                 const detail = g.items.slice(0,3).map(i=>i.c).join(", ");
-                return `<tr><td>${g.cat}</td><td style="color:#888;font-size:10px">${detail}</td><td style="text-align:right;font-weight:600;color:#e64800">$${Math.round(g.total).toLocaleString("es-CO")}</td></tr>`;
+                return `<tr><td>${g.cat === "Inmueble arrendado" ? "Gastos de tus inmuebles arrendados" : g.cat}</td><td style="color:#888;font-size:10px">${detail}</td><td style="text-align:right;font-weight:600;color:#e64800">$${Math.round(g.total).toLocaleString("es-CO")}</td></tr>`;
               }).join("");
               
               // Build debt rows — filtra apagadas y las que no tienen saldo
@@ -1399,11 +1402,11 @@ ${scenarioDesc ? `<div class="desc">${scenarioDesc.replace(/</g,"&lt;").replace(
   <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:14px">
     <div style="font-size:9px;color:var(--fp-txt3);letter-spacing:1.2px;text-transform:uppercase;font-weight:700;margin-bottom:10px">Ingresos de ${mesPdfL} ${añoPdf}</div>
     <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px">
-      <span style="color:var(--fp-line)">Bruto Total <span style="color:var(--fp-txt2);font-size:9px">(genera activos)</span></span>
+      <span style="color:var(--fp-line)">Ingresos brutos</span>
       <span style="font-weight:500">$${Math.round(expT.brutoTotal||0).toLocaleString("es-CO")}</span>
     </div>
     <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:10px;padding-left:8px;border-left:2px solid #e5e7eb">
-      <span style="color:#3b82f6">− Retención <span style="color:var(--fp-txt2);font-size:9px">(recuperable)</span></span>
+      <span style="color:#3b82f6">− Retención en la fuente <span style="color:var(--fp-txt2);font-size:9px">(anticipo del impuesto de renta)</span></span>
       <span style="color:#3b82f6;font-weight:500">−$${Math.round(expT.retencionMensual||0).toLocaleString("es-CO")}</span>
     </div>
     <div style="display:flex;justify-content:space-between;font-size:14px;font-weight:800;padding-top:8px;border-top:1px solid #d1d5db">
@@ -1414,7 +1417,7 @@ ${scenarioDesc ? `<div class="desc">${scenarioDesc.replace(/</g,"&lt;").replace(
 
   <!-- Card Egresos -->
   <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:14px">
-    <div style="font-size:9px;color:var(--fp-txt3);letter-spacing:1.2px;text-transform:uppercase;font-weight:700;margin-bottom:10px">Egresos Mensuales</div>
+    <div style="font-size:9px;color:var(--fp-txt3);letter-spacing:1.2px;text-transform:uppercase;font-weight:700;margin-bottom:10px">Egresos de ${mesPdfL} ${añoPdf}</div>
     <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px">
       <span style="color:#f59e0b">A. Aportes obligatorios</span>
       <span style="color:#f59e0b">$${Math.round(expT.aportesObligatorios||0).toLocaleString("es-CO")}</span>
@@ -1428,7 +1431,7 @@ ${scenarioDesc ? `<div class="desc">${scenarioDesc.replace(/</g,"&lt;").replace(
       <span>$${Math.round(expT.cuotasDeudas||0).toLocaleString("es-CO")}</span>
     </div>
     <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:8px">
-      <span style="color:#3b82f6">D. Impuesto neto</span>
+      <span style="color:#3b82f6">D. Impuesto de renta por pagar este mes</span>
       <span style="color:#3b82f6">$${Math.round(expT.impuestoNeto||0).toLocaleString("es-CO")}</span>
     </div>
     <div style="display:flex;justify-content:space-between;font-size:14px;font-weight:800;padding-top:8px;border-top:1px solid #d1d5db">
@@ -1441,13 +1444,13 @@ ${scenarioDesc ? `<div class="desc">${scenarioDesc.replace(/</g,"&lt;").replace(
 <!-- Cash Flow protagonista -->
 <div style="background:${expT.cf>=0?'#f0fdf4':'#fef2f2'};border:2px solid ${expT.cf>=0?'#00a804':'#e64800'};border-radius:10px;padding:14px 20px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center">
   <div>
-    <div style="font-size:10px;color:${expT.cf>=0?'#00a804':'#e64800'};font-weight:700;letter-spacing:1.5px;text-transform:uppercase">${expT.cf>=0?'CASH FLOW · Para ahorrar / invertir':'CASH FLOW NEGATIVO'}</div>
+    <div style="font-size:10px;color:${expT.cf>=0?'#00a804':'#e64800'};font-weight:700;letter-spacing:1.5px;text-transform:uppercase">${expT.cf>=0?'Flujo de caja de '+mesPdfL+' · para ahorrar o invertir':'Flujo de caja de '+mesPdfL+' · te falta'}</div>
     <div style="font-size:26px;font-weight:800;color:${expT.cf>=0?'#00a804':'#e64800'};margin-top:4px">$${Math.round(expT.cf).toLocaleString("es-CO")}<span style="font-size:11px;color:var(--fp-txt2);font-weight:400">/mes</span></div>
     <div style="font-size:10px;color:var(--fp-txt3);margin-top:3px">Disponible $${Math.round(expT.disponibleCuenta||0).toLocaleString("es-CO")} − Egresos $${Math.round(expT.egresosTotales||expT.te||0).toLocaleString("es-CO")}</div>
   </div>
   <div style="display:flex;gap:22px;text-align:center">
-    <div><div style="font-size:9px;color:var(--fp-txt3);letter-spacing:0.6px">AL AÑO (PROMEDIO)</div><div style="font-size:17px;font-weight:700;color:${simT.cf>=0?'#00a804':'#e64800'}">$${Math.round(simT.cf*12).toLocaleString("es-CO")}</div></div>
-    <div style="border-left:1px solid #d1d5db;padding-left:22px"><div style="font-size:9px;color:var(--fp-txt3);letter-spacing:0.6px">INDEPENDENCIA</div><div style="font-size:17px;font-weight:700;color:${expT.ind>=100?'#00a804':'#f59e0b'}">${fmtPctEs((expT.ind||0), 0)}</div></div>
+    <div><div style="font-size:9px;color:var(--fp-txt3);letter-spacing:0.6px">PROMEDIO DE ${añoPdf}</div><div style="font-size:17px;font-weight:700;color:${simT.cf>=0?'#00a804':'#e64800'}">$${Math.round(simT.cf).toLocaleString("es-CO")}<span style="font-size:10px;font-weight:400;color:var(--fp-txt2)">/mes</span></div><div style="font-size:9px;color:var(--fp-txt3)">$${Math.round(simT.cf*12).toLocaleString("es-CO")} en el año</div></div>
+    <div style="border-left:1px solid #d1d5db;padding-left:22px"><div style="font-size:9px;color:var(--fp-txt3);letter-spacing:0.6px">NIVEL DE LIBERTAD</div><div style="font-size:17px;font-weight:700;color:${expT.ind>=100?'#00a804':'#f59e0b'}">${fmtPctEs((expT.ind||0), 0)}</div></div>
     <div style="border-left:1px solid #d1d5db;padding-left:22px"><div style="font-size:9px;color:var(--fp-txt3);letter-spacing:0.6px">NIVEL</div><div style="font-size:13px;font-weight:700;color:#3b82f6">${niveles[nivel]} (${nivel+1}/5)</div></div>
   </div>
 </div>
@@ -1457,6 +1460,7 @@ ${scenarioDesc ? `<div class="desc">${scenarioDesc.replace(/</g,"&lt;").replace(
 <tbody>${ingRows}</tbody>
 <tfoot><tr style="font-weight:700;border-top:2px solid #00a804"><td colspan="2">TOTAL BRUTO</td><td style="text-align:right;color:#00a804">$${Math.round(expT.brutoTotal||expT.ni||0).toLocaleString("es-CO")}</td><td></td></tr></tfoot>
 </table>
+${noEntran.length ? `<div style="font-size:10px;color:var(--fp-txt2);margin:-2px 0 8px">No entran en ${mesPdfL.toLowerCase()}: ${noEntran.map((x) => String(x).replace(/</g, "&lt;")).join(", ")}.</div>` : ""}
 
 <h2>Gastos de ${mesPdfL}</h2>
 <table><thead><tr><th>Categoría</th><th>Principales</th><th style="text-align:right">Total</th></tr></thead>
@@ -1470,20 +1474,20 @@ ${deuRows ? `<h2>Cuotas de ${mesPdfL}</h2>
 <tfoot><tr style="font-weight:700;border-top:2px solid #e64800"><td>TOTAL CUOTAS</td><td></td><td style="text-align:right;color:#e64800">$${Math.round(expT.cuotasDeudas||0).toLocaleString("es-CO")}/mes</td><td></td></tr></tfoot>
 </table>` : ""}
 
-<h2>Resumen</h2>
-<div class="grid2">
-  <div>
-    <div class="bar-container"><div class="bar-fill" style="width:${Math.min(expT.ind,100)}%;background:${expT.ind>=100?"#00a804":"#f59e0b"}"></div></div>
-    <div style="display:flex;justify-content:space-between;font-size:10px;color:#888"><span>0%</span><span>Independencia: ${fmtPctEs((expT.ind||0), 0)}</span><span>100%</span></div>
-  </div>
-  <div class="diag">
-    ${expT.ind>=100?"Independencia financiera alcanzada":"Falta $"+Math.round(expT.te-expT.ni).toLocaleString("es-CO")+"/mes"}<br>
-    ${expT.cf>=0?"Cash flow positivo: $"+Math.round(expT.cf).toLocaleString("es-CO")+"/mes":"Cash flow negativo"}<br>
-    Disponible al día: $${Math.round(expT.cf/30).toLocaleString("es-CO")}
-  </div>
-</div>
+<h2>Cómo se calcula tu nivel de libertad financiera</h2>
+<table><tbody>
+<tr><td>Rentas que no dependen de tu trabajo, netas de sus costos (${mesPdfL})</td><td style="text-align:right;font-weight:600">$${Math.round(simT.ip||0).toLocaleString("es-CO")}/mes</td></tr>
+<tr><td>÷ Gastos de vida + intereses de deudas + impuesto (${mesPdfL})</td><td style="text-align:right;font-weight:600">$${Math.round(simT.ob||0).toLocaleString("es-CO")}/mes</td></tr>
+<tr style="font-weight:700"><td>= Nivel de libertad financiera</td><td style="text-align:right">${fmtPctEs((expT.ind||0), 0)}</td></tr>
+</tbody></table>
+<div style="font-size:10px;color:var(--fp-txt2);line-height:1.5;margin-bottom:6px">El salario no suma: el nivel mide cuánto de tu vida pagan tus activos si dejas de trabajar. Los abonos a capital de las deudas no restan, porque son ahorro.</div>
+${(() => { const av = [];
+  (user.deudas || []).forEach((d) => { if (d.sim !== false && (d.mt || 0) > 0 && !(Number(d.ts) > 0)) av.push(`${String(d.n || d.nombre || "Una deuda").replace(/</g, "&lt;")} (saldo $${Math.round(d.mt).toLocaleString("es-CO")}) tiene tasa 0 %: sus intereses no se cuentan. Si paga intereses, tu nivel real es menor.`); });
+  (user.ingresos || []).forEach((i) => { const t = Number(i.tasa) || 0, tPct = t > 1 ? t : t * 100; if (i.sim !== false && i.capital && tPct >= 15) av.push(`${String(i.nombre || "").replace(/</g, "&lt;")} rinde ${fmtTasaEs(i.tasa)} al año sobre $${Math.round(i.capital).toLocaleString("es-CO")}: es un rendimiento alto. Si baja, tu nivel baja.`); });
+  return av.length ? `<div class="diag" style="background:#fffbeb;border-color:#fde68a"><b>Revisa estos datos antes de confiar en la cifra</b><br>${av.join("<br>")}</div>` : ""; })()}
 
-<div class="footer">FINPATHIA — Informe generado el ${fecha} • finpathia.netlify.app</div>
+<div style="margin-top:14px;padding:8px 10px;border:1px solid #e5e7eb;border-radius:6px;font-size:10px;color:var(--fp-txt2);line-height:1.5">${avisoNoAsesoria()}</div>
+<div class="footer">FINPATHIA — Informe generado el ${fecha} • finpathia.com</div>
 </body></html>`;
               w.document.write(html);
               w.document.close();
