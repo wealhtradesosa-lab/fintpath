@@ -8,9 +8,10 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { mapaConexiones, cuentaDeActivo } from "../lib/conexiones.js";
 import { trmUsable } from "../lib/trm.js";
+import { montoPromedioMensual } from "../lib/flowHelpers.js";
 import { tx, miles } from "../lib/region.js";
 import { TARIFA_GO } from "../lib/normaGananciaOcasional.js";
-import { finalesDeDatos, supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
+import { finalesDeDatos, claveIngreso, claveGasto, supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
 
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", bd2: "rgba(var(--fp-ink),0.2)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
 const plata = (v) => (v < -0.5 ? "−" : "") + "$" + miles(Math.abs(Math.round(v)));
@@ -172,6 +173,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const [rm, setRm] = useState(null); // parte de «lo que te sobra cada mes» que se está escribiendo: { i, tipo, id, monto, nombre }
   const [verImp, setVerImp] = useState(false);
   const [vtaEd, setVtaEd] = useState(null), [vtaTxt, setVtaTxt] = useState("");
+  const [edF, setEdF] = useState(null); // panel «Editar» de un ingreso o egreso de tus páginas
   const [porQue, setPorQue] = useState(null); // 10-dic-2026: año cuyo cambio de flujo se explica (índice de la tabla)
   const [vgDesde, setVgDesde] = useState("1");
   const [edita, setEdita] = useState(null);
@@ -484,7 +486,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     </div>; };
   // 14-dic-2026 (Santiago: «quiero volver a poner que renta en años futuros donde ya está en cero y no me deja»). Si la fecha de fin
   // viene de la página Ingresos/Egresos, borrarla del escenario no basta (vuelve a aplicar): hay que dejar dicho «sigue».
-  const filaTermina = (x, campo, etq) => { const dato = !x.key && x.dato ? x.dato : null, key = x.key || dato, raw = key ? (cfg[campo] || {})[key] : null,
+  const filaTerminaSimple = (x, campo, etq) => { const dato = !x.key && x.dato ? x.dato : null, key = x.key || dato, raw = key ? (cfg[campo] || {})[key] : null,
       finDato = key ? (finD[campo === "ingresosTerminan" ? "ingresos" : "gastos"] || {})[key] || null : null,
       fin = raw === "sigue" ? null : (Number(raw) || finDato || null), finDePagina = !!fin && !(Number(raw) > 0),
       pagina = campo === "ingresosTerminan" ? "Ingresos" : "Egresos";
@@ -529,6 +531,71 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
       celdas={cels(x.v, { caja: true, cada: (v, j) => ({ tag: fin === j + 1 ? tx("Termina", "Ends") : (!key || dato) && j > 0 && v > 0.5 && x.v[j - 1] < 0.5 ? tx("Empieza", "Starts") : "", tagColor: C.rd, aria: `${tx("Terminar", "End")} ${x.nombre} ${tx("en", "in")} ${AN[j]}`,
         onClick: !key || j === 0 || demo || (dato && j <= jIni) ? undefined : fin === j + 1 ? quitarFin : () => pon((p) => ({ [campo]: { ...(p[campo] || {}), [key]: j + 1 } })) }) })} />{abiertaI ? fichaItem(tipoF, itF) : null}</div>; };
 
+  // 14-dic-2026 (Santiago: «pésimo… botones raros con nombres raros, no es algo fácil práctico»; «si deseo prender el 2031 con esta
+  // inversión no se pone el valor»). Ingresos y egresos de tus páginas: el renglón dice en una línea cómo está y tiene un solo botón,
+  // «Editar». Tocar «Editar» o cualquier casilla abre el mismo panel: cuánto al mes, hasta qué año y Guardar. Nada cambia sin Guardar.
+  const hoyY = new Date().getFullYear();
+  const itemDe = (key, esG) => { if (!key) return null;
+    if (!esG) { const l = user.ingresos || []; for (let k = 0; k < l.length; k++) if (l[k] && claveIngreso(l, k) === key) return l[k]; return null; }
+    for (const [cat, items] of Object.entries(user.gastos || user.gas || {})) for (let k = 0; k < (items || []).length; k++) if (items[k] && claveGasto(cat, items, k) === key) return items[k];
+    return null; };
+  const mensualPagina = (it) => (it ? montoPromedioMensual({ ...it, desdeAnio: undefined, hastaAnio: undefined }) * (String(it.moneda || "").toUpperCase() === "USD" ? (trmUsable(user.trm) || 0) : 1) : 0);
+  const filaTermina = (x, campo, etq) => { const dato = !x.key && x.dato ? x.dato : null, key = x.key || dato;
+    if (!key || demo) return filaTerminaSimple(x, campo, etq);
+    const esG = campo === "gastosTerminan", pagina = esG ? "Egresos" : "Ingresos", tipoF = esG ? "gasto" : "ingreso", hoyCampo = esG ? "gastoHoy" : "ingresoHoy";
+    const it = itemDe(key, esG), itF = (esG ? mapa.gastos : mapa.ingresos).find((q) => q.key === key) || null, abiertaI = !!itF && puedeDatos && fic && fic.tipo === tipoF && fic.id === x.id;
+    // Fin que trae la página: la fecha de fin y, en lo que empieza más adelante, «¿Hasta qué año?». t = año en que ya no está.
+    const finA = (finD[esG ? "gastos" : "ingresos"] || {})[key] || null, hA = dato ? Math.round(Number(it && it.hastaAnio)) || 0 : 0;
+    const finPag = [finA, hA > 0 ? hA - hoyY + 2 : null].filter((v) => v && v >= 1).reduce((m, v) => (m == null || v < m ? v : m), null);
+    const raw = (cfg[campo] || {})[key], finEf = raw === "sigue" ? null : Number(raw) > 0 ? Number(raw) : finPag;
+    const startJ = dato ? Math.max(0, Math.min(N - 1, Math.round(Number(it && it.desdeAnio)) - hoyY || Math.max(0, x.v.findIndex((v) => v > 0.5)))) : 0;
+    const lastJ = finEf && finEf - 2 < N - 1 ? finEf - 2 : N - 1;
+    const orig = mensualPagina(it) || Number(x.hoyMes) || 0, cHoy = (cfg[hoyCampo] || {})[key], cAn = esG && !dato ? (cfg.gastoCambia || {})[key] : null;
+    const valEsc = cHoy != null ? Number(cHoy) || 0 : orig, cambiado = raw != null || cHoy != null || !!cAn;
+    const rango = lastJ < startJ ? tx("no entra en este escenario", "not in this scenario") : startJ === 0 && lastJ === N - 1 ? tx("todos los años", "every year") : tx(`de ${AN[startJ]} a ${AN[lastJ]}`, `${AN[startJ]}–${AN[lastJ]}`);
+    const linea = <>{`${plata(valEsc)} ${tx("al mes en pesos de hoy", "a month in today's money")} · ${rango}`}{cAn ? ` · ${tx(`desde ${AN[(Number(cAn.desde) || 1) - 1]}: ${plata(Number(cAn.mensual) || 0)} al mes`, `from ${AN[(Number(cAn.desde) || 1) - 1]}: ${plata(Number(cAn.mensual) || 0)}/mo`)}` : ""}
+      {cambiado ? <> · <b style={{ color: C.am }}>{tx("Cambiado en este escenario", "Changed in this scenario")}</b></> : null}</>;
+    const abierto = edF && edF.key === key;
+    const abrir = () => setEdF({ key, val: miles(Math.round(valEsc)), desde: cAn ? String(cAn.desde) : "1", hasta: lastJ >= N - 1 ? "fin" : String(Math.max(startJ, lastJ)) });
+    const guardar = () => { const val = Math.max(0, leer(edF.val)), desde = Number(edF.desde) || 1, hasta = edF.hasta;
+      pon((p) => { const h = { ...(p[hoyCampo] || {}) }, cg = { ...(p.gastoCambia || {}) }, te = { ...(p[campo] || {}) };
+        delete h[key]; delete cg[key];
+        if (esG && !dato && desde > 1) cg[key] = { desde, mensual: val }; else if (Math.abs(val - orig) >= 1) h[key] = val;
+        const endT = hasta === "fin" ? null : Number(hasta) + 2;
+        if (endT == null || endT > N) { if (finPag) te[key] = "sigue"; else delete te[key]; }
+        else if (finPag && endT === finPag) delete te[key]; else te[key] = endT;
+        return esG ? { [hoyCampo]: h, gastoCambia: cg, [campo]: te } : { [hoyCampo]: h, [campo]: te }; });
+      setEdF(null); setHecho(tx(`Listo: guardaste ${x.nombre} en este escenario. Tu página ${pagina} no cambia.`, `Done: ${x.nombre} saved in this scenario. Your ${pagina} page doesn't change.`)); };
+    const volver = () => { pon((p) => { const h = { ...(p[hoyCampo] || {}) }, cg = { ...(p.gastoCambia || {}) }, te = { ...(p[campo] || {}) }; delete h[key]; delete cg[key]; delete te[key];
+        return esG ? { [hoyCampo]: h, gastoCambia: cg, [campo]: te } : { [hoyCampo]: h, [campo]: te }; });
+      setEdF(null); setHecho(tx(`Listo: ${x.nombre} quedó como en tu página ${pagina}, con su valor y sus años.`, `Done: ${x.nombre} is back to your ${pagina} page.`)); };
+    const anios = AN.map((a, j) => [String(j), String(a)]).filter(([j]) => Number(j) >= startJ);
+    const panel = abierto ? <div id={"f10-editar-" + key} style={{ marginLeft: 14, border: `1px solid ${C.bd2}`, borderRadius: 10, padding: 14, background: C.bg, display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}><div style={{ fontSize: 15, fontWeight: 600, color: C.tx }}>{x.nombre} {tx("en este escenario", "in this scenario")}</div>
+        <button type="button" style={lnk} onClick={() => setEdF(null)}>{tx("Cerrar", "Close")}</button></div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-end" }}>
+        <Campo etiqueta={esG ? tx("¿Cuánto pagas al mes? (pesos de hoy)", "How much do you pay a month? (today's money)") : tx("¿Cuánto recibes al mes? (pesos de hoy)", "How much do you receive a month? (today's money)")}>
+          <Txt id={"f10-ed-val-" + key} value={edF.val} on={(v) => setEdF((e) => ({ ...e, val: v }))} ph="0" w={180} plataIn /></Campo>
+        {esG && !dato ? <Campo etiqueta={tx("¿Desde qué año aplica este valor?", "From which year does this amount apply?")}><Sel id={"f10-ed-desde-" + key} value={edF.desde} on={(v) => setEdF((e) => ({ ...e, desde: v }))} ops={AN.map((a, j) => [String(j + 1), j === 0 ? tx(`Desde hoy (${a})`, `From today (${a})`) : String(a)])} /></Campo> : null}
+      </div>
+      <div style={{ fontSize: 12, color: C.tx2 }}>{tx(`En tu página ${pagina}: ${plata(orig)} al mes.`, `On your ${pagina} page: ${plata(orig)}/mo.`)}</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-end" }}>
+        <Campo etiqueta={tx("¿Desde qué año?", "From which year?")}><div style={{ fontSize: 14, color: C.tx, minHeight: 44, display: "flex", alignItems: "center" }}>{dato ? tx(`${AN[startJ]} · lo cambias en tu página ${pagina}`, `${AN[startJ]} · change it on your ${pagina} page`) : tx(`Desde hoy (${AN[0]})`, `From today (${AN[0]})`)}</div></Campo>
+        <Campo etiqueta={tx("¿Hasta qué año?", "Until which year?")}><Sel id={"f10-ed-hasta-" + key} value={edF.hasta} on={(v) => setEdF((e) => ({ ...e, hasta: v }))} ops={[...anios.filter(([j]) => Number(j) < N - 1), ["fin", tx(`Hasta el final (${AN[N - 1]})`, `Until the end (${AN[N - 1]})`)]]} /></Campo>
+      </div>
+      {finPag ? <div style={{ fontSize: 12, color: C.tx2 }}>{tx(`En tu página ${pagina} termina en ${AN[finPag - 2] || AN[0]}. Aquí lo cambias solo para este escenario.`, `On your ${pagina} page it ends in ${AN[finPag - 2] || AN[0]}. Here you change it only for this scenario.`)}</div> : null}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", borderTop: `1px solid ${C.bd2}`, paddingTop: 12 }}>
+        <button type="button" style={btn1} onClick={guardar}>{tx("Guardar", "Save")}</button>
+        <button type="button" style={btn2} onClick={() => setEdF(null)}>{tx("Cancelar", "Cancel")}</button>
+        <span style={{ flex: 1 }} />
+        {cambiado ? <button type="button" style={lnk} onClick={volver}>{tx(`Volver a lo de mi página ${pagina}`, `Back to my ${pagina} page`)}</button> : null}
+      </div></div> : null;
+    return <div key={x.id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <Fila hijo nombre={itF ? nombreFic(x.nombre, tipoF, x.id) : x.nombre}
+        sub={<><span>{linea}</span>{" "}<button type="button" style={{ ...btn2, minHeight: 36, padding: "0 12px", marginTop: 4 }} aria-expanded={!!abierto} onClick={() => (abierto ? setEdF(null) : abrir())}>{tx("Editar", "Edit")}</button>{marca(itF, tipoF, x.id)}</>}
+        celdas={cels(x.v, { caja: true, cada: (v, j) => ({ tag: finEf && finEf === j + 1 && j > startJ ? tx("Termina", "Ends") : dato && j === startJ && j > 0 ? tx("Empieza", "Starts") : "", tagColor: C.rd, aria: `${tx("Editar", "Edit")} ${x.nombre} ${AN[j]}`,
+          onClick: () => (abierto ? setEdF(null) : abrir()) }) })} />
+      {panel}{abiertaI ? fichaItem(tipoF, itF) : null}</div>; };
   const estadoInv = (id) => { const a = mapa.activos[id], p = [a.ingresos.length ? tx("ingreso", "income") : "", a.gastos.length ? tx("gasto", "expense") : "", a.deudas.length ? tx("deuda", "debt") : ""].filter(Boolean), n0 = a.ingresos.length + a.gastos.length + a.deudas.length;
     const con = n0 ? `${n0} ${n0 === 1 ? tx("conexión", "connection") : tx("conexiones", "connections")}: ${p.join(", ")}` : "";
     return a.sugeridos.length ? `${con ? con + " · " : ""}${a.sugeridos.length === 1 ? tx("hay 1 sin conectar que parece de esta inversión", "1 loose item looks like it belongs here") : tx(`hay ${a.sugeridos.length} sin conectar que parecen de esta inversión`, `${a.sugeridos.length} loose items look like they belong here`)}` : con || tx("Sin conexiones · ver su ficha", "No connections · open its record"); };

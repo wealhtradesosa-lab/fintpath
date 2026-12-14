@@ -54,3 +54,14 @@ describe("«Que siga» gana sobre la fecha de fin de la página (14-dic-2026)", 
     expect(ing(r, 9)).toBeFalsy();
   });
 });
+
+describe("«¿Hasta qué año?» de la página también lo reemplaza el escenario (14-dic-2026, SOCIEDAD MUSEO)", () => {
+  const u3 = { ...user, inv: [{ id: "mu", n: "SOCIEDAD MUSEO", tp: "Business", va: 401e6 }],
+    ingresos: [user.ingresos[0], { nombre: "Rendimiento — SOCIEDAD MUSEO", categoria: "Rendimiento", mensual: 4.725e6, desdeAnio: y + 1, hastaAnio: y + 4, activoId: "mu" }] };
+  const k3 = claveIngreso(u3.ingresos, 1);
+  const renta = (cfg, t) => { const f = proyectarFuturo10(u3, cfg).filas[t];
+    return (((f.porActivo || []).find((a) => a.id === "mu") || {}).renta || 0) + (f.rentasSueltas || []).filter((x) => x.dato === k3).reduce((s0, x) => s0 + (x.renta || x.anual || 0), 0); };
+  it("con la página termina en el año 5 (2030)", () => { expect(renta({}, 5)).toBeGreaterThan(0); expect(renta({}, 6)).toBe(0); });
+  it("«Hasta el final» lo prende hasta 2035", () => { expect(renta({ ingresosTerminan: { [k3]: "sigue" } }, 6)).toBeGreaterThan(0); expect(renta({ ingresosTerminan: { [k3]: "sigue" } }, 10)).toBeGreaterThan(0); });
+  it("hasta 2032 (fin en t=8)", () => { const c = { ingresosTerminan: { [k3]: 8 } }; expect(renta(c, 7)).toBeGreaterThan(0); expect(renta(c, 8)).toBe(0); });
+});

@@ -922,7 +922,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     if (fuera.has(key) || (x.activoId && vendidosIds.has(x.activoId))) return null;
     let ultimo = N;
     const pf = propio[key] != null ? null : anioPlanFin(x, N); // lo que el escenario dijo (un año o «sigue») reemplaza la fecha de la página if (pf != null) ultimo = Math.min(ultimo, pf - 1);
-    const h = Math.round(n(x.hastaAnio)) || 0; if (h > 0) ultimo = Math.min(ultimo, h - anioHoyF + 1);
+    const h = propio[key] != null ? 0 : Math.round(n(x.hastaAnio)) || 0; if (h > 0) ultimo = Math.min(ultimo, h - anioHoyF + 1); // «¿Hasta qué año?» de la página también lo reemplaza el escenario
     const te = Math.round(n(termina[key])) || 0; if (te >= 1) ultimo = Math.min(ultimo, te - 1);
     const dv = x.activoId ? decF[x.activoId] : null; if (dv && dv.accion === "termina" && n(dv.desde) > 0) ultimo = Math.min(ultimo, Math.round(n(dv.desde)) - 1);
     return ultimo >= d ? { d, ultimo } : null;
