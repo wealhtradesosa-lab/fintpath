@@ -74,7 +74,7 @@ export function lista2026DesdeIngresos(u, ownerId) {
   return (u?.ingresos || u?.ing || []).filter((i) => i && i.owner === ownerId && i.sim !== false).map((i) => ({
     id: "r" + String(i.id || i.nombre || Math.random().toString(36).slice(2, 7)),
     nombre: i.nombre || i.n || i.categoria || "Ingreso",
-    tipo: tipoDeCategoria(`${i.categoria || ""} ${i.nombre || ""}`),
+    tipo: /^DIV_.*NO_GRAV/.test(String(i.fiscalCode || "")) ? "noRenta" : tipoDeCategoria(`${i.categoria || ""} ${i.nombre || ""}`),
     monto: Math.round((Number(totalAnualItem(i)) || 0) * (i.moneda === "USD" ? (Number(u?.trm) || 4200) : 1)),
     desde: String(i.id || ""),
   })).filter((x) => x.monto > 0);
@@ -87,7 +87,8 @@ export function lista2026DesdeIngresos(u, ownerId) {
  * Si varios ingresos salen del mismo activo, sus gastos se reparten en proporción a lo que entra.
  * Devuelve { [idDeLaFila]: { monto, activo, gastos: [{ nombre, anual }] } }.
  */
-export function costosConectados(u, lista, nombreActivo = {}) {
+export const claveGastoMD = (cat, g) => `${cat}::${g?.c || g?.n || g?.nombre || cat}`;
+export function costosConectados(u, lista, nombreActivo = {}, noDeducibles = {}) {
   const trm = Number(u?.trm) || 4200;
   const ingresos = u?.ingresos || u?.ing || [];
   const activoDeFila = (it) => {
@@ -98,13 +99,14 @@ export function costosConectados(u, lista, nombreActivo = {}) {
   Object.entries(u?.gastos || u?.gas || {}).forEach(([cat, items]) => (items || []).forEach((g) => {
     if (!g || g.sim === false || !g.activoId) return;
     const anual = (Number(totalAnualItem(g)) || 0) * (g.moneda === "USD" ? trm : 1);
-    if (anual > 0) (gastosDe[g.activoId] = gastosDe[g.activoId] || []).push({ nombre: g.c || g.n || g.nombre || cat, anual: Math.round(anual) });
+    const key = claveGastoMD(cat, g), deducible = !noDeducibles[key];
+    if (anual > 0) (gastosDe[g.activoId] = gastosDe[g.activoId] || []).push({ key, nombre: g.c || g.n || g.nombre || cat, anual: Math.round(anual), deducible });
   }));
   const porActivo = {};
   (lista || []).forEach((it) => { const a = activoDeFila(it); if (a && gastosDe[a]) (porActivo[a] = porActivo[a] || []).push(it); });
   const out = {};
   Object.entries(porActivo).forEach(([a, filas]) => {
-    const total = gastosDe[a].reduce((t, g) => t + g.anual, 0);
+    const total = gastosDe[a].reduce((t, g) => t + (g.deducible ? g.anual : 0), 0);
     const suma = filas.reduce((t, it) => t + Math.max(0, num(it.monto)), 0);
     filas.forEach((it) => {
       const parte = suma > 0 ? Math.max(0, num(it.monto)) / suma : 1 / filas.length;
@@ -128,7 +130,10 @@ const FACTOR_DEDUCIBLE = (code) => {
   if (c.startsWith("GAS_HON_") && c !== "GAS_HON_REPRESENTACION") return 1;
   return 0;
 };
-export function gastosGeneralesSociedad(u, owner, activosYaUsados = new Set()) {
+// Categorías que suelen ser de la operación de una sociedad: cuentan solas. Las demás (vivienda, colegios, servicios de la
+// casa…) se listan apagadas: el usuario prende las que de verdad son de la sociedad.
+export const CATS_OPERATIVAS = ["Honorarios", "Impuesto", "Inmueble arrendado", "Bancos", "Contabilidad", "Software", "Publicidad"];
+export function gastosGeneralesSociedad(u, owner, activosYaUsados = new Set(), generalesOn = null) {
   if (!owner || owner.type !== "juridica") return { total: 0, items: [] };
   const trm = Number(u?.trm) || 4200, items = [];
   Object.entries(u?.gastos || u?.gas || {}).forEach(([cat, l]) => (l || []).forEach((g) => {
@@ -137,15 +142,18 @@ export function gastosGeneralesSociedad(u, owner, activosYaUsados = new Set()) {
     const f = FACTOR_DEDUCIBLE(g.fiscalCode);
     if (!f) return;
     const anual = Math.round((Number(totalAnualItem(g)) || 0) * (g.moneda === "USD" ? trm : 1) * f);
-    if (anual > 0) items.push({ nombre: g.c || g.n || g.nombre || cat, anual, parcial: f < 1 });
+    const key = claveGastoMD(cat, g);
+    // Sin generalesOn (llamadas viejas) cuenta todo lo deducible, como antes; con él, manda la elección o la categoría.
+    const on = generalesOn ? (generalesOn[key] != null ? !!generalesOn[key] : CATS_OPERATIVAS.includes(cat)) : true;
+    if (anual > 0) items.push({ key, cat, nombre: g.c || g.n || g.nombre || cat, anual, parcial: f < 1, on });
   }));
-  return { total: items.reduce((t, x) => t + x.anual, 0), items };
+  return { total: items.reduce((t, x) => t + (x.on ? x.anual : 0), 0), items };
 }
 
 /** Opciones del motor con los gastos conectados del usuario (nombres de activos incluidos) y, en sociedades, sus gastos generales deducibles. */
 export function opcionesCostos(u, resp, owner) {
   const nombres = Object.fromEntries((u?.inv || []).filter((a) => a && a.id).map((a) => [a.id, a.n || a.nombre || ""]));
-  const costosAuto = costosConectados(u, resp?.lista2026, nombres);
+  const costosAuto = costosConectados(u, resp?.lista2026, nombres, resp?.gastosNoDeducibles || {});
   const ingresos = u?.ingresos || u?.ing || [];
   const usados = new Set((resp?.lista2026 || []).map((it) => ingresos.find((x) => x && String(x.id || "") === String(it?.desde || "") && String(it?.desde || "") !== "")?.activoId).filter(Boolean));
   const retTasas = {};
@@ -153,7 +161,8 @@ export function opcionesCostos(u, resp, owner) {
     const ing = ingresos.find((x) => x && String(x.id || "") === String(it?.desde || "") && String(it?.desde || "") !== "");
     if (ing) { const r = calcularRetencionIngreso(ing, "juridica", u?.trm); retTasas[it.id] = { tasa: r.tasa, fuente: r.fuente }; }
   });
-  return { costosAuto, gastosGenerales: gastosGeneralesSociedad(u, owner, usados), retTasas };
+  const desdeMiDinero = !!(owner && owner.type === "juridica" && resp && resp.manual !== true && (resp.lista2026 || []).some((it) => it && it.desde));
+  return { costosAuto, gastosGenerales: gastosGeneralesSociedad(u, owner, usados, desdeMiDinero ? (resp.generalesOn || {}) : null), retTasas, desdeMiDinero };
 }
 
 /**
@@ -173,6 +182,21 @@ export const retencionDeFila = (it, nat, desdeIngresos) => {
 
 /** Gastos de una fila: lo que escribió el usuario manda; si no escribió nada, los gastos conectados a su activo. */
 export const costosDeFila = (it, auto) => (it && it.costos != null && it.costos !== "" ? num(it.costos) : num(auto?.[it?.id]?.monto));
+
+/**
+ * 14-dic-2026: la lista de ingresos del año de un titular. En sociedades, salvo que el usuario pida editarla a mano
+ * (resp.manual), se arma siempre desde Mi dinero (sus Ingresos registrados, unidos a sus activos), conservando lo que
+ * haya escrito en cada renglón (retención, gastos). En lo demás, como antes: la guardada o, si no hay, la de Ingresos.
+ */
+export function listaVigente(u, owner, resp = {}) {
+  const guardada = Array.isArray(resp.lista2026) ? resp.lista2026 : null;
+  const desdeIngresos = lista2026DesdeIngresos(u, owner?.id);
+  if (owner?.type === "juridica" && resp.manual !== true && desdeIngresos.length) {
+    const previo = Object.fromEntries((guardada || []).filter((x) => x && x.id).map((x) => [x.id, x]));
+    return desdeIngresos.map((x) => { const p = previo[x.id]; return p ? { ...x, retencion: p.retencion, costos: p.costos, perCostos: p.perCostos } : x; });
+  }
+  return guardada || (desdeIngresos.length ? desdeIngresos : null);
+}
 
 /** Respuestas por defecto a «¿qué cambió este año?». */
 export const RESPUESTAS_DEFAULT = Object.freeze({
@@ -349,7 +373,12 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     ordLista = ord;
     const ordBruto = lista.reduce((a, it) => a + (off["l_" + it.id] || it.tipo === "noRenta" || (nat && it.tipo === "dividendos") ? 0 : num(it.monto)), 0);
     crecimiento = ordBruto / brutos - 1;
-    if (crecimiento > UMBRAL_CRECIMIENTO_COSTOS) {
+    if (opt.desdeMiDinero && !nat) {
+      // 14-dic-2026 (Santiago: «FINPATHIA tiene todos los datos… arme el borrador desde Mi dinero»). Los costos son los
+      // reales registrados: los conectados a cada activo (en cada renglón) y los generales prendidos de la sociedad.
+      // La declaración anterior queda solo para comparar y para el anticipo.
+      costosModo = "mi-dinero"; costosFijos = num(opt.gastosGenerales?.total);
+    } else if (crecimiento > UMBRAL_CRECIMIENTO_COSTOS) {
       costosModo = "fijos"; costosFijos = Math.max(0, brutos - base0) * (uvt / uvtBase);
       // Si los gastos generales deducibles que tiene registrados la sociedad son mayores que los de la declaración, mandan esos
       // (no se suman: los costos declarados ya eran sus gastos generales de ese año).
@@ -433,7 +462,7 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     rango: [total * 0.9, total * 1.1], perdidoTotal, ingNuevos, ingresosEst,
     // Piso de comparación: con la tabla, lo que el usuario repartió (más lo declarado sin repartir).
     ingresosAntes: filas ? sumAntesFilas + restoBase : brutos, aportesLista, modoLista: !!lista, noRentaLista, ret, antPagado, antLeido: r.ant == null && ap.leido, saldo,
-    pctA, anticipoSiguiente, totalAlDeclarar, pasos, costosAuto: opt.costosAuto || {}, gastosGenerales: opt.gastosGenerales || { total: 0, items: [] }, retLista, retTasas: opt.retTasas || {}, costosModo, costosFijos, crecimiento, marginal: nat ? tarifaMarginal241(b, uvt) : TARIFA_SOCIEDADES,
+    pctA, anticipoSiguiente, totalAlDeclarar, pasos, costosAuto: opt.costosAuto || {}, desdeMiDinero: !!opt.desdeMiDinero, gastosGenerales: opt.gastosGenerales || { total: 0, items: [] }, retLista, retTasas: opt.retTasas || {}, costosModo, costosFijos, crecimiento, marginal: nat ? tarifaMarginal241(b, uvt) : TARIFA_SOCIEDADES,
   };
 }
 

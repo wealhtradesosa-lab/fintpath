@@ -7,7 +7,7 @@ import {
   impuestoDividendos, calculosGODelTitular, revisarTitular, pct, mm, impuestoDeclarado, retencionDeclarada, saldoDeclarado,
 } from "../lib/rentaDesdeDeclaracion.js";
 import { TIPOS_INGRESO, tipoDeCategoria } from "../lib/rentaDesdeDeclaracion.js";
-import { serieHistorial, origenIngresos, lista2026DesdeIngresos, opcionesCostos, retencionDeFila } from "../lib/rentaDesdeDeclaracion.js";
+import { serieHistorial, origenIngresos, lista2026DesdeIngresos, listaVigente, opcionesCostos, retencionDeFila } from "../lib/rentaDesdeDeclaracion.js";
 import { Linea, Grafica } from "./RentaUI";
 import { mesesDePago } from "../lib/impuestoReferente";
 import { textoFechaPago } from "./NotaFuenteImpuesto";
@@ -68,7 +68,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
   const respDe = (o) => {
     const r = { ...RESPUESTAS_DEFAULT, ...(estado[o.id] || {}) };
     // «¿Qué recibes este año?»: si no lo ha tocado, arranca con sus ingresos registrados en FINPATHIA.
-    if (r.lista2026 == null) { const l = lista2026DesdeIngresos(u, o.id); if (l.length) r.lista2026 = l; }
+    { const l = listaVigente(u, o, r); if (l) r.lista2026 = l; }
     // La versión anterior guardaba una sola línea «Ingresos declarados (total)»: se descarta para repartirla.
     if (Array.isArray(r.filas) && r.filas.some((f) => f?.id === "total")) r.filas = r.filas.filter((f) => f?.id !== "total" && !f?.declarada);
     if (!estado[o.id]) { // primera vez: si hay una venta optimizada para el año, se trae sola
@@ -228,8 +228,13 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
           )}
         </Panel>
 
-        <Panel titulo="3. ¿Qué cambió este año?" sub="Cuéntanos con tus palabras y números. Si algo no cambió, déjalo como está.">
-          <Lista2026 e={e} r={r} registrados={lista2026DesdeIngresos(u, owner.id)} activoDe={activoDeFilaLista(u)} onChange={(patch) => set(owner.id, patch)} />
+        <Panel titulo={e.desdeMiDinero ? `3. Tu ${e.anoEst}, armado desde Mi dinero` : "3. ¿Qué cambió este año?"} sub={e.desdeMiDinero ? "Cada activo con lo que rentó, lo que costó y lo que te retuvieron, tal como está en Patrimonio, Ingresos y Gastos. Marca qué es deducible; lo demás ya está." : "Cuéntanos con tus palabras y números. Si algo no cambió, déjalo como está."}>
+          {e.desdeMiDinero
+            ? <ListaPorActivo e={e} r={r} u={u} onChange={(patch) => set(owner.id, patch)} onNavigate={onNavigate} />
+            : <>
+              {owner.type === "juridica" && r.manual === true && <button type="button" onClick={() => set(owner.id, { manual: false })} style={{ background: "none", border: "none", padding: 0, color: C.ok, textDecoration: "underline", cursor: "pointer", fontSize: 13, marginBottom: 8 }}>Volver a armarla desde Mi dinero</button>}
+              <Lista2026 e={e} r={r} registrados={lista2026DesdeIngresos(u, owner.id)} activoDe={activoDeFilaLista(u)} onChange={(patch) => set(owner.id, patch)} />
+            </>}
           <CambioPatrimonio e={e} r={r} onChange={(patrim) => set(owner.id, { patrim })} owner={owner}
             deudasApp={(u?.deu || []).filter((d) => d && d.owner === owner.id && d.sim !== false).reduce((a, d) => a + (Number(d.mt) || 0) * (d.moneda === "USD" ? (Number(u?.trm) || 4200) : 1), 0)}
             bienesApp={(u?.inv || []).filter((i) => i && i.owner === owner.id && i.sim !== false).reduce((a, i) => a + (Number(i.va) || 0) * (i.moneda === "USD" ? (Number(u?.trm) || 4200) : 1), 0)} />
@@ -397,6 +402,79 @@ function Patrimonio({ pat, casa, onCasa }) {
       </div>
       {(pat.aplica || pat.cerca) && <div style={{ marginTop: 12 }}><Aviso><b>{pat.aplica ? "Te aplica." : "Te estás acercando al umbral."}</b> Opciones que se revisan con el contador: excluir la casa de habitación; que algunos activos estén a nombre de la sociedad (este impuesto es para personas); y revisar el valor patrimonial de acciones e inmuebles, que se declaran por su costo fiscal y no por su valor comercial.</Aviso></div>}
     </Panel>
+  );
+}
+
+/**
+ * 14-dic-2026 (Santiago: «FINPATHIA tiene todos los datos cargados en otras secciones… aquí me pone a hacer todo de cero»).
+ * La lista del año de una sociedad, armada desde Mi dinero y agrupada por activo: ingresos (de Ingresos), gastos conectados
+ * (de Gastos, con su marca de deducible) y retención. Aparte, los gastos generales de la sociedad. Nada se escribe dos veces.
+ */
+function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
+  const lista = Array.isArray(r.lista2026) ? r.lista2026 : [];
+  const ing = u?.ingresos || u?.ing || [];
+  const inv = Object.fromEntries((u?.inv || []).filter((a) => a && a.id).map((a) => [a.id, a]));
+  const activoId = (x) => { const i = x?.desde ? ing.find((y) => y && String(y.id || "") === String(x.desde)) : null; return i && i.activoId && inv[i.activoId] ? i.activoId : ""; };
+  const grupos = {};
+  lista.forEach((x) => { const k = activoId(x) || "_"; (grupos[k] = grupos[k] || []).push(x); });
+  const orden = Object.keys(grupos).sort((a, b) => (a === "_") - (b === "_"));
+  const upd = (id, patch) => onChange({ lista2026: lista.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  const noDed = r.gastosNoDeducibles || {}, genOn = r.generalesOn || {};
+  const togGasto = (key, deducible) => onChange({ gastosNoDeducibles: { ...noDed, [key]: !deducible } });
+  const togGeneral = (key, on) => onChange({ generalesOn: { ...genOn, [key]: !on } });
+  const sw = (on, onClick, label) => (
+    <button type="button" aria-pressed={on} aria-label={label} onClick={onClick} style={{ flex: "none", width: 40, height: 24, borderRadius: 999, border: "none", background: on ? C.ok : C.border, position: "relative", cursor: "pointer" }}>
+      <span style={{ position: "absolute", top: 3, left: on ? 19 : 3, width: 18, height: 18, borderRadius: "50%", background: "#fff" }} /></button>);
+  const fila = (izq, der, color) => <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 14, color: color || C.text, padding: "4px 0" }}><span style={{ minWidth: 0 }}>{izq}</span><span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{der}</span></div>;
+  const gen = e.gastosGenerales || { items: [], total: 0 };
+  return (
+    <div data-testid="er-por-activo" style={{ display: "grid", gap: 12 }}>
+      <Aviso tipo="ok"><b>Cómo pagar menos, de forma legal:</b> cada peso de gasto deducible te baja 35 centavos de impuesto. Junto a cada gasto ves cuánto te ahorra. Los que faltan (mantenimiento, seguros, honorarios del contador, depreciación) regístralos en Gastos unidos a su activo y bajan solos aquí.</Aviso>
+      {orden.map((k) => {
+        const filas = grupos[k], a = inv[k];
+        const gastos = (filas.map((x) => e.costosAuto?.[x.id]).find(Boolean)?.gastos) || [];
+        const entra = filas.reduce((t, x) => t + (x.tipo === "noRenta" ? 0 : Number(x.monto) || 0), 0);
+        const sale = filas.reduce((t, x) => t + (Number(e.costosAuto?.[x.id]?.monto) || 0), 0);
+        return (
+          <div key={k} style={{ ...card, background: C.surface }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
+              <div style={F.h3}>{a ? (a.n || a.nombre) : "Ingresos que no salen de un activo"}</div>
+              {a && onNavigate && <button type="button" onClick={() => onNavigate("inv")} style={{ background: "none", border: "none", color: C.ok, textDecoration: "underline", cursor: "pointer", fontSize: 12 }}>Abrir su ficha</button>}
+            </div>
+            {filas.map((x) => (
+              <div key={x.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", padding: "6px 0", borderTop: `1px solid ${C.border}` }}>
+                <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+                  <div style={{ fontSize: 14, color: x.tipo === "noRenta" ? C.muted : C.text }}>{x.nombre}</div>
+                  <div style={F.caption}>{x.tipo === "noRenta" ? "Dividendos no gravados: se declaran, no suman a la renta" : `Retención estimada ${mm(retencionDeFila(x, false, e.retTasas?.[x.id]))}`}</div>
+                </div>
+                <div style={{ fontSize: 14, fontVariantNumeric: "tabular-nums" }}>{mm(x.monto)}</div>
+                {x.tipo !== "noRenta" && <div style={{ flex: "0 1 200px" }}><Campo label="Retención real (si la sabes)"><Plata value={x.retencion} onChange={(v) => upd(x.id, { retencion: v })} /></Campo></div>}
+              </div>
+            ))}
+            {gastos.length > 0 && <div style={{ ...F.label, marginTop: 8 }}>Gastos conectados · marca si son deducibles</div>}
+            {gastos.map((g) => (
+              <div key={g.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "3px 0" }}>
+                {sw(g.deducible, () => togGasto(g.key, g.deducible), `Deducible: ${g.nombre}`)}
+                <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: g.deducible ? C.text : C.muted }}>{g.nombre}</span>
+                <span style={{ fontSize: 13, fontVariantNumeric: "tabular-nums", color: g.deducible ? C.text : C.muted }}>−{mm(g.anual)}{g.deducible && <span style={{ ...F.caption, color: C.ok }}> · ahorra {mm(g.anual * 0.35)}</span>}</span>
+              </div>
+            ))}
+            {fila(<b>Deja para el impuesto</b>, <b>{mm(Math.max(0, entra - sale))}</b>)}
+          </div>
+        );
+      })}
+      <div style={{ ...card, background: C.surface }}>
+        <div style={F.h3}>Gastos de la sociedad que no son de un activo</div>
+        <div style={{ ...F.caption, marginBottom: 6 }}>Prende solo los de la operación. Los de la familia (vivienda, colegios, servicios de la casa) vienen apagados: la DIAN no los acepta aunque los pague la sociedad.</div>
+        {gen.items.length ? gen.items.map((g) => (
+          <div key={g.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "3px 0" }}>
+            {sw(g.on, () => togGeneral(g.key, g.on), `Restar ${g.nombre}`)}
+            <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: g.on ? C.text : C.muted }}>{g.nombre}{g.parcial ? " (50 %)" : ""} <span style={F.caption}>· {g.cat}</span></span>
+            <span style={{ fontSize: 13, fontVariantNumeric: "tabular-nums", color: g.on ? C.text : C.muted }}>−{mm(g.anual)}{g.on && <span style={{ ...F.caption, color: C.ok }}> · ahorra {mm(g.anual * 0.35)}</span>}</span>
+          </div>)) : <div style={F.caption}>No hay gastos a su nombre marcados como deducibles en Gastos.</div>}
+      </div>
+      <div style={{ ...F.caption, lineHeight: 1.5 }}>¿Algo no cuadra? Corrígelo en Patrimonio, Ingresos o Gastos y se actualiza aquí. <button type="button" onClick={() => onChange({ manual: true })} style={{ background: "none", border: "none", padding: 0, color: C.muted, textDecoration: "underline", cursor: "pointer", font: "inherit" }}>Prefiero editar la lista a mano</button></div>
+    </div>
   );
 }
 
@@ -771,13 +849,14 @@ function Cuenta({ e, ahorro }) {
         <div style={{ ...F.label, padding: "8px 0 4px" }}>1 · Cuánto paga renta</div>
         {fila(`Tus ingresos de ${e.anoEst}`, e.ingresosEst)}
         {/* 14-dic-2026: si los ingresos crecieron mucho, los costos no se suponen en la misma proporción. */}
-        {e.costosModo !== "proporcion" && e.costosModo && <div data-testid="er-costos-fijos" style={{ ...F.caption, color: C.warn, margin: "6px 0 2px", lineHeight: 1.5 }}>
+        {e.costosModo === "mi-dinero" && <div data-testid="er-mi-dinero" style={{ ...F.caption, margin: "6px 0 2px", lineHeight: 1.5 }}>Armada desde Mi dinero: se restan los gastos de cada activo y los gastos generales que prendiste ({mm(e.costosFijos)}). La declaración de {e.ano} queda solo para comparar y para el anticipo.</div>}
+        {e.costosModo !== "proporcion" && e.costosModo && e.costosModo !== "mi-dinero" && <div data-testid="er-costos-fijos" style={{ ...F.caption, color: C.warn, margin: "6px 0 2px", lineHeight: 1.5 }}>
           {`Tus ingresos ordinarios subieron ${Math.round(e.crecimiento * 100).toLocaleString("es-CO")} % frente a ${e.ano}. No suponemos costos en la misma proporción: ${e.costosModo === "fijos-registrados" ? `usamos los gastos generales deducibles que tiene registrados en Gastos (${mm(e.costosFijos)}, más que los ${e.ano} de su declaración)` : `usamos los de tu declaración en pesos (${mm(e.costosFijos)})`} y lo que escribas en «Gastos de este ingreso» de cada uno. Escribe ahí lo que te cuesta generarlo.`}
           {!e.nat && <div style={{ marginTop: 4 }}>{e.gastosGenerales?.total > 0
             ? `Gastos generales deducibles a su nombre en Gastos: ${mm(e.gastosGenerales.total)} al año (${e.gastosGenerales.items.slice(0, 6).map((x) => x.nombre + (x.parcial ? " al 50 %" : "")).join(", ")}${e.gastosGenerales.items.length > 6 ? "…" : ""}).`
             : "No tiene gastos generales marcados como deducibles en Gastos (contador, bancos, nómina, ICA, depreciación…). Márcalos allí con su tratamiento fiscal y se restan aquí."}</div>}
         </div>}
-        {fila(e.nat ? "Lo que no paga renta: aportes, exentas, deducciones y costos" : "Costos y deducciones", noPaga, { signo: "− ", sub: e.costosModo === "fijos-registrados" ? "Tus gastos generales deducibles registrados, más los gastos de cada ingreso" : e.costosModo === "fijos" ? `Los de tu declaración ${e.ano} en pesos, más los gastos de cada ingreso` : `Proporción de tu declaración ${e.ano}` })}
+        {fila(e.nat ? "Lo que no paga renta: aportes, exentas, deducciones y costos" : "Costos y deducciones", noPaga, { signo: "− ", sub: e.costosModo === "mi-dinero" ? "Gastos de cada activo y gastos generales de la sociedad, de Mi dinero" : e.costosModo === "fijos-registrados" ? "Tus gastos generales deducibles registrados, más los gastos de cada ingreso" : e.costosModo === "fijos" ? `Los de tu declaración ${e.ano} en pesos, más los gastos de cada ingreso` : `Proporción de tu declaración ${e.ano}` })}
         {fila("Lo que sí paga renta (base gravable)", e.base, { signo: "= ", fuerte: true, linea: true })}
         {fila(e.nat ? "Impuesto de renta según la tabla (Art. 241)" : "Impuesto de renta (35%)", e.renta, { sub: e.nat ? `Tu tarifa más alta es ${Math.round(e.marginal * 100)}%` : undefined })}
         {e.go > 0 && fila("Ganancia ocasional de la venta (15%)", e.go, { signo: "+ " })}
