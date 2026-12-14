@@ -173,6 +173,9 @@ export function calculosGODelTitular(calculosGO, owner) {
  * @param {object} resp   respuestas a «¿qué cambió?» (ver RESPUESTAS_DEFAULT)
  * @param {object} [opt]  { calculosGO }
  */
+/** Si lo ordinario del año crece más que esto frente a lo declarado, los costos no crecen en la misma proporción. */
+export const UMBRAL_CRECIMIENTO_COSTOS = 0.3;
+
 export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
   const d = ultimaDeclaracion(owner); if (!d) return null;
   const r = { ...RESPUESTAS_DEFAULT, ...resp };
@@ -233,6 +236,12 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
   const sigueBase = Math.max(0, brutos - perdidoTotal);
   // ── Modo «¿qué recibes este año?»: lo declarado queda fijo como referencia y el año se arma ítem por ítem.
   let ingresosLista = null, aportesLista = [], ordLista = 0, noRentaLista = 0;
+  // 14-dic-2026 (Santiago, caso Lagoon): declaró $92,9 M con costos del 99,6 % y en 2026 recibe $1.236 M, casi todo
+  // intereses sin costos. Con la proporción, la base quedaba en $5,5 M y el impuesto en $1,9 M. Regla: si lo ordinario
+  // del año supera en más del 30 % lo declarado, los costos y deducciones de la declaración NO crecen en la misma
+  // proporción: se toman en pesos (ajustados por la UVT) y cada ingreso resta sus propios costos. Si se parece o baja,
+  // se usa la proporción como siempre.
+  let costosModo = "proporcion", costosFijos = 0, crecimiento = 0;
   if (lista) {
     let ord = 0, div = 0;
     for (const it of lista) {
@@ -243,15 +252,20 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     ingresosLista = lista.reduce((a, it) => a + (off["l_" + it.id] || it.tipo === "noRenta" ? 0 : num(it.monto)), 0);
     noRentaLista = lista.reduce((a, it) => a + (it.tipo === "noRenta" && !off["l_" + it.id] ? num(it.monto) : 0), 0);
     ordLista = ord;
-    // Base del año: lo ordinario con la misma proporción gravable que tuvo la declaración; los dividendos aparte.
-    const nb = ord * pct + div;
+    const ordBruto = lista.reduce((a, it) => a + (off["l_" + it.id] || it.tipo === "noRenta" || (nat && it.tipo === "dividendos") ? 0 : num(it.monto)), 0);
+    crecimiento = ordBruto / brutos - 1;
+    if (crecimiento > UMBRAL_CRECIMIENTO_COSTOS) { costosModo = "fijos"; costosFijos = Math.max(0, brutos - base0) * (uvt / uvtBase); }
+    // Base del año: lo ordinario con la misma proporción gravable que tuvo la declaración (o, si creció mucho, menos
+    // los costos declarados en pesos); los dividendos aparte.
+    const baseOrd = (o) => (costosModo === "fijos" ? Math.max(0, o - costosFijos) : o * pct);
+    const nb = baseOrd(ord) + div;
     descDiv += nat ? 0.19 * Math.max(0, div - 1090 * uvt) : 0;
     retNuevos += nat ? 0.15 * Math.max(0, div - 1090 * uvt) : 0;
     paso("lista", `Tus ingresos de ${anoEst}: ${mm(ingresosLista)} (en ${ano} declaraste ${mm(brutos)})`, nb);
     // Cuánto pesa cada ingreso en el impuesto: se quita uno a la vez.
     for (const it of lista) {
       const m = num(it.monto); if (!m || off["l_" + it.id] || it.tipo === "noRenta") { aportesLista.push({ id: it.id, impuesto: 0 }); continue; }
-      const sinB = it.tipo === "dividendos" && nat ? nb - m : nb - Math.max(0, m - num(it.costos)) * pct;
+      const sinB = it.tipo === "dividendos" && nat ? nb - m : baseOrd(ord - Math.max(0, m - num(it.costos))) + div;
       aportesLista.push({ id: it.id, impuesto: Math.max(0, tax(nb) - tax(Math.max(0, sinB))) });
     }
   }
@@ -315,7 +329,7 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     rango: [total * 0.9, total * 1.1], perdidoTotal, ingNuevos, ingresosEst,
     // Piso de comparación: con la tabla, lo que el usuario repartió (más lo declarado sin repartir).
     ingresosAntes: filas ? sumAntesFilas + restoBase : brutos, aportesLista, modoLista: !!lista, noRentaLista, ret, antPagado, antLeido: r.ant == null && ap.leido, saldo,
-    pctA, anticipoSiguiente, totalAlDeclarar, pasos, marginal: nat ? tarifaMarginal241(b, uvt) : TARIFA_SOCIEDADES,
+    pctA, anticipoSiguiente, totalAlDeclarar, pasos, costosModo, costosFijos, crecimiento, marginal: nat ? tarifaMarginal241(b, uvt) : TARIFA_SOCIEDADES,
   };
 }
 

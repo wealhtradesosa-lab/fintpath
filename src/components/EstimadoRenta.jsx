@@ -763,7 +763,11 @@ function Cuenta({ e, ahorro }) {
       <div style={{ background: C.raised, borderRadius: R.lg, padding: "6px 16px 10px" }}>
         <div style={{ ...F.label, padding: "8px 0 4px" }}>1 · Cuánto paga renta</div>
         {fila(`Tus ingresos de ${e.anoEst}`, e.ingresosEst)}
-        {fila(e.nat ? "Lo que no paga renta: aportes, exentas, deducciones y costos" : "Costos y deducciones", noPaga, { signo: "− ", sub: `Proporción de tu declaración ${e.ano}` })}
+        {/* 14-dic-2026: si los ingresos crecieron mucho, los costos no se suponen en la misma proporción. */}
+        {e.costosModo === "fijos" && <div data-testid="er-costos-fijos" style={{ ...F.caption, color: C.warn, margin: "6px 0 2px", lineHeight: 1.5 }}>
+          {`Tus ingresos ordinarios subieron ${Math.round(e.crecimiento * 100).toLocaleString("es-CO")} % frente a ${e.ano}. No suponemos costos en la misma proporción: usamos los de tu declaración en pesos (${mm(e.costosFijos)}) y lo que escribas en «Gastos de este ingreso» de cada uno. Escribe ahí lo que te cuesta generarlo.`}
+        </div>}
+        {fila(e.nat ? "Lo que no paga renta: aportes, exentas, deducciones y costos" : "Costos y deducciones", noPaga, { signo: "− ", sub: e.costosModo === "fijos" ? `Los de tu declaración ${e.ano} en pesos, más los gastos de cada ingreso` : `Proporción de tu declaración ${e.ano}` })}
         {fila("Lo que sí paga renta (base gravable)", e.base, { signo: "= ", fuerte: true, linea: true })}
         {fila(e.nat ? "Impuesto de renta según la tabla (Art. 241)" : "Impuesto de renta (35%)", e.renta, { sub: e.nat ? `Tu tarifa más alta es ${Math.round(e.marginal * 100)}%` : undefined })}
         {e.go > 0 && fila("Ganancia ocasional de la venta (15%)", e.go, { signo: "+ " })}
