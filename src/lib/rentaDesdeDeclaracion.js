@@ -24,6 +24,7 @@
 import { calcImpRenta } from "./tablaArt241.js";
 import { uvtForYear } from "./taxCO.js";
 import { totalAnualItem } from "./flowHelpers.js";
+import { calcularRetencionIngreso } from "./retencionesTax.js";
 
 import { fmtPlataEs } from "./formato.js";
 export const TARIFA_SOCIEDADES = 0.35;
@@ -113,11 +114,62 @@ export function costosConectados(u, lista, nombreActivo = {}) {
   return out;
 }
 
-/** Opciones del motor con los gastos conectados del usuario (nombres de activos incluidos). */
-export function opcionesCostos(u, resp) {
-  const nombres = Object.fromEntries((u?.inv || []).filter((a) => a && a.id).map((a) => [a.id, a.n || a.nombre || ""]));
-  return { costosAuto: costosConectados(u, resp?.lista2026, nombres) };
+/**
+ * 14-dic-2026 (Santiago: «qué más gastos le podemos asociar a Lagoon… eso está altísimo»). Gastos generales deducibles de
+ * una sociedad: los que están a su nombre, encendidos y marcados como deducibles en Gastos (Art. 107, nómina, honorarios,
+ * operativos, predial, depreciación, gastos de inmueble; el vehículo al 50 %), que no se restaron ya como gastos de un
+ * ingreso (los conectados a un activo con ingreso en la lista). Solo sociedades: en personas naturales no aplica así.
+ */
+const FACTOR_DEDUCIBLE = (code) => {
+  const c = String(code || "");
+  if (!c || c === "GAS_JUR_NO_DEDUCIBLE" || c === "GAS_NAT_PERSONAL") return 0;
+  if (c === "GAS_HON_VEHICULO" || c === "IMP_VEHICULAR_PROFESIONAL") return 0.5;
+  if (c.startsWith("GAS_JUR_") || c.startsWith("GAS_INMUEBLE_")) return 1;
+  if (c.startsWith("GAS_HON_") && c !== "GAS_HON_REPRESENTACION") return 1;
+  return 0;
+};
+export function gastosGeneralesSociedad(u, owner, activosYaUsados = new Set()) {
+  if (!owner || owner.type !== "juridica") return { total: 0, items: [] };
+  const trm = Number(u?.trm) || 4200, items = [];
+  Object.entries(u?.gastos || u?.gas || {}).forEach(([cat, l]) => (l || []).forEach((g) => {
+    if (!g || g.sim === false || g.owner !== owner.id) return;
+    if (g.activoId && activosYaUsados.has(g.activoId)) return;
+    const f = FACTOR_DEDUCIBLE(g.fiscalCode);
+    if (!f) return;
+    const anual = Math.round((Number(totalAnualItem(g)) || 0) * (g.moneda === "USD" ? trm : 1) * f);
+    if (anual > 0) items.push({ nombre: g.c || g.n || g.nombre || cat, anual, parcial: f < 1 });
+  }));
+  return { total: items.reduce((t, x) => t + x.anual, 0), items };
 }
+
+/** Opciones del motor con los gastos conectados del usuario (nombres de activos incluidos) y, en sociedades, sus gastos generales deducibles. */
+export function opcionesCostos(u, resp, owner) {
+  const nombres = Object.fromEntries((u?.inv || []).filter((a) => a && a.id).map((a) => [a.id, a.n || a.nombre || ""]));
+  const costosAuto = costosConectados(u, resp?.lista2026, nombres);
+  const ingresos = u?.ingresos || u?.ing || [];
+  const usados = new Set((resp?.lista2026 || []).map((it) => ingresos.find((x) => x && String(x.id || "") === String(it?.desde || "") && String(it?.desde || "") !== "")?.activoId).filter(Boolean));
+  const retTasas = {};
+  if (owner && owner.type === "juridica") (resp?.lista2026 || []).forEach((it) => {
+    const ing = ingresos.find((x) => x && String(x.id || "") === String(it?.desde || "") && String(it?.desde || "") !== "");
+    if (ing) { const r = calcularRetencionIngreso(ing, "juridica", u?.trm); retTasas[it.id] = { tasa: r.tasa, fuente: r.fuente }; }
+  });
+  return { costosAuto, gastosGenerales: gastosGeneralesSociedad(u, owner, usados), retTasas };
+}
+
+/**
+ * 14-dic-2026 (Santiago: «a mí me hacen retención de lo que me pagan de arriendo… y de Rapicredit»). Retención en la fuente
+ * que le practican a una sociedad sobre cada ingreso de la lista: lo que escriba el usuario; si no escribe, la tarifa típica
+ * (arriendo de inmuebles 3,5 %, rendimientos e intereses 7 %). Se resta del impuesto al declarar y baja el anticipo.
+ */
+export const RETENCION_TIPICA = { arriendo: 0.035, capital: 0.07 };
+// Si el ingreso viene de Ingresos, manda la retención configurada allí (aplica o no, y su tasa): un dato, un lugar.
+export const retencionDeFila = (it, nat, desdeIngresos) => {
+  if (!it || it.tipo === "noRenta") return 0;
+  if (it.retencion != null && it.retencion !== "") return num(it.retencion);
+  if (nat) return 0;
+  if (desdeIngresos && desdeIngresos.tasa != null) return num(it.monto) * num(desdeIngresos.tasa);
+  return num(it.monto) * (RETENCION_TIPICA[it.tipo] || 0);
+};
 
 /** Gastos de una fila: lo que escribió el usuario manda; si no escribió nada, los gastos conectados a su activo. */
 export const costosDeFila = (it, auto) => (it && it.costos != null && it.costos !== "" ? num(it.costos) : num(auto?.[it?.id]?.monto));
@@ -297,10 +349,16 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     ordLista = ord;
     const ordBruto = lista.reduce((a, it) => a + (off["l_" + it.id] || it.tipo === "noRenta" || (nat && it.tipo === "dividendos") ? 0 : num(it.monto)), 0);
     crecimiento = ordBruto / brutos - 1;
-    if (crecimiento > UMBRAL_CRECIMIENTO_COSTOS) { costosModo = "fijos"; costosFijos = Math.max(0, brutos - base0) * (uvt / uvtBase); }
+    if (crecimiento > UMBRAL_CRECIMIENTO_COSTOS) {
+      costosModo = "fijos"; costosFijos = Math.max(0, brutos - base0) * (uvt / uvtBase);
+      // Si los gastos generales deducibles que tiene registrados la sociedad son mayores que los de la declaración, mandan esos
+      // (no se suman: los costos declarados ya eran sus gastos generales de ese año).
+      const gg = num(opt.gastosGenerales?.total);
+      if (!nat && gg > costosFijos) { costosFijos = gg; costosModo = "fijos-registrados"; }
+    }
     // Base del año: lo ordinario con la misma proporción gravable que tuvo la declaración (o, si creció mucho, menos
     // los costos declarados en pesos); los dividendos aparte.
-    const baseOrd = (o) => (costosModo === "fijos" ? Math.max(0, o - costosFijos) : o * pct);
+    const baseOrd = (o) => (costosModo !== "proporcion" ? Math.max(0, o - costosFijos) : o * pct);
     const nb = baseOrd(ord) + div;
     descDiv += nat ? 0.19 * Math.max(0, div - 1090 * uvt) : 0;
     retNuevos += nat ? 0.15 * Math.max(0, div - 1090 * uvt) : 0;
@@ -353,7 +411,10 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
   const total = renta + go;
 
   const gEf = off.ingresos ? 0 : g;
-  const ret = lista ? retencionDeclarada(d) * Math.min(1.5, ordLista / brutos) + retNuevos
+  // Sociedad con ingresos en lista: las retenciones salen de cada ingreso (las del F-110 solo traen la autorretención).
+  const retLista = lista && !nat ? lista.reduce((a, it) => a + (off["l_" + it.id] ? 0 : retencionDeFila(it, nat, opt.retTasas?.[it.id])), 0) : 0;
+  const ret = lista && retLista > 0 ? retLista + retNuevos
+    : lista ? retencionDeclarada(d) * Math.min(1.5, ordLista / brutos) + retNuevos
     : filas ? retencionDeclarada(d) * (sigueBase / brutos) + retNuevos : retencionDeclarada(d) * (sigueBase / brutos) * (1 + gEf) + retNuevos;
   const ingNuevos = nuevosL.reduce((a, n) => a + (off["n_" + n.id] ? 0 : num(n.monto)), 0);
   const ingresosEst = lista ? ingresosLista : filas
@@ -372,7 +433,7 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     rango: [total * 0.9, total * 1.1], perdidoTotal, ingNuevos, ingresosEst,
     // Piso de comparación: con la tabla, lo que el usuario repartió (más lo declarado sin repartir).
     ingresosAntes: filas ? sumAntesFilas + restoBase : brutos, aportesLista, modoLista: !!lista, noRentaLista, ret, antPagado, antLeido: r.ant == null && ap.leido, saldo,
-    pctA, anticipoSiguiente, totalAlDeclarar, pasos, costosAuto: opt.costosAuto || {}, costosModo, costosFijos, crecimiento, marginal: nat ? tarifaMarginal241(b, uvt) : TARIFA_SOCIEDADES,
+    pctA, anticipoSiguiente, totalAlDeclarar, pasos, costosAuto: opt.costosAuto || {}, gastosGenerales: opt.gastosGenerales || { total: 0, items: [] }, retLista, retTasas: opt.retTasas || {}, costosModo, costosFijos, crecimiento, marginal: nat ? tarifaMarginal241(b, uvt) : TARIFA_SOCIEDADES,
   };
 }
 
