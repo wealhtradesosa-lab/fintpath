@@ -46,7 +46,7 @@ function ingresosAnualesPorOwner(u) {
   return m;
 }
 
-export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavigate, onCambiarMes, onActualizarTitular }) {
+export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavigate, onCambiarMes, onActualizarTitular, onMarcarGasto }) {
   const owners = useMemo(() => (u?.owners || []).filter(Boolean), [u?.owners]);
   const calculosGO = u?.calculosGO || [];
   const conDecl = owners.find((o) => ultimaDeclaracion(o));
@@ -232,7 +232,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
         <Panel titulo={e.desdeMiDinero ? `3. Tu ${e.anoEst}, armado desde Mi dinero` : "3. ¿Qué cambió este año?"} sub={e.desdeMiDinero ? "Cada activo con lo que rentó, lo que costó y lo que te retuvieron, tal como está en Patrimonio, Ingresos y Gastos. Marca qué es deducible; lo demás ya está." : "Cuéntanos con tus palabras y números. Si algo no cambió, déjalo como está."}>
           {owner.type === "juridica" && <AutorretencionSociedad owner={owner} e={e} onActualizar={onActualizarTitular ? (patch) => onActualizarTitular(owner.id, patch) : null} />}
           {e.desdeMiDinero
-            ? <ListaPorActivo e={e} r={r} u={u} onChange={(patch) => set(owner.id, patch)} onNavigate={onNavigate} />
+            ? <ListaPorActivo e={e} r={r} u={u} onChange={(patch) => set(owner.id, patch)} onNavigate={onNavigate} onMarcarGasto={onMarcarGasto} ownerId={owner.id} />
             : <>
               {owner.type === "juridica" && r.manual === true && <button type="button" onClick={() => set(owner.id, { manual: false })} style={{ background: "none", border: "none", padding: 0, color: C.ok, textDecoration: "underline", cursor: "pointer", fontSize: 13, marginBottom: 8 }}>Volver a armarla desde Mi dinero</button>}
               <Lista2026 e={e} r={r} registrados={lista2026DesdeIngresos(u, owner.id)} activoDe={activoDeFilaLista(u)} onChange={(patch) => set(owner.id, patch)} />
@@ -412,7 +412,7 @@ function Patrimonio({ pat, casa, onCasa }) {
  * La lista del año de una sociedad, armada desde Mi dinero y agrupada por activo: ingresos (de Ingresos), gastos conectados
  * (de Gastos, con su marca de deducible) y retención. Aparte, los gastos generales de la sociedad. Nada se escribe dos veces.
  */
-function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
+function ListaPorActivo({ e, r, u, onChange, onNavigate, onMarcarGasto, ownerId }) {
   const lista = Array.isArray(r.lista2026) ? r.lista2026 : [];
   const ing = u?.ingresos || u?.ing || [];
   const inv = Object.fromEntries((u?.inv || []).filter((a) => a && a.id).map((a) => [a.id, a]));
@@ -422,8 +422,18 @@ function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
   const orden = Object.keys(grupos).sort((a, b) => (a === "_") - (b === "_"));
   const upd = (id, patch) => onChange({ lista2026: lista.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
   const noDed = r.gastosNoDeducibles || {}, genOn = r.generalesOn || {};
-  const togGasto = (key, deducible) => onChange({ gastosNoDeducibles: { ...noDed, [key]: !deducible } });
-  const togGeneral = (key, on) => onChange({ generalesOn: { ...genOn, [key]: !on } });
+  // 14-dic-2026 (ontología): la marca se guarda EN EL GASTO (la misma que se ve en Gastos y que lee el motor). Lo que
+  // se había marcado aquí antes se retira de la calculadora para que no queden dos verdades. Sin permiso de edición
+  // (consulta) se conserva el comportamiento anterior: la marca vive en la calculadora.
+  const sin = (o, k) => { const n = { ...o }; delete n[k]; return n; };
+  const togGasto = (key, deducible, activoId) => {
+    if (onMarcarGasto) { onMarcarGasto(key, !deducible, { activoId }); if (noDed[key] != null) onChange({ gastosNoDeducibles: sin(noDed, key) }); }
+    else onChange({ gastosNoDeducibles: { ...noDed, [key]: deducible } });
+  };
+  const togGeneral = (key, on) => {
+    if (onMarcarGasto) { onMarcarGasto(key, !on, { owner: ownerId }); if (genOn[key] != null) onChange({ generalesOn: sin(genOn, key) }); }
+    else onChange({ generalesOn: { ...genOn, [key]: !on } });
+  };
   const sw = (on, onClick, label) => (
     <button type="button" aria-pressed={on} aria-label={label} onClick={onClick} style={{ flex: "none", width: 40, height: 24, borderRadius: 999, border: "none", background: on ? C.ok : C.border, position: "relative", cursor: "pointer" }}>
       <span style={{ position: "absolute", top: 3, left: on ? 19 : 3, width: 18, height: 18, borderRadius: "50%", background: "#fff" }} /></button>);
@@ -468,7 +478,7 @@ function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
             {gastos.length > 0 && <div style={{ ...F.label, marginTop: 8 }}>Gastos conectados · marca si son deducibles</div>}
             {gastos.map((g) => (
               <div key={g.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "3px 0" }}>
-                {sw(g.deducible, () => togGasto(g.key, g.deducible), `Deducible: ${g.nombre}`)}
+                {sw(g.deducible, () => togGasto(g.key, g.deducible, k), `Deducible: ${g.nombre}`)}
                 <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: g.deducible ? C.text : C.muted }}>{g.nombre}</span>
                 <span style={{ fontSize: 13, fontVariantNumeric: "tabular-nums", color: g.deducible ? C.text : C.muted }}>−{mm(g.anual)}{g.deducible && <span style={{ ...F.caption, color: C.ok }}> · ahorra {mm(g.anual * 0.35)}</span>}</span>
               </div>

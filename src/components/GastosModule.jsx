@@ -34,6 +34,7 @@ import { togglePagado, getFrecuencia, estaPagadoEnAño, factorDeFrecuencia, labe
 import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 import { getFiscalWarnings } from "../lib/normalize.js";
 import PreguntaActivo from "./PreguntaActivo.jsx";
+import { red as redDe, titularDe, deducibleDe, marcarDeducible, factorDeducible, NO_DED } from "../lib/reglasDeducible.js";
 import { camposDeVinculo, categoriaSugeridaGasto } from "../lib/sugerenciaActivo.js";
 
 const T = {
@@ -422,11 +423,21 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
   // no tiene deshacer ni papelera, y marcar todo de un clic pegado a un botón
   // de eliminar era riesgo sin beneficio. Queda el borrado fila por fila.
 
+  // 14-dic-2026: ¿deducible? del gasto que se está escribiendo, con la regla única y lo marcado antes en la calculadora.
+  // sinMarca (gasto nuevo, o que cambia de dueño, sin tocar el botón): manda la regla, no el código por defecto de la categoría.
+  const deducibleDeForm = (f, r, t, sinMarca = !editKey && !f.dedTocado) => {
+    const resp = (user?.estimadoRenta || {})[t.id] || {};
+    const g = sinMarca ? { ...f, fiscalCode: f.fiscalCode === NO_DED ? "" : f.fiscalCode, causalOk: undefined } : f;
+    return deducibleDe(g, f.cat, { r, titular: t.titular, legacy: { generalesOn: resp.generalesOn, noDeducibles: resp.gastosNoDeducibles } });
+  };
+  const redForm = () => redDe({ owners, inv: user?.inv || [], ingresos: ingresos || [] });
+  const tipoTitular = (id) => (((owners || []).find((o) => o.id === id) || {}).type === "juridica" ? "juridica" : "natural");
+  const elegirTitular = (v) => setForm((p) => ({ ...p, owner: v, fiscalCode: defaultFiscalCode(tipoTitular(v), p.cat), causalOk: undefined, fiscalCodeAntes: undefined, dedTocado: false }));
   // Cambiar la categoría recalcula el código fiscal por defecto. Sin categoría elegida no hay código por defecto (queda vacío, como al abrir el formulario).
   const elegirCategoria = (v) => {
     const ow = (owners || []).find(o => o.id === form.owner);
     const ownerType = ow ? ow.type : "natural";
-    setForm((p) => ({ ...p, cat: v, fiscalCode: v ? defaultFiscalCode(ownerType, v) : "" }));
+    setForm((p) => ({ ...p, cat: v, fiscalCode: v ? defaultFiscalCode(ownerType, v) : "", causalOk: undefined, fiscalCodeAntes: undefined, dedTocado: false }));
   };
 
   const handleSave = () => {
@@ -495,6 +506,8 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
         guiado: templateElegido?.id === "por-ano" && form.guiado ? form.guiado : undefined,
         owner: form.owner || "",
         fiscalCode: form.fiscalCode || undefined,
+        causalOk: form.causalOk === true ? true : undefined,
+        fiscalCodeAntes: form.fiscalCodeAntes || undefined,
         causalidad: form.causalidad || undefined,
         // 14-nov-2026 (Santiago: "cada año hay vacaciones, no las mismas, pero sí un presupuesto;
         // poder poner tiquetes, hotel o viáticos, separado o todo junto"). El monto es la suma.
@@ -505,6 +518,22 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
           ? form.partes.filter((x) => Number(x.monto) > 0).map((x) => ({ nota: (x.nota || "").trim() || "Parte", monto: Number(x.monto) }))
           : undefined,
       };
+      // 14-dic-2026 (ontología): un gasto NUEVO de una sociedad se guarda como se vio en «¿Se resta del impuesto…?», para que
+      // la calculadora y el motor lean lo mismo. Uno que ya existía solo cambia si la persona tocó la marca.
+      {
+        const r = redForm(), t = titularDe(form, r);
+        // El titular es el de su activo (se vio así en el formulario).
+        const cambiaDueño = !!(t.heredado && t.titular && (base.owner || "") !== t.id);
+        if (cambiaDueño) {
+          if (tipoTitular(base.owner) !== tipoTitular(t.id) || !base.owner) { base.fiscalCode = defaultFiscalCode(tipoTitular(t.id), form.cat); base.causalOk = undefined; base.fiscalCodeAntes = undefined; }
+          base.owner = t.id;
+        }
+        if ((!editKey || cambiaDueño) && !form.dedTocado && t.titular && t.titular.type === "juridica") {
+          const d = deducibleDeForm({ ...form, ...base, cat: form.cat }, r, t, true), resta = factorDeducible(base.fiscalCode) > 0;
+          if (d.deducible === false && resta) Object.assign(base, marcarDeducible(base, form.cat, false));
+          else if (d.deducible === true && (!resta || d.origen === "calculadora")) Object.assign(base, marcarDeducible(base, form.cat, true));
+        }
+      }
       if (form.montoModo === "tasa") {
         base.montoModo = "tasa";
         base.capital = Number(form.capital) || 0;
@@ -577,7 +606,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
       // al guardar pisaba la moneda original.
       partes: Array.isArray(item.partes) && item.partes.length ? item.partes.map((x) => ({ nota: x.nota, monto: String(x.monto) })) : null,
       prepago: item.prepago && Number(item.prepago.año) === new Date().getFullYear() ? { ...item.prepago, monto: String(item.prepago.monto) } : null,
-      activoId: item.activoId || "", sinActivo: item.sinActivo === true, moneda: item.moneda || "COP", freq: freqLegacy, frecuencia, mesPago, desdeMes, hastaMes, vigenciaModo: item.vigenciaModo, desdeAnio: item.desdeAnio ? String(item.desdeAnio) : "", finAnio: item.finAnio ? String(item.finAnio) : "", finMes: item.finMes ? String(item.finMes) : "", montosMensuales: getMontosMensuales(item), owner: item.owner||"", fiscalCode: item.fiscalCode || "", causalidad: item.causalidad || "", montoModo: item.montoModo || "fijo", capital: item.capital ? String(item.capital) : "", tasa: item.tasa ? String(item.tasa) : "", tasaModo: item.tasaModo || "mensual" });
+      activoId: item.activoId || "", sinActivo: item.sinActivo === true, causalOk: item.causalOk === true ? true : undefined, fiscalCodeAntes: item.fiscalCodeAntes || undefined, dedTocado: false, moneda: item.moneda || "COP", freq: freqLegacy, frecuencia, mesPago, desdeMes, hastaMes, vigenciaModo: item.vigenciaModo, desdeAnio: item.desdeAnio ? String(item.desdeAnio) : "", finAnio: item.finAnio ? String(item.finAnio) : "", finMes: item.finMes ? String(item.finMes) : "", montosMensuales: getMontosMensuales(item), owner: item.owner||"", fiscalCode: item.fiscalCode || "", causalidad: item.causalidad || "", montoModo: item.montoModo || "fijo", capital: item.capital ? String(item.capital) : "", tasa: item.tasa ? String(item.tasa) : "", tasaModo: item.tasaModo || "mensual" });
     setModoIngreso("porPago"); // default al editar: mostrar el monto por pago
     // UX iter 4 (18-jul-2026 noche): detectar template correcto del item existente
     setTemplateElegido(detectarTemplate(item));
@@ -897,6 +926,14 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                     if(!item.owner || item.owner==="" || item.owner==="na") return <span style={{color:"var(--fp-txt3)"}}>—</span>;
                     // Commit 17 Tarea 3: jurídica también usa reglaItem para coherencia
                     // total. La migración silenciosa interna deriva fiscalCode si falta.
+                    // 14-dic-2026 (ontología): en sociedades, la misma regla de la calculadora. Lo que no es de un activo con renta
+                    // ni típico de la operación no se resta hasta confirmarlo: se dice aquí, en vez de mostrarlo como deducible.
+                    const ow = (owners || []).find((o) => o.id === item.owner);
+                    if (ow && ow.type === "juridica" && item.fiscalCode !== NO_DED) {
+                      const resp = (user?.estimadoRenta || {})[ow.id] || {};
+                      const d = deducibleDe(item, item.cat, { r: redForm(), titular: ow, legacy: { generalesOn: resp.generalesOn, noDeducibles: resp.gastosNoDeducibles } });
+                      if (d.deducible === false) return <span data-testid="gasto-por-confirmar" style={{ color: "#f59e0b", fontWeight: 600 }} title={d.porque}>Por confirmar</span>;
+                    }
                     const r = reglaItem(item, owners);
                     if (!r) return <span style={{color:"var(--fp-txt3)"}}>—</span>;
                     return <span style={{color: r.color, fontWeight: 600}} title={r.help}>{r.txt}</span>;
@@ -1067,8 +1104,52 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                   sin sugerencia. Ahora la pregunta siempre está: sugiere el activo por el concepto (nunca lo conecta sola), deja marcar «No, es
                   independiente» y, sin activos, ofrece crearlos. Es opcional: el mercado o el colegio no pertenecen a ningún activo. */}
               <PreguntaActivo tipo="gasto" activos={user?.inv || []} activoId={form.activoId || ""} sinActivo={form.sinActivo === true}
-                nombre={form.c} categoria={form.cat} T={T} onChange={(patch) => setForm((p) => ({ ...p, ...patch }))}
+                nombre={form.c} categoria={form.cat} T={T} onChange={(patch) => setForm((p) => {
+                  // 14-dic-2026 (ontología, fase 2): el gasto toma el titular de su activo.
+                  const a = patch.activoId ? (user?.inv || []).find((x) => x && x.id === patch.activoId) : null;
+                  const ow = a && a.owner ? (owners || []).find((o) => o.id === a.owner) : null;
+                  if (!ow || p.owner === ow.id) return { ...p, ...patch };
+                  return { ...p, ...patch, owner: ow.id, fiscalCode: defaultFiscalCode(tipoTitular(ow.id), p.cat), causalOk: undefined, fiscalCodeAntes: undefined, dedTocado: false };
+                })}
                 onCrearActivo={onIrAPatrimonio ? () => onIrAPatrimonio() : undefined} />
+              {(() => {
+                // 14-dic-2026 (ontología, fase 2). ¿De quién es? —heredado del activo, o se escoge aquí (antes era «Propietario
+                // fiscal», al final del formulario)— y, en sociedades, ¿se resta del impuesto?, con UNA sola regla
+                // (reglasDeducible.js), la misma de la calculadora de Impuestos. La marca se guarda en el gasto.
+                const r = redForm(), t = titularDe(form, r);
+                const act = form.activoId ? (user?.inv || []).find((x) => x && x.id === form.activoId) : null;
+                const esJ = !!t.titular && t.titular.type === "juridica";
+                const porActivo = !!(t.heredado && t.titular && (form.owner || "") !== t.id); // al guardar toma el titular de su activo
+                const anterior = porActivo && form.owner ? (owners || []).find((o) => o.id === form.owner) : null;
+                const d = t.titular ? deducibleDeForm(form, r, t, (!editKey || porActivo) && !form.dedTocado) : null;
+                const seg = (on) => ({ minHeight: 30, padding: "0 14px", borderRadius: 999, border: "none", background: on ? "var(--fp-txt)" : "transparent", color: on ? "var(--fp-bg, #000)" : "var(--fp-txt2)", fontWeight: 600, fontSize: 12, cursor: "pointer" });
+                const marcar = (on) => setForm((p) => ({ ...p, ...marcarDeducible(p, p.cat, on), dedTocado: true }));
+                return (
+                  <div data-testid="gasto-red" style={{ gridColumn: "1/-1", background: T.bg3, border: `1px solid ${T.border}`, borderRadius: 10, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, fontSize: 13, color: T.txt, flexWrap: "wrap" }}>
+                      <span>¿De quién es?</span>
+                      {t.heredado && t.titular && act
+                        ? <span data-testid="gasto-titular" style={{ fontWeight: 700, textAlign: "right" }}>{t.titular.name}<span style={{ fontWeight: 400, color: T.txt3 }}> · por ser de {act.n || act.nombre}</span></span>
+                        : <select data-testid="gasto-titular-sel" aria-label="¿De quién es?" value={form.owner || ""} onChange={(e) => elegirTitular(e.target.value)}
+                            style={{ background: "var(--fp-raised)", border: "1px solid rgba(var(--fp-ink),0.08)", color: "var(--fp-txt)", padding: "8px 10px", borderRadius: 8, fontSize: 13, outline: "none", cursor: "pointer", maxWidth: "60%" }}>
+                            {[{ v: "", l: "— Sin asignar (no calcula impuesto)" }, { v: "own_1", l: "Personal" }, { v: "na", l: "N/A — No aplica (exterior)" }, ...(owners || []).filter((o) => o.id !== "own_1").map((o) => ({ v: o.id, l: o.name }))].map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
+                          </select>}
+                    </div>
+                    {anterior && <div style={{ fontSize: 12, color: "#f59e0b", lineHeight: 1.5 }}>Estaba a nombre de {anterior.name}. Al guardar queda a nombre de {t.titular?.name}, como su activo.</div>}
+                    {esJ && d && <>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, fontSize: 13, color: T.txt }}>
+                        <span>¿Se resta del impuesto de {t.titular.name}?</span>
+                        <div role="group" aria-label="¿Deducible?" style={{ display: "flex", gap: 2, padding: 2, border: `1px solid ${T.border}`, borderRadius: 999 }}>
+                          <button type="button" aria-pressed={d.deducible === true} onClick={() => marcar(true)} style={seg(d.deducible === true)}>Sí</button>
+                          <button type="button" aria-pressed={d.deducible === false} onClick={() => marcar(false)} style={seg(d.deducible === false)}>No</button>
+                        </div>
+                      </div>
+                      <div data-testid="gasto-red-porque" style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5 }}>
+                        {d.porque}{d.deducible === true ? " Cada peso baja 35 centavos de impuesto." : ""}
+                      </div>
+                    </>}
+                  </div>);
+              })()}
               {/* 9-dic-2026: ¿lo pagas con un crédito? Así no cuenta doble: cuenta la cuota de la deuda. */}
               {deudasParaFinanciar(user?.deu).length > 0 && (
                 <div style={{ gridColumn: "1/-1", marginBottom: 4 }}>
@@ -1503,37 +1584,8 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                   </div>
                 );
               })()}
-              <In l="Propietario fiscal (opcional)" value={form.owner} onChange={(v) => {
-                const ow = (owners || []).find(o => o.id === v);
-                const ownerType = ow ? ow.type : "natural";
-                setForm((p) => ({ ...p, owner: v, fiscalCode: defaultFiscalCode(ownerType, p.cat) }));
-              }} options={[{v:"",l:"— Sin asignar (no calcula impuesto)"},{v:"own_1",l:"Personal"},{v:"na",l:"N/A — No aplica (exterior)"},...(owners||[]).filter(o=>o.id!=="own_1").map(o=>({v:o.id,l:(o.type==="juridica"?"":"")+o.name}))]} />
-              {(() => {
-                const ow = (owners || []).find(o => o.id === form.owner);
-                if (!ow || ow.type !== "juridica") return null;
-                // Sub-selector solo para categorías ambiguas en jurídica donde
-                // la causalidad Art. 107 ET no es obvia por la categoría sola.
-                const ambiguous = ["Educación", "Vivienda", "Alimentación", "Entretenimiento", "Vestimenta", "Personal", "Salud", "Transporte", "Representación"];
-                if (!ambiguous.includes(form.cat)) return null;
-                // Default basado en la regla conservadora: para categorías de consumo
-                // personal típico (Alimentación, Entretenimiento, Personal) default es
-                // NO deducible. Para educación/vivienda default es operativo/capacitación.
-                const currentFC = form.fiscalCode || defaultFiscalCode("juridica", form.cat);
-                const isDeductible = currentFC !== "GAS_JUR_NO_DEDUCIBLE";
-                const deductibleCode = form.cat === "Educación" ? "GAS_JUR_CAPACITACION" : "GAS_JUR_OPERATIVO";
-                return (
-                  <div style={{background:"rgba(245,158,11,0.04)",border:"1px solid rgba(245,158,11,0.2)",borderRadius:10,padding:"12px 14px",marginTop:4}}>
-                    <div style={{fontSize:12,fontWeight:700,color:"#f59e0b",marginBottom:8}}>¿Este gasto cumple causalidad con la actividad de la empresa? (Art. 107 ET)</div>
-                    <select value={currentFC} onChange={(e) => setForm((p) => ({ ...p, fiscalCode: e.target.value }))}
-                      style={{width:"100%",background:"var(--fp-raised)",border:"1px solid rgba(var(--fp-ink),0.06)",color:"var(--fp-txt)",padding:"10px 12px",borderRadius:8,fontSize:13,outline:"none",cursor:"pointer"}}>
-                      <option value={deductibleCode}>Sí — relacionado con la actividad productora de renta (DEDUCIBLE)</option>
-                      <option value="GAS_JUR_NO_DEDUCIBLE">No — gasto personal o sin nexo con la actividad (NO deducible)</option>
-                    </select>
-                    <div style={{fontSize:11,color:"var(--fp-txt2)",marginTop:6,lineHeight:1.5}}>Art. 107 ET exige causalidad, necesidad y proporcionalidad. <strong>Ejemplos</strong>: colegio de hijos del socio = NO deducible aunque lo pague la SAS. Cursos de contabilidad para empleados = SÍ deducible. Arriendo de oficina operativa = SÍ. Arriendo de vivienda del socio = NO.</div>
-                    <div style={{fontSize:11,fontWeight:600,marginTop:6,color:isDeductible?"#00c805":"#ff5000"}}>{isDeductible ? "Este gasto bajará el impuesto de renta de la empresa" : "Este gasto NO bajará el impuesto de renta (pero sí se registra en tu cash flow)"}</div>
-                  </div>
-                );
-              })()}
+              {/* 14-dic-2026: «Propietario fiscal» pasó arriba, junto al activo: «¿De quién es?». */}
+              {/* 14-dic-2026: la pregunta de causalidad (Art. 107) de las sociedades vive arriba, junto al activo: «¿Se resta del impuesto…?». */}
 
               {/* Commit A Fase 2: toggle "gasto de actividad por honorarios" para naturales */}
               {(() => {
