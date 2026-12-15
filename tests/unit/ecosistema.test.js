@@ -102,6 +102,19 @@ describe("ecosistema de conexiones", () => {
     expect(x.grupos.map((g) => [g.nombre, g.quietos.length, g.valor])).toEqual([["Sosa", 1, 5_000_000]]);
   });
 
+  it("«rinde» lleva las piezas de su cuenta, para poder decir de dónde sale", () => {
+    // El lote de Santiago: $8.500.000 al mes de arriendo, $499.200 de administración, 6 % de valorización, vale $410.000.000.
+    const x = ecosistema({ owners: [{ id: "L", name: "inversiones lagoon", type: "juridica" }],
+      inv: [{ id: "lote", n: "lote bodega macarena con licencia", owner: "L", va: 410_000_000, tp: "Lote", valorizacionPct: 6 }],
+      ingresos: [{ id: "i1", nombre: "Arriendo bodega", categoria: "Arriendo", owner: "L", activoId: "lote", mensual: 8_500_000 }],
+      gas: { Propiedad: [{ n: "administracion macarena", m: 499_200, owner: "L", activoId: "lote" }] } });
+    const lote = x.activos.find((a) => a.id === "lote");
+    expect(lote.cuenta).toEqual({ renta: 102_000_000, gastos: 5_990_400, valorizacion: 24_600_000, valor: 410_000_000 });
+    expect(lote.pct).toBeCloseTo(((102_000_000 - 5_990_400 + 24_600_000) / 410_000_000) * 100, 9); // 29,4 %
+    expect(lote.pct).toBeCloseTo(29.417, 2);
+    expect(e.sinConexion[0].cuenta).toBe(null); // sin datos no hay cuenta que mostrar
+  });
+
   it("cuánto suma todo: lo que se tiene hoy y lo que se mueve al año, sin contar nada dos veces", () => {
     const t = e.resumen.total, predial = 100_000 * 12;
     expect(t.activos).toBe(9_500_000_000 + 3_288_000_000 + 410_000_000 + 40_000_000);

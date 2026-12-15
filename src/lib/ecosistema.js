@@ -44,7 +44,8 @@ function conTope(lista, tope = TOPE_NODOS) {
  * }}
  * activos[]: { id, nombre, titularId, titular, valor, entra[], sale[], entraTodo[], saleTodo[], totalEntra, totalSale, deja,
  *              debes, pct, salud: "sano"|"vigilar"|"cuesta"|"uso"|null, porConectar, deUso, financiero, reinvierte, valoriza, crece (lo que se
- *              queda en el activo al año), pendienteTasa, conexiones }
+ *              queda en el activo al año), cuenta: {renta, gastos, valorizacion, valor} (las piezas de «rinde») | null,
+ *              pendienteTasa, conexiones }
  * sinConexion[]: activos sin movimiento ni datos de rendimiento (en cada grupo van como `quietos`).
  */
 export function ecosistema(user = {}, cfg = {}) {
@@ -96,6 +97,9 @@ export function ecosistema(user = {}, cfg = {}) {
     return {
       id: a.id, nombre: a.n || a.nombre || a.name || "Sin nombre", titularId, titular: o ? o.name : titularId === "na" ? "Exterior" : "Sin titular",
       valor: c.valor, entraTodo, saleTodo, entra: conTope(entraTodo), sale: conTope(saleTodo), totalEntra, totalSale, deja, debes: c.debes,
+      // De dónde sale «rinde» (Santiago, 15-dic-2026: «¿por qué dice que renta 29 % al año? eso no me cuadra, ¿de dónde saca
+      // eso?»): las piezas de la cuenta viajan con el activo, para decirlas en pantalla. Es la misma cuenta de Patrimonio.
+      cuenta: pct == null ? null : { renta: num(f.renta), gastos: num(f.gastos), valorizacion: num(f.valorizacion), valor: num(f.va) },
       pct, salud, porConectar, deUso, financiero, reinvierte, valoriza, crece, bajoInflacion: pct != null && pct < inflacion, pendienteTasa: c.pendienteTasa, conexiones: c.conexiones,
     };
   });

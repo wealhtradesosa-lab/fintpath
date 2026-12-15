@@ -18,7 +18,8 @@ const ConexionesPorRevisar = lazy(() => import("./ConexionesPorRevisar.jsx"));
 // Con un activo escogido, el resto se atenúa pero se sigue leyendo (Santiago, 15-dic-2026: «quedan del todo apagados el
 // resto y no sabe uno cómo verlos todos encendidos otra vez»).
 const ATENUADO = 0.4;
-const ANCHO_RED = 820;            // desde aquí cabe la red en tres columnas; más angosto, un activo debajo del otro
+const ANCHO_RED = 820;
+const ANCHO_FICHA = 32; // el botón que lleva a la ficha, en la esquina de cada activo            // desde aquí cabe la red en tres columnas; más angosto, un activo debajo del otro
 const NODO = { anchoActivo: 280, altoNodo: 50, altoActivo: 196, paso: 58 };
 const anchoNodoDe = (ancho) => Math.max(200, Math.min(300, Math.round(ancho * 0.26))); // más ancho, más nombre a la vista
 const SALUD = { sano: ["Sano", C.ok], vigilar: ["Vigilar", C.warn], cuesta: ["Te cuesta", C.danger], uso: ["De uso", C.subtle] };
@@ -67,6 +68,17 @@ export default function Ecosistema(props) {
 }
 
 /** Lo que se lee de un activo, en una frase con sus cifras. */
+/** De dónde sale «rinde», en palabras y con sus cifras: lo que trae, menos lo que gasta, más lo que se valoriza, sobre lo que vale. */
+function textoCuenta(a, fm) {
+  const c = a.cuenta;
+  if (!c || !(c.valor > 0)) return "";
+  const piezas = [];
+  if (c.renta > 0.5) piezas.push(`${fm(c.renta)} ${a.reinvierte > 0.5 ? "que rinde según la tasa de su ficha" : "de ingresos"}`);
+  if (c.gastos > 0.5) piezas.push(`menos ${fm(c.gastos)} de gastos`);
+  if (Math.abs(c.valorizacion) > 0.5) piezas.push(`${c.valorizacion > 0 ? "más" : "menos"} ${fm(Math.abs(c.valorizacion))} de valorización`);
+  return piezas.length ? ` La cuenta: ${piezas.join(", ")}, sobre los ${fm(c.valor)} que vale.` : "";
+}
+
 function lecturaDeActivo(a, e, fm) {
   const partes = [];
   if (a.totalEntra > 0.5 && a.totalSale > 0.5) partes.push(`Le entran ${fm(a.totalEntra)} y le salen ${fm(a.totalSale)} al año: ${a.deja >= 0 ? "deja" : "le faltan"} ${fm(Math.abs(a.deja))}.`);
@@ -75,7 +87,7 @@ function lecturaDeActivo(a, e, fm) {
   else if (a.totalEntra < 0.5 && a.totalSale < 0.5) partes.push("No mueve plata al mes: no tiene ingresos, gastos ni deudas, y no tiene por qué tenerlos.");
   if (Math.abs(a.crece) > 0.5) partes.push(`${textoCrece(a, fm)}.${a.crece > 0 ? " Esa plata se queda en el activo: no te llega al bolsillo." : ""}`);
   if (a.deUso) partes.push("Es de uso: cuesta tenerlo y no se mide contra tu vara.");
-  else if (a.pct != null) partes.push(`Rinde ${pct(a.pct)} al año, ${a.pct >= e.vara ? "más" : "menos"} que tu vara de ${pct(e.vara)}${a.bajoInflacion ? ` y menos que la inflación (${pct(e.inflacion)})` : ""}.`);
+  else if (a.pct != null) partes.push(`Rinde ${pct(a.pct)} al año, ${a.pct >= e.vara ? "más" : "menos"} que tu vara de ${pct(e.vara)}${a.bajoInflacion ? ` y menos que la inflación (${pct(e.inflacion)})` : ""}.${textoCuenta(a, fm)}`);
   else partes.push(a.conexiones === 0 ? "Si rinde o se valoriza, escríbelo en su ficha y aquí se verá cuánto crece." : "Faltan datos para saber cuánto rinde.");
   if (a.porConectar > 0) partes.push(a.porConectar === 1 ? "Tiene una cosa sin conectar que parece suya: conéctala abajo para medirlo bien." : `Tiene ${a.porConectar} cosas sin conectar que parecen suyas: conéctalas abajo para medirlo bien.`);
   if (a.debes > 0.5) partes.push(`Debe ${fm(a.debes)}.`);
@@ -168,12 +180,15 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
   const quieto = (a) => {
     const sel = foco === a.id, sugerido = elegido && elegido.sugiere === a.id;
     return (
-      <button type="button" key={a.id} className="fp-eco-banda" data-testid="eco-quieto" aria-pressed={sel} onClick={() => setFoco(sel ? null : a.id)}
-        style={{ boxSizing: "border-box", flex: enRed ? `0 1 ${NODO.anchoActivo}px` : "1 1 100%", minWidth: 0, padding: `${S.md}px ${S.lg}px`, borderRadius: R.lg, border: `1px solid ${sel ? C.text : C.border}`, outline: sugerido ? `2px solid ${C.warn}` : "none", outlineOffset: 2, background: C.surface, color: C.text, textAlign: "left", fontFamily: "inherit", cursor: "pointer", display: "flex", flexDirection: "column", gap: 2, opacity: foco && !sel ? ATENUADO : 1 }}>
-        <span style={{ ...F.h2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{a.nombre}</span>
+      <div key={a.id} className="fp-eco-banda" style={{ position: "relative", flex: enRed ? `0 1 ${NODO.anchoActivo}px` : "1 1 100%", minWidth: 0, opacity: foco && !sel ? ATENUADO : 1 }}>
+      <button type="button" data-testid="eco-quieto" aria-pressed={sel} onClick={() => setFoco(sel ? null : a.id)}
+        style={{ boxSizing: "border-box", width: "100%", height: "100%", minWidth: 0, padding: `${S.md}px ${S.lg}px`, borderRadius: R.lg, border: `1px solid ${sel ? C.text : C.border}`, outline: sugerido ? `2px solid ${C.warn}` : "none", outlineOffset: 2, background: C.surface, color: C.text, textAlign: "left", fontFamily: "inherit", cursor: "pointer", display: "flex", flexDirection: "column", gap: 2 }}>
+        <span style={{ ...F.h2, ...lugarFicha, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{a.nombre}</span>
         <span style={{ ...F.body, ...tab, ...corta }}>Vale {fm(a.valor)}</span>
         {a.porConectar > 0 && <span><Veredicto texto={`Falta conectar ${a.porConectar}`} color={C.warn} /></span>}
-      </button>);
+      </button>
+      {aFicha(a)}
+      </div>);
   };
 
   const nodo = (n, estilo) => (
@@ -182,12 +197,23 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
       <span style={{ ...F.body, ...tab, color: COLOR[n.tipo], ...corta }}>{n.tipo === "ingreso" ? "" : "−"}{fm(n.anual)} al año{n.tipo === "deuda" ? " · cuota" : ""}{n.pendienteTasa ? " · falta la tasa" : ""}</span>
     </div>);
 
+  // A la ficha con un solo toque, desde la tarjeta misma (Santiago, 15-dic-2026: «uno debería poder dar click e ir a la
+  // ficha del activo»). Va al lado de la tarjeta, no adentro: un botón no puede llevar otro botón.
+  const aFicha = (a) => (onAbrirActivo ? (
+    <button type="button" data-testid="eco-ficha" title="Abrir su ficha" aria-label={`Abrir la ficha de ${a.nombre}`} onClick={(ev) => { ev.stopPropagation(); onAbrirActivo(a.id); }}
+      style={{ position: "absolute", top: S.sm, right: S.sm, width: ANCHO_FICHA, height: ANCHO_FICHA, display: "grid", placeItems: "center", padding: 0, borderRadius: R.md, border: `1px solid ${C.border}`, background: C.surface, color: C.muted, cursor: "pointer" }}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" style={{ fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }}><path d="M7 17 17 7" /><path d="M8 7h9v9" /></svg>
+    </button>) : null);
+  const lugarFicha = onAbrirActivo ? { paddingRight: ANCHO_FICHA } : null; // el nombre no se mete debajo del botón
+
   const tarjetaActivo = (a, estilo) => {
     const s = a.salud ? SALUD[a.salud] : null, sel = foco === a.id;
+    const { outline, outlineOffset, ...marco } = estilo || {};
     return (
-      <button type="button" key={a.id} data-testid="eco-activo" aria-pressed={sel} onClick={() => setFoco(sel ? null : a.id)}
-        style={{ boxSizing: "border-box", padding: `${S.md}px ${S.lg}px`, borderRadius: R.lg, border: `1px solid ${sel ? C.text : C.borderStrong}`, background: C.raised, color: C.text, textAlign: "left", fontFamily: "inherit", cursor: "pointer", display: "flex", flexDirection: "column", gap: 2, justifyContent: "center", minWidth: 0, ...estilo }}>
-        <span style={{ ...F.h2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{a.nombre}</span>
+      <div key={a.id} style={{ position: "relative", minWidth: 0, ...marco }}>
+      <button type="button" data-testid="eco-activo" aria-pressed={sel} onClick={() => setFoco(sel ? null : a.id)}
+        style={{ boxSizing: "border-box", padding: `${S.md}px ${S.lg}px`, borderRadius: R.lg, border: `1px solid ${sel ? C.text : C.borderStrong}`, background: C.raised, color: C.text, textAlign: "left", fontFamily: "inherit", cursor: "pointer", display: "flex", flexDirection: "column", gap: 2, justifyContent: "center", minWidth: 0, width: "100%", height: "100%", outline, outlineOffset }}>
+        <span style={{ ...F.h2, ...lugarFicha, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{a.nombre}</span>
         <span style={{ ...F.body, ...corta }}>{deQuien(a)}</span>
         <span style={{ ...F.body, ...tab, ...corta }}>Vale {fm(a.valor)}</span>
         {(a.totalEntra > 0.5 || a.totalSale > 0.5) && <span style={{ ...F.body, ...tab, fontWeight: 600, color: a.deja < -0.5 ? C.danger : C.ok, ...corta }}>{a.deja < -0.5 ? `Le faltan ${fm(-a.deja)} al año` : `Deja ${fm(a.deja)} al año`}</span>}
@@ -203,7 +229,9 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
           <span style={{ ...F.body, ...tab, fontWeight: 600, color: C.text, ...corta }}>{a.pct == null ? "Sin datos de cuánto rinde" : `Rinde ${pct(a.pct)} al año`}</span>
           {s ? <Veredicto texto={s[0]} color={s[1]} /> : a.porConectar > 0 ? <Veredicto texto={`Falta conectar ${a.porConectar}`} color={C.warn} /> : null}
         </span>
-      </button>);
+      </button>
+      {aFicha(a)}
+      </div>);
   };
 
   // Lo que entra y sale a nombre del dueño sin pasar por un activo: su nómina, su salario, el arriendo de la casa, una tarjeta.
@@ -355,7 +383,10 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
           {enfocado && (
             <div data-testid="eco-foco" role="status" style={{ position: "sticky", bottom: S.sm, zIndex: 3, display: "flex", justifyContent: "space-between", alignItems: "center", gap: `${S.sm}px ${S.md}px`, flexWrap: "wrap", padding: `${S.sm}px ${S.md}px ${S.sm}px ${S.lg}px`, borderRadius: R.lg, border: `1px solid ${C.borderStrong}`, background: C.raised }}>
               <span style={{ ...F.body, color: C.text, minWidth: 0 }}>Estás viendo solo <b>{enfocado.nombre}</b>. Lo demás queda atenuado.</span>
-              <button type="button" onClick={() => setFoco(null)} style={btn(true)}>Ver todos los activos</button>
+              <span style={{ display: "flex", gap: S.sm, flexWrap: "wrap" }}>
+                {onAbrirActivo && <button type="button" onClick={() => onAbrirActivo(enfocado.id)} style={btn(false)}>Abrir su ficha</button>}
+                <button type="button" onClick={() => setFoco(null)} style={btn(true)}>Ver todos los activos</button>
+              </span>
             </div>)}
         </div></div>
 
