@@ -35,7 +35,7 @@ const CalculadoraWizard = lazy(() => import("./components/CalculadoraWizard"));
 const SimuladorAvanzado = lazy(() => import("./components/SimuladorAvanzado"));
 const SimuladorFuturo = lazy(() => import("./components/SimuladorFuturo"));
 const MiFuturo10 = lazy(() => import("./components/MiFuturo10"));
-const ConexionesPorRevisar = lazy(() => import("./components/ConexionesPorRevisar.jsx"));
+const Ecosistema = lazy(() => import("./components/Ecosistema.jsx"));
 const DeclaracionFlow = lazy(() => import("./components/DeclaracionFlow"));
 const PensionesColpensiones = lazy(() => import("./components/PensionesColpensiones"));
 const BorradorDeclaracionF110 = lazy(() => import("./components/BorradorDeclaracionF110"));
@@ -2432,7 +2432,7 @@ export default function FinPath(){
   const lang=u?.lang||(isUS?"en":"es");
   const isEN=lang==="en";
   const añoMenu=new Date().getFullYear();
-  const nvs=[{id:"dash",i:"",l:isEN?"Overview":"Resumen"},{id:"_sep1",sep:true,l:isEN?"MY MONEY":"MI DINERO"},{id:"inv",i:"",l:isEN?"Assets & Liabilities":"Patrimonio"},{id:"ing",i:"",l:isEN?"Income":"Ingresos"},{id:"gas",i:"",l:isEN?"Expenses":"Gastos"},{id:"deu",i:"",l:isEN?"Debts":"Deudas"},{id:"tax",i:"",l:isEN?"Tax Planning":"Impuestos",hasChildren:true},{id:"taxopt",i:"",l:"Tax Review",parent:"tax",hidden:!isUS},{id:"famtax",i:"",l:isEN?"Family Tax View":"Vista familiar",parent:"tax",hidden:true},{id:"prevtax",i:"",l:isEN?"Past returns":"Declaraciones pasadas",parent:"tax",hidden:isUS},{id:"taxcalc",i:"",l:isEN?"Next return":"Próxima declaración",parent:"tax",hidden:isUS},{id:"taxinf",i:"",l:"Informe para el contador",parent:"tax",hidden:isUS},{id:"contclientes",i:"",l:isEN?"Clients sharing with me":"Clientes que me comparten",hidden:!clientesContador.length},{id:"_sep2",sep:true,l:isEN?"COMPASS":"BRÚJULA"},      // 21-oct-2026: Tu Norte y Metas salen del menú (no se borran: rutas y
+  const nvs=[{id:"dash",i:"",l:isEN?"Overview":"Resumen"},{id:"_sep1",sep:true,l:isEN?"MY MONEY":"MI DINERO"},{id:"inv",i:"",l:isEN?"Assets & Liabilities":"Patrimonio"},{id:"ing",i:"",l:isEN?"Income":"Ingresos"},{id:"gas",i:"",l:isEN?"Expenses":"Gastos"},{id:"deu",i:"",l:isEN?"Debts":"Deudas"},{id:"eco",i:"",l:isEN?"Ecosystem":"Ecosistema",hidden:isUS},{id:"tax",i:"",l:isEN?"Tax Planning":"Impuestos",hasChildren:true},{id:"taxopt",i:"",l:"Tax Review",parent:"tax",hidden:!isUS},{id:"famtax",i:"",l:isEN?"Family Tax View":"Vista familiar",parent:"tax",hidden:true},{id:"prevtax",i:"",l:isEN?"Past returns":"Declaraciones pasadas",parent:"tax",hidden:isUS},{id:"taxcalc",i:"",l:isEN?"Next return":"Próxima declaración",parent:"tax",hidden:isUS},{id:"taxinf",i:"",l:"Informe para el contador",parent:"tax",hidden:isUS},{id:"contclientes",i:"",l:isEN?"Clients sharing with me":"Clientes que me comparten",hidden:!clientesContador.length},{id:"_sep2",sep:true,l:isEN?"COMPASS":"BRÚJULA"},      // 21-oct-2026: Tu Norte y Metas salen del menú (no se borran: rutas y
       // datos siguen vivos) y los absorbe Mi plan. Flujo Anual (el desempeño
       // del año completo) y el Simulador del año siguiente se quedan: son el
       // corto plazo y complementan a Mi plan (10 años). Santiago: "me quitó el
@@ -2474,7 +2474,7 @@ export default function FinPath(){
       // Glosario abajo, con la ayuda. Ninguna ruta cambia.
       {id:"_sep3",sep:true,l:isEN?"TOOLS":"HERRAMIENTAS"},{id:"calc",i:"",l:isEN?"Calculators":"Calculadoras",hasChildren:true,goesTo:"pen"},{id:"pen",i:"",l:isEN?"Retirement":"Pensiones",parent:"calc"},{id:"btc",i:"₿",l:isEN?(isUS?"Bitcoin vs 401(k)":"Bitcoin savings"):(isUS?"Bitcoin vs 401(k)":"Ahorro en BTC"),parent:"calc"},{id:"buyvsinvest",i:"",l:isEN?"Buy vs Invest":(isUS?"Comprar o invertir":"Comprar o arrendar"),parent:"calc"},{id:"gocasional",i:"",l:"Ganancia ocasional",parent:"calc",hidden:isUS},{id:"aportes",i:"",l:"Aportes",parent:"calc",hidden:isUS},{id:"asesor",i:"",l:isEN?"AI Advisor":"Asesor IA"},{id:"coach",i:"",l:isEN?"Advisory team":"Equipo de asesores"},{id:"_sep4",sep:true},{id:"price",i:"",l:isEN?"Plans":"Planes"},{id:"cuenta",i:"",l:isEN?"My Account":"Mi cuenta"},{id:"glosario",i:"",l:isEN?"Glossary":"Glosario",hidden:isUS},{id:"metrics",i:"",l:isEN?"Business metrics":"Cómo va el negocio",hidden:!isAdmin}];
 
-  const secNames={dash:"Resumen",inv:"Patrimonio",ing:"Ingresos",gas:"Gastos",deu:"Deudas",trd:"Trading",sim:"Ajusta este año",met:"Metas",pen:"Pensiones",tax:"Planeación Tributaria",btc:"Ahorro BTC",coach:"Coaches IA",asesor:"Asesor IA",price:"Planes",cuenta:"Mi cuenta"};
+  const secNames={dash:"Resumen",inv:"Patrimonio",ing:"Ingresos",gas:"Gastos",deu:"Deudas",eco:"Ecosistema",trd:"Trading",sim:"Ajusta este año",met:"Metas",pen:"Pensiones",tax:"Planeación Tributaria",btc:"Ahorro BTC",coach:"Coaches IA",asesor:"Asesor IA",price:"Planes",cuenta:"Mi cuenta"};
   if(typeof document!=="undefined")document.title="FINPATHIA"+(secNames[pg]?" — "+secNames[pg]:"");
   const rp=()=>{if(!u)return null;switch(pg){
     case"dash":{
@@ -2684,12 +2684,6 @@ export default function FinPath(){
       })()}
 
       <div style={{display:sinDatos?"none":undefined}}>
-      {/* 14-dic-2026 (ontología, fase 3): lo que está sin conectar o no coincide entre secciones, en un solo lugar. Solo Colombia
-          (las reglas de deducible son de aquí); si no hay nada por revisar, no se muestra. Carga aparte para no pesar el inicio.
-          En el ejemplo no va: quien lo abre viene a conocer la plataforma, no a corregir datos que no son suyos. */}
-      {!isUS&&!sinDatos&&!esDemo(u)&&<Suspense fallback={null}><ConexionesPorRevisar user={{...u,trm:trmPais}} fm={fm}
-        onAplicar={(cambios)=>{if(modoConsulta){setPaywall(true);return false}showToast("Guardando…");setU(p=>p?{...p,...cambios}:p);}}
-        onAbrirActivo={(id)=>{try{if(id)sessionStorage.setItem("fp3_abrir_activo",id)}catch{}setPg("inv")}}/></Suspense>}
       <SecH n={1} t={tx("¿Dónde estoy?","Where am I?")} s={tx("Tu patrimonio hoy y qué dice tu family office","Your net worth today and what your family office says")}/>
       {/* ══════════ 1 · ¿DÓNDE ESTOY? ══════════
           Patrimonio neto y salud financiera. El número que resume todo. */}
@@ -3676,6 +3670,12 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
                 </div>}
               </div></div><div style={{display:"flex",gap:12,justifyContent:"flex-end"}}><Bt v="s" onClick={()=>setMd(null)}>Cancelar</Bt><Bt onClick={()=>{upd("ibk",[...((u&&u.ibk)||[]),{id:"ibk_"+Date.now(),tk:f.tk||"",n:f.n||"",sh:+f.sh||0,cb:+f.cb||0,pr:+f.pr||0,tg:+f.tg||0,mult:+f.mult||1}]) /* 14-dic-2026: «add» no existía; agregar una posición fallaba */;setMd(null);sF({})}}>Agregar</Bt></div></Md></div>);
         case"gas":return isUS?<ExpensesModuleUS gastos={(u&&u.gas)||{}} onUpdate={v=>upd("gas",v)} agi={t.ti*12}/>:<GastosModule monedaVista={cur} trm={trm} owners={u?.owners||[]} ingresos={u?.ingresos||[]} gastos={(u&&u.gas)||{}} onUpdate={v=>upd("gas",v)} fmt={fm} onImport={()=>setShowImport(true)} plan={plan} onUpgrade={()=>setPg("price")} user={u} authUser={authUser} onIrAPatrimonio={()=>setPg("inv")}/>;
+        // 15-dic-2026 (Santiago: «una sección que se llame ecosistema de conexiones… cada activo con sus ingresos, gastos y
+        // deudas… lo que no tenga conexiones queda solo, pero desde ahí se puede conectar»). Solo Colombia por ahora.
+        case"eco":return isUS?null:<Suspense fallback={null}><Ecosistema user={{...u,trm:trmPais}} fm={fm}
+          onAplicar={(cambios)=>{if(modoConsulta){setPaywall(true);return false}showToast("Guardando…");setU(p=>p?{...p,...cambios}:p);}}
+          onAbrirActivo={(id)=>{try{if(id)sessionStorage.setItem("fp3_abrir_activo",id)}catch{}setPg("inv")}}
+          onGuardarVara={(v)=>upd("ecosistema",{...((u&&u.ecosistema)||{}),vara:v})}/></Suspense>;
         case"deu":return<DeudasModule trm={trmPais} owners={u?.owners||[]} deudas={(u&&u.deu)||[]} inversiones={(u&&u.inv)||[]} onUpdate={v=>upd("deu",v)} fmt={isUS?plataRegion:fm} onImport={()=>setShowImport(true)} user={u} plan={plan} onUpgrade={()=>setPg("price")} authUser={authUser} cashFlow={t.cf} onExtraADeudasChange={setExtraADeudas} onIrAPatrimonio={()=>setPg("inv")}/>;
     case"met":return isUS
       ?<GoalsModuleUS
