@@ -30,3 +30,26 @@ describe("ingreso escrito como lo que me llega", () => {
     expect(cambiarModoGuardado(x, "neto")).toBe(x);
   });
 });
+
+import { desgloseSalario, brutoDeNeto } from "../../src/lib/ingresoNeto.js";
+describe("salario escrito como lo que te consignan", () => {
+  it("el desprendible cuadra: bruto − salud − pensión − retención = neto", () => {
+    const d = desgloseSalario({ neto: 13_300_000 });
+    expect(d.neto).toBeCloseTo(13_300_000, -2);
+    expect(d.bruto - d.salud - d.pension - d.retencion).toBeCloseTo(13_300_000, -2);
+    expect(d.bruto).toBeGreaterThan(16_000_000);
+  });
+  it("se guarda lo que te llega + la retención; el impuesto ve el salario completo", () => {
+    const it0 = aplicarModoMonto({ id: "s", fiscalCode: "LAB_SALARIO", categoria: "Salario", mensual: 13_300_000 }, "neto");
+    const d = desgloseSalario({ neto: 13_300_000 });
+    expect(it0.mensual).toBe(Math.round(13_300_000 + d.retencion));
+    expect(netoEscrito(it0)).toBe(13_300_000);
+    expect(brutoDeNeto(it0)).toBeCloseTo(d.bruto, -1);
+    expect(it0.aportes.salud).toBe(Math.round(d.salud));
+  });
+  it("si no le retienen, solo salen salud y pensión", () => {
+    const d = desgloseSalario({ neto: 10_000_000, retiene: false });
+    expect(d.retencion).toBe(0);
+    expect(d.bruto - d.salud - d.pension).toBeCloseTo(10_000_000, -2);
+  });
+});
