@@ -157,9 +157,10 @@ export function opcionesCostos(u, resp, owner) {
   const ingresos = u?.ingresos || u?.ing || [];
   const usados = new Set((resp?.lista2026 || []).map((it) => ingresos.find((x) => x && String(x.id || "") === String(it?.desde || "") && String(it?.desde || "") !== "")?.activoId).filter(Boolean));
   const retTasas = {};
-  if (owner && owner.type === "juridica") (resp?.lista2026 || []).forEach((it) => {
+  if (owner) (resp?.lista2026 || []).forEach((it) => {
+    if (owner.type !== "juridica" && it?.tipo === "laboral") return; // la del salario la estima el motor (Art. 383)
     const ing = ingresos.find((x) => x && String(x.id || "") === String(it?.desde || "") && String(it?.desde || "") !== "");
-    if (ing) { const r = calcularRetencionIngreso(ing, "juridica", u?.trm); retTasas[it.id] = { tasa: r.tasa, fuente: r.fuente }; }
+    if (ing) { const r = calcularRetencionIngreso(ing, owner.type === "juridica" ? "juridica" : "natural", u?.trm); if (r && r.tasa != null && (owner.type === "juridica" || String(r.fuente || "").startsWith("override"))) retTasas[it.id] = { tasa: r.tasa, fuente: r.fuente }; }
   });
   const desdeMiDinero = !!(owner && owner.type === "juridica" && resp && resp.manual !== true && (resp.lista2026 || []).some((it) => it && it.desde));
   return { costosAuto, gastosGenerales: gastosGeneralesSociedad(u, owner, usados, desdeMiDinero ? (resp.generalesOn || {}) : null), retTasas, desdeMiDinero };
@@ -184,22 +185,31 @@ export const RETENCION_LEY = {
 export const esHospedaje = (it) => /renta\s*corta|airbnb|booking|hu[eé]sped|hosped|hotel/i.test(String(it?.nombre || ""));
 export const pagadorDe = (it) => it?.pagador || (esHospedaje(it) ? "personas" : "empresa");
 /** De dónde sale la retención de un renglón: la tuya > personas (0) > la configurada en Ingresos > la de ley. */
-export function fuenteRetencion(it, nat, desdeIngresos) {
+export function fuenteRetencion(it, nat, desdeIngresos, ctx = {}) {
   if (!it || it.tipo === "noRenta") return { valor: 0, origen: "ninguna" };
   if (it.retencion != null && it.retencion !== "") return { valor: num(it.retencion), origen: "tuya" };
-  if (nat) return { valor: 0, origen: "ninguna" };
+  if (nat && it.tipo === "dividendos") return { valor: 0, origen: "dividendos" }; // el motor la calcula aparte (Art. 242)
+  if (nat && it.tipo === "laboral") {
+    // La del salario la calcula el empleador cada mes (Art. 383, procedimiento 1 o 2): se estima con la proporción que
+    // te retuvieron sobre tus ingresos en la última declaración.
+    const tasa = num(ctx.tasaLaboral);
+    return tasa > 0 ? { valor: num(it.monto) * tasa, origen: "empleador", tasa } : { valor: 0, origen: "ninguna" };
+  }
+  if (nat && it.tipo !== "arriendo" && it.tipo !== "capital" && !esHospedaje(it)) return { valor: 0, origen: "ninguna" };
   if (pagadorDe(it) === "personas") return { valor: 0, origen: "personas" };
   if (desdeIngresos && desdeIngresos.tasa != null) return { valor: num(it.monto) * num(desdeIngresos.tasa), origen: "ingresos", tasa: num(desdeIngresos.tasa) };
   const ley = RETENCION_LEY[esHospedaje(it) ? "hospedaje" : it.tipo];
   return ley ? { valor: num(it.monto) * ley.tasa, origen: "ley", ...ley } : { valor: 0, origen: "ninguna" };
 }
-export const retencionDeFila = (it, nat, desdeIngresos) => fuenteRetencion(it, nat, desdeIngresos).valor;
+export const retencionDeFila = (it, nat, desdeIngresos, ctx) => fuenteRetencion(it, nat, desdeIngresos, ctx).valor;
 /** El porqué de una retención, en una línea. */
 export function textoRetencion(f) {
   const p = (t) => `${(t * 100).toLocaleString("es-CO", { maximumFractionDigits: 2 })} %`;
   if (f.origen === "tuya") return "La que escribiste.";
   if (f.origen === "personas") return "Te pagan personas o huéspedes: no te retienen.";
   if (f.origen === "ingresos") return `${p(f.tasa)}, la que tiene este ingreso en Ingresos. Valídala con tu contador.`;
+  if (f.origen === "empleador") return `Estimada con lo que te retuvieron en tu última declaración (${p(f.tasa)} de tus ingresos). La calcula tu empleador cada mes (Art. 383): confírmala con tu certificado de ingresos y retenciones.`;
+  if (f.origen === "dividendos") return "La de dividendos se calcula aparte (Art. 242) y está incluida en el total.";
   if (f.origen === "ley") return `Estimada por ley: ${p(f.tasa)} sobre ${f.que} (${f.norma}). Valídala con tu contador o tus certificados.`;
   return "Sin retención.";
 }
@@ -472,7 +482,10 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
 
   const gEf = off.ingresos ? 0 : g;
   // Sociedad con ingresos en lista: las retenciones salen de cada ingreso (las del F-110 solo traen la autorretención).
-  const retLista = lista && !nat ? lista.reduce((a, it) => a + (off["l_" + it.id] ? 0 : retencionDeFila(it, nat, opt.retTasas?.[it.id])), 0) : 0;
+  // 14-dic-2026: en personas naturales también, renglón por renglón (salario con la proporción declarada; arriendos e
+  // intereses por ley o por Ingresos), para que cada ingreso muestre su retención.
+  const retCtx = { tasaLaboral: nat && brutos > 0 ? retencionDeclarada(d) / brutos : 0 };
+  const retLista = lista ? lista.reduce((a, it) => a + (off["l_" + it.id] ? 0 : retencionDeFila(it, nat, opt.retTasas?.[it.id], retCtx)), 0) : 0;
   const ret = lista && retLista > 0 ? retLista + retNuevos
     : lista ? retencionDeclarada(d) * Math.min(1.5, ordLista / brutos) + retNuevos
     : filas ? retencionDeclarada(d) * (sigueBase / brutos) + retNuevos : retencionDeclarada(d) * (sigueBase / brutos) * (1 + gEf) + retNuevos;
@@ -493,7 +506,7 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     rango: [total * 0.9, total * 1.1], perdidoTotal, ingNuevos, ingresosEst,
     // Piso de comparación: con la tabla, lo que el usuario repartió (más lo declarado sin repartir).
     ingresosAntes: filas ? sumAntesFilas + restoBase : brutos, aportesLista, modoLista: !!lista, noRentaLista, ret, antPagado, antLeido: r.ant == null && ap.leido, saldo,
-    pctA, anticipoSiguiente, totalAlDeclarar, pasos, costosAuto: opt.costosAuto || {}, desdeMiDinero: !!opt.desdeMiDinero, gastosGenerales: opt.gastosGenerales || { total: 0, items: [] }, retLista, retTasas: opt.retTasas || {}, costosModo, costosFijos, crecimiento, marginal: nat ? tarifaMarginal241(b, uvt) : TARIFA_SOCIEDADES,
+    pctA, anticipoSiguiente, totalAlDeclarar, pasos, costosAuto: opt.costosAuto || {}, desdeMiDinero: !!opt.desdeMiDinero, gastosGenerales: opt.gastosGenerales || { total: 0, items: [] }, retLista, retCtx, retTasas: opt.retTasas || {}, costosModo, costosFijos, crecimiento, marginal: nat ? tarifaMarginal241(b, uvt) : TARIFA_SOCIEDADES,
   };
 }
 

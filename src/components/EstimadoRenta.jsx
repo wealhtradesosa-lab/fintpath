@@ -447,7 +447,7 @@ function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
                   <div style={{ fontSize: 14, color: x.tipo === "noRenta" ? C.muted : C.text }}>{x.nombre}</div>
                   {x.tipo === "noRenta"
                     ? <div style={F.caption}>Dividendos no gravados: se declaran, no suman a la renta</div>
-                    : (() => { const f = fuenteRetencion(x, false, e.retTasas?.[x.id]); return <div data-testid="er-retencion-origen" style={{ ...F.caption, lineHeight: 1.45 }}>Retención {mm(f.valor)} · {textoRetencion(f)}</div>; })()}
+                    : (() => { const f = fuenteRetencion(x, e.nat, e.retTasas?.[x.id], e.retCtx); return <div data-testid="er-retencion-origen" style={{ ...F.caption, lineHeight: 1.45 }}>Retención {mm(f.valor)} · {textoRetencion(f)}</div>; })()}
                 </div>
                 <div style={{ fontSize: 14, fontVariantNumeric: "tabular-nums" }}>{mm(x.monto)}</div>
                 {x.tipo !== "noRenta" && <div style={{ flex: "0 1 170px" }}><Campo label="¿Quién te paga?">
@@ -1013,11 +1013,11 @@ function Lista2026({ e, r, registrados, onChange, activoDe = () => "" }) {
                 })()}
               </Campo>) : <div />}
             {/* 14-dic-2026: en sociedades, la retención que le practican a cada ingreso (se resta del impuesto y baja el anticipo). */}
-            {!e.nat && x.tipo !== "noRenta" ? (
+            {x.tipo !== "noRenta" ? (
               <Campo label="Retención que te hacen (en el año)" ayuda="La que te descuentan al pagarte. Se resta del impuesto al declarar y baja el anticipo.">
                 <Plata value={x.retencion} onChange={(v) => upd(x.id, { retencion: v })} />
-                {(x.retencion == null || x.retencion === "") && retencionDeFila(x, false, e.retTasas?.[x.id]) > 0
-                  ? <span data-testid="er-retencion-tipica" style={{ ...F.caption, color: C.muted }}>{mm(retencionDeFila(x, false, e.retTasas?.[x.id]))} · {textoRetencion(fuenteRetencion(x, false, e.retTasas?.[x.id]))}</span>
+                {(x.retencion == null || x.retencion === "") && retencionDeFila(x, e.nat, e.retTasas?.[x.id], e.retCtx) > 0
+                  ? <span data-testid="er-retencion-tipica" style={{ ...F.caption, color: C.muted }}>{mm(retencionDeFila(x, e.nat, e.retTasas?.[x.id], e.retCtx))} · {textoRetencion(fuenteRetencion(x, e.nat, e.retTasas?.[x.id], e.retCtx))}</span>
                   : (x.retencion == null || x.retencion === "") ? <span style={{ ...F.caption, color: C.muted }}>Escribe la que te hacen, si te hacen.</span> : null}
               </Campo>) : null}
             <div style={{ paddingTop: 37 }}><button type="button" onClick={() => guardar(lista.filter((y) => y.id !== x.id))} style={{ width: "100%", height: 42, borderRadius: R.md, border: `1px solid ${C.border}`, background: "transparent", color: C.danger, fontWeight: 600, fontSize: 13, cursor: "pointer" }}>Ya no lo recibo</button></div>
