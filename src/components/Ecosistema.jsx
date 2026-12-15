@@ -15,6 +15,9 @@ import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 
 const ConexionesPorRevisar = lazy(() => import("./ConexionesPorRevisar.jsx"));
 
+// Con un activo escogido, el resto se atenúa pero se sigue leyendo (Santiago, 15-dic-2026: «quedan del todo apagados el
+// resto y no sabe uno cómo verlos todos encendidos otra vez»).
+const ATENUADO = 0.4;
 const ANCHO_RED = 820;            // desde aquí cabe la red en tres columnas; más angosto, un activo debajo del otro
 const NODO = { anchoActivo: 280, altoNodo: 50, altoActivo: 196, paso: 58 };
 const anchoNodoDe = (ancho) => Math.max(200, Math.min(300, Math.round(ancho * 0.26))); // más ancho, más nombre a la vista
@@ -84,7 +87,7 @@ function lecturaDeActivo(a, e, fm) {
 function textoCrece(a, fm) {
   if (a.crece < -0.5) return `Pierde valor: ${fm(-a.crece)} al año`;
   if (a.reinvierte > 0.5 && a.valoriza > 0.5) return `Crece ${fm(a.crece)} al año: se reinvierte y se valoriza`;
-  if (a.reinvierte > 0.5) return `Crece ${fm(a.crece)} al año: se reinvierte`;
+  if (a.reinvierte > 0.5) return a.financiero ? `Crece ${fm(a.crece)} al año: se reinvierte` : `Crece ${fm(a.crece)} al año, según la tasa de su ficha`;
   return `Se valoriza ${fm(a.crece)} al año`;
 }
 
@@ -112,6 +115,12 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
     if (typeof ResizeObserver === "undefined") { window.addEventListener("resize", medir); return () => window.removeEventListener("resize", medir); }
     const ro = new ResizeObserver(medir); ro.observe(el); return () => ro.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (!foco) return undefined;
+    const alSoltar = (ev) => { if (ev.key === "Escape") setFoco(null); };
+    window.addEventListener("keydown", alSoltar); return () => window.removeEventListener("keydown", alSoltar);
+  }, [foco]);
 
   const grupos = filtro === "todos" ? e.grupos : e.grupos.filter((g) => g.id === filtro);
   const activos = grupos.flatMap((g) => g.activos);
@@ -160,7 +169,7 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
     const sel = foco === a.id, sugerido = elegido && elegido.sugiere === a.id;
     return (
       <button type="button" key={a.id} className="fp-eco-banda" data-testid="eco-quieto" aria-pressed={sel} onClick={() => setFoco(sel ? null : a.id)}
-        style={{ boxSizing: "border-box", flex: enRed ? `0 1 ${NODO.anchoActivo}px` : "1 1 100%", minWidth: 0, padding: `${S.md}px ${S.lg}px`, borderRadius: R.lg, border: `1px solid ${sel ? C.text : C.border}`, outline: sugerido ? `2px solid ${C.warn}` : "none", outlineOffset: 2, background: C.surface, color: C.text, textAlign: "left", fontFamily: "inherit", cursor: "pointer", display: "flex", flexDirection: "column", gap: 2, opacity: foco && !sel ? (enRed ? 0.16 : 0.35) : 1 }}>
+        style={{ boxSizing: "border-box", flex: enRed ? `0 1 ${NODO.anchoActivo}px` : "1 1 100%", minWidth: 0, padding: `${S.md}px ${S.lg}px`, borderRadius: R.lg, border: `1px solid ${sel ? C.text : C.border}`, outline: sugerido ? `2px solid ${C.warn}` : "none", outlineOffset: 2, background: C.surface, color: C.text, textAlign: "left", fontFamily: "inherit", cursor: "pointer", display: "flex", flexDirection: "column", gap: 2, opacity: foco && !sel ? ATENUADO : 1 }}>
         <span style={{ ...F.h2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{a.nombre}</span>
         <span style={{ ...F.body, ...tab, ...corta }}>Vale {fm(a.valor)}</span>
         {a.porConectar > 0 && <span><Veredicto texto={`Falta conectar ${a.porConectar}`} color={C.warn} /></span>}
@@ -188,7 +197,7 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
               <circle cx="9" cy="9" r="7" style={{ fill: "none", stroke: a.crece > 0 ? C.ok : C.danger, strokeWidth: 3, strokeOpacity: 0.3 }} />
               {a.crece > 0 && <circle className="fp-eco-flujo" cx="9" cy="9" r="7" style={{ fill: "none", stroke: C.ok, strokeWidth: 3, strokeLinecap: "round", strokeDasharray: "0.1 5.3975" }} />}
             </svg>
-            <span style={{ ...F.body, ...tab, fontWeight: 600, color: a.crece > 0 ? C.ok : C.danger, ...corta }} title={textoCrece(a, fm)}>{a.crece < -0.5 ? `Pierde valor ${fm(-a.crece)} al año` : a.reinvierte > 0.5 && a.valoriza > 0.5 ? `Crece ${fm(a.crece)} al año` : a.reinvierte > 0.5 ? `Reinvierte ${fm(a.crece)} al año` : `Se valoriza ${fm(a.crece)} al año`}</span>
+            <span style={{ ...F.body, ...tab, fontWeight: 600, color: a.crece > 0 ? C.ok : C.danger, ...corta }} title={textoCrece(a, fm)}>{a.crece < -0.5 ? `Pierde valor ${fm(-a.crece)} al año` : a.reinvierte > 0.5 && a.valoriza > 0.5 ? `Crece ${fm(a.crece)} al año` : a.reinvierte > 0.5 ? `${a.financiero ? "Reinvierte" : "Crece"} ${fm(a.crece)} al año` : `Se valoriza ${fm(a.crece)} al año`}</span>
           </span>)}
         <span style={{ display: "flex", justifyContent: "space-between", gap: `${S.xs}px ${S.sm}px`, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
           <span style={{ ...F.body, ...tab, fontWeight: 600, color: C.text, ...corta }}>{a.pct == null ? "Sin datos de cuánto rinde" : `Rinde ${pct(a.pct)} al año`}</span>
@@ -218,7 +227,7 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
         <path className="fp-eco-flujo" d={n.d} style={{ fill: "none", stroke: COLOR[n.tipo], strokeWidth: Math.min(n.grosor, 3.6), strokeLinecap: "round", strokeDasharray: "0.1 22", animationDuration: `${1.3 + ((k * 37) % 9) / 10}s` }} />
       </g>);
     return (
-      <div key={a.id} className="fp-eco-banda" data-testid="eco-banda" style={{ position: "relative", height: g.alto, opacity: apagado ? 0.16 : 1 }}>
+      <div key={a.id} className="fp-eco-banda" data-testid="eco-banda" data-foco={foco === a.id ? "1" : undefined} style={{ position: "relative", height: g.alto, opacity: apagado ? ATENUADO : 1 }}>
         <svg aria-hidden="true" width={ancho} height={g.alto} style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", overflow: "visible" }}>
           {g.entra.map(linea)}{g.sale.map((n, k) => linea(n, k + 5))}
           {!directoDe && a.crece > 0.5 && <rect className="fp-eco-flujo" x={g.activo.x - 5} y={g.activo.y - 5} width={NODO.anchoActivo + 10} height={NODO.altoActivo + 10} rx={R.xl} style={{ fill: "none", stroke: C.ok, strokeWidth: 3, strokeLinecap: "round", strokeDasharray: "0.1 22", animationDuration: "2.4s" }} />}
@@ -240,7 +249,7 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
       {nodo(n, { flex: "1 1 0" })}
     </div>);
   const apilado = (a, directoDe = null) => (
-    <div key={a.id} className="fp-eco-banda" data-testid="eco-banda" style={{ display: "flex", flexDirection: "column", gap: S.sm, opacity: foco && foco !== a.id ? 0.35 : 1 }}>
+    <div key={a.id} className="fp-eco-banda" data-testid="eco-banda" data-foco={foco === a.id ? "1" : undefined} style={{ display: "flex", flexDirection: "column", gap: S.sm, opacity: foco && foco !== a.id ? ATENUADO : 1 }}>
       {directoDe ? tarjetaDirecto(directoDe, { width: "100%" }) : tarjetaActivo(a, { width: "100%", outline: elegido && elegido.sugiere === a.id ? `2px solid ${C.warn}` : "none", outlineOffset: 2 })}
       {a.entra.length > 0 && <div style={{ ...rotulo, ...tab }}>Le entra · {fm(a.totalEntra)} al año</div>}
       {a.entra.map((n) => riel(n, false))}
@@ -310,12 +319,13 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
           {enfocado && (
             <div style={{ display: "flex", gap: S.md, alignItems: "center", flexWrap: "wrap" }}>
               {onAbrirActivo && <button type="button" onClick={() => onAbrirActivo(enfocado.id)} style={btn(true)}>Abrir su ficha</button>}
-              <button type="button" onClick={() => setFoco(null)} style={btn(false)}>Ver todo</button>
+              <button type="button" onClick={() => setFoco(null)} style={btn(false)}>Ver todos los activos</button>
             </div>
           )}
         </div>
 
-        <div style={{ ...card(), minWidth: 0 }}><div ref={caja} style={{ display: "flex", flexDirection: "column", gap: enRed ? S.xxl : S.xl, minWidth: 0 }}>
+        {/* Tocar el fondo también devuelve la vista completa. */}
+        <div style={{ ...card(), minWidth: 0 }} onClick={(ev) => { if (foco && !ev.target.closest("button, [data-foco]")) setFoco(null); }}><div ref={caja} style={{ display: "flex", flexDirection: "column", gap: enRed ? S.xxl : S.xl, minWidth: 0 }}>
           {grupos.length === 0 && <div style={F.body}>Aún no hay ingresos, gastos ni deudas registrados para dibujar.</div>}
           {enRed && grupos.length > 0 && (
             <div aria-hidden="true" style={{ position: "relative", height: S.xl }}>
@@ -329,7 +339,9 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
                   <h2 style={F.h1}>{g.nombre}</h2>
                   <span style={{ ...F.body, ...tab }}>{TIPO_TITULAR[g.tipo]}{g.activos.length + g.quietos.length ? ` · ${cuantos(g.activos.length + g.quietos.length, "activo vale", "activos valen")} ${fm(g.valor)}` : ""}</span>
                 </div>
-                <div style={{ ...F.body, ...tab }}>Entra {fm(g.entra)} · sale {fm(g.sale)} · <b style={{ color: g.deja < -0.5 ? C.danger : C.text }}>{g.deja < -0.5 ? `faltan ${fm(-g.deja)}` : `queda ${fm(g.deja)}`}</b> al año</div>
+                {g.entra > 0.5 || g.sale > 0.5
+                  ? <div style={{ ...F.body, ...tab }}>Entra {fm(g.entra)} · sale {fm(g.sale)} · <b style={{ color: g.deja < -0.5 ? C.danger : C.text }}>{g.deja < -0.5 ? `faltan ${fm(-g.deja)}` : `queda ${fm(g.deja)}`}</b> al año</div>
+                  : <div style={F.body}>No mueve plata al mes</div>}
               </div>
               {g.activos.map((a) => (enRed ? banda(a) : apilado(a)))}
               {g.directo && (enRed ? banda(g.directo, g) : apilado(g.directo, g))}
@@ -339,6 +351,12 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
                   <div style={{ display: "flex", flexWrap: "wrap", gap: S.md, justifyContent: "center" }}>{g.quietos.map(quieto)}</div>
                 </div>)}
             </section>))}
+          {/* Pegada al borde de abajo mientras se recorre la red: arriba la taparía el encabezado de la app. */}
+          {enfocado && (
+            <div data-testid="eco-foco" role="status" style={{ position: "sticky", bottom: S.sm, zIndex: 3, display: "flex", justifyContent: "space-between", alignItems: "center", gap: `${S.sm}px ${S.md}px`, flexWrap: "wrap", padding: `${S.sm}px ${S.md}px ${S.sm}px ${S.lg}px`, borderRadius: R.lg, border: `1px solid ${C.borderStrong}`, background: C.raised }}>
+              <span style={{ ...F.body, color: C.text, minWidth: 0 }}>Estás viendo solo <b>{enfocado.nombre}</b>. Lo demás queda atenuado.</span>
+              <button type="button" onClick={() => setFoco(null)} style={btn(true)}>Ver todos los activos</button>
+            </div>)}
         </div></div>
 
         {e.lecturas.length > 0 && (

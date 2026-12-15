@@ -9,7 +9,7 @@
 // Todo en pesos al año. Puro: sin React ni estado.
 import { mapaConexiones, cuentaDeActivo } from "./conexiones.js";
 import { rentabilidadActivos } from "./rentabilidadActivo.js";
-import { inflacionGlobal } from "./metrics.js";
+import { inflacionGlobal, tipoActivo, TIPOS_FINANCIEROS } from "./metrics.js";
 import { trmUsable } from "./trm.js";
 import { red } from "./reglasDeducible.js";
 import { alertasRed } from "./red.js";
@@ -43,7 +43,7 @@ function conTope(lista, tope = TOPE_NODOS) {
  *              nIngresos, gastos, nGastos, cuotas, queda, sinConectar }
  * }}
  * activos[]: { id, nombre, titularId, titular, valor, entra[], sale[], entraTodo[], saleTodo[], totalEntra, totalSale, deja,
- *              debes, pct, salud: "sano"|"vigilar"|"cuesta"|"uso"|null, porConectar, deUso, reinvierte, valoriza, crece (lo que se
+ *              debes, pct, salud: "sano"|"vigilar"|"cuesta"|"uso"|null, porConectar, deUso, financiero, reinvierte, valoriza, crece (lo que se
  *              queda en el activo al año), pendienteTasa, conexiones }
  * sinConexion[]: activos sin movimiento ni datos de rendimiento (en cada grupo van como `quietos`).
  */
@@ -88,12 +88,15 @@ export function ecosistema(user = {}, cfg = {}) {
     const reinvierte = f && !(rentaAnual[a.id] > 0.5) ? Math.max(0, num(f.renta)) : 0;
     const valoriza = f ? num(f.valorizacion) : 0;
     const crece = reinvierte + valoriza;
+    // «Reinvertir» es de una inversión financiera (acciones, un fondo, cripto). Un lote o una participación en un negocio
+    // con tasa en su ficha crecen, pero no reinvierten: se dice distinto.
+    const financiero = TIPOS_FINANCIEROS.has(tipoActivo(a));
     const salud = porConectar > 0 ? null : deUso ? "uso" : deja < -0.5 ? "cuesta" : pct == null ? null : pct >= vara ? "sano" : "vigilar";
     const titularId = dueno(a.owner), o = r.titular[titularId];
     return {
       id: a.id, nombre: a.n || a.nombre || a.name || "Sin nombre", titularId, titular: o ? o.name : titularId === "na" ? "Exterior" : "Sin titular",
       valor: c.valor, entraTodo, saleTodo, entra: conTope(entraTodo), sale: conTope(saleTodo), totalEntra, totalSale, deja, debes: c.debes,
-      pct, salud, porConectar, deUso, reinvierte, valoriza, crece, bajoInflacion: pct != null && pct < inflacion, pendienteTasa: c.pendienteTasa, conexiones: c.conexiones,
+      pct, salud, porConectar, deUso, financiero, reinvierte, valoriza, crece, bajoInflacion: pct != null && pct < inflacion, pendienteTasa: c.pendienteTasa, conexiones: c.conexiones,
     };
   });
   // En la red va todo activo que mueve plata o que rinde; aparte quedan solo los que no tienen ningún dato de rendimiento.
