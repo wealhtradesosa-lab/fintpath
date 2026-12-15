@@ -68,6 +68,14 @@ export default function Ecosistema(props) {
 }
 
 /** Lo que se lee de un activo, en una frase con sus cifras. */
+/** Lo conectado que empieza en un año futuro: se dice aparte, porque hoy no cuenta. */
+function textoFuturo(a, fm) {
+  const f = a.futuro, piezas = [];
+  if (f.entra > 0.5) piezas.push(`le entrarán ${fm(f.entra)} al año`);
+  if (f.sale > 0.5) piezas.push(`le saldrán ${fm(f.sale)} al año`);
+  return piezas.length ? `Desde ${f.desde} ${piezas.join(" y ")}: es lo proyectado, hoy no cuenta.` : `Tiene algo que empieza en ${f.desde}: hoy no cuenta.`;
+}
+
 /** De dónde sale «rinde», en palabras y con sus cifras: lo que trae, menos lo que gasta, más lo que se valoriza, sobre lo que vale. */
 function textoCuenta(a, fm) {
   const c = a.cuenta;
@@ -83,8 +91,9 @@ function lecturaDeActivo(a, e, fm) {
   const partes = [];
   if (a.totalEntra > 0.5 && a.totalSale > 0.5) partes.push(`Le entran ${fm(a.totalEntra)} y le salen ${fm(a.totalSale)} al año: ${a.deja >= 0 ? "deja" : "le faltan"} ${fm(Math.abs(a.deja))}.`);
   else if (a.totalEntra > 0.5) partes.push(`Le entran ${fm(a.totalEntra)} al año y no tiene gastos ni deudas conectados.`);
-  else if (a.totalSale > 0.5) partes.push(`No trae ingresos y le salen ${fm(a.totalSale)} al año.`);
-  else if (a.totalEntra < 0.5 && a.totalSale < 0.5) partes.push("No mueve plata al mes: no tiene ingresos, gastos ni deudas, y no tiene por qué tenerlos.");
+  else if (a.totalSale > 0.5) partes.push(`${a.futuro ? "Hoy no" : "No"} trae ingresos y le salen ${fm(a.totalSale)} al año.`);
+  else if (a.totalEntra < 0.5 && a.totalSale < 0.5) partes.push(a.futuro ? "Hoy no mueve plata." : "No mueve plata al mes: no tiene ingresos, gastos ni deudas, y no tiene por qué tenerlos.");
+  if (a.futuro) partes.push(textoFuturo(a, fm));
   if (Math.abs(a.crece) > 0.5) partes.push(`${textoCrece(a, fm)}.${a.crece > 0 ? " Esa plata se queda en el activo: no te llega al bolsillo." : ""}`);
   if (a.deUso) partes.push("Es de uso: cuesta tenerlo y no se mide contra tu vara.");
   else if (a.pct != null) partes.push(`Rinde ${pct(a.pct)} al año, ${a.pct >= e.vara ? "más" : "menos"} que tu vara de ${pct(e.vara)}${a.bajoInflacion ? ` y menos que la inflación (${pct(e.inflacion)})` : ""}.${textoCuenta(a, fm)}`);
@@ -192,9 +201,11 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
   };
 
   const nodo = (n, estilo) => (
-    <div key={n.id} title={n.nombre} style={{ boxSizing: "border-box", height: NODO.altoNodo, padding: `${S.xs}px ${S.md}px`, borderRadius: R.md, border: `1px solid ${C.border}`, background: C.surface, display: "flex", flexDirection: "column", justifyContent: "center", minWidth: 0, ...estilo }}>
-      <span style={{ ...F.h3, fontWeight: 600, ...corta }}>{n.nombre}</span>
-      <span style={{ ...F.body, ...tab, color: COLOR[n.tipo], ...corta }}>{n.tipo === "ingreso" ? "" : "−"}{fm(n.anual)} al año{n.tipo === "deuda" ? " · cuota" : ""}{n.pendienteTasa ? " · falta la tasa" : ""}</span>
+    <div key={n.id} data-futuro={n.desde ? "1" : undefined} title={n.desde ? `${n.nombre}: empieza en ${n.desde}, hoy no cuenta` : n.nombre} style={{ boxSizing: "border-box", height: NODO.altoNodo, padding: `${S.xs}px ${S.md}px`, borderRadius: R.md, border: `1px ${n.desde ? "dashed" : "solid"} ${C.border}`, background: C.surface, display: "flex", flexDirection: "column", justifyContent: "center", minWidth: 0, ...estilo }}>
+      <span style={{ ...F.h3, fontWeight: 600, ...(n.desde ? { color: C.muted } : null), ...corta }}>{n.nombre}</span>
+      {n.desde
+        ? <span style={{ ...F.body, ...tab, color: C.subtle, ...corta }}>Desde {n.desde} · {n.tipo === "ingreso" ? "" : "−"}{fm(n.anualFuturo)} al año</span>
+        : <span style={{ ...F.body, ...tab, color: COLOR[n.tipo], ...corta }}>{n.tipo === "ingreso" ? "" : "−"}{fm(n.anual)} al año{n.tipo === "deuda" ? " · cuota" : ""}{n.pendienteTasa ? " · falta la tasa" : ""}</span>}
     </div>);
 
   // A la ficha con un solo toque, desde la tarjeta misma (Santiago, 15-dic-2026: «uno debería poder dar click e ir a la
@@ -249,11 +260,13 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
     const g = geometriaActivo(a, { ...NODO, anchoNodo, ancho, grosor });
     const apagado = foco && foco !== a.id;
     const centro = (estilo) => (directoDe ? tarjetaDirecto(directoDe, estilo) : tarjetaActivo(a, estilo));
-    const linea = (n, k) => (
+    const linea = (n, k) => (n.desde ? (
+      <path key={n.id} d={n.d} style={{ fill: "none", stroke: C.subtle, strokeWidth: 1.5, strokeLinecap: "round", strokeDasharray: "3 7", strokeOpacity: 0.7 }} />
+    ) : (
       <g key={n.id}>
         <path d={n.d} style={{ fill: "none", stroke: COLOR[n.tipo], strokeWidth: n.grosor, strokeLinecap: "round", strokeOpacity: 0.3 }} />
         <path className="fp-eco-flujo" d={n.d} style={{ fill: "none", stroke: COLOR[n.tipo], strokeWidth: Math.min(n.grosor, 3.6), strokeLinecap: "round", strokeDasharray: "0.1 22", animationDuration: `${1.3 + ((k * 37) % 9) / 10}s` }} />
-      </g>);
+      </g>));
     return (
       <div key={a.id} className="fp-eco-banda" data-testid="eco-banda" data-foco={foco === a.id ? "1" : undefined} style={{ position: "relative", height: g.alto, opacity: apagado ? ATENUADO : 1 }}>
         <svg aria-hidden="true" width={ancho} height={g.alto} style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", overflow: "visible" }}>
@@ -271,17 +284,21 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
   const riel = (n, sale) => (
     <div key={n.id} style={{ display: "flex", alignItems: "center", gap: S.sm, minWidth: 0 }}>
       <svg aria-hidden="true" width="28" height="12" style={{ flex: "none" }}>
-        <path d="M 2 6 L 26 6" style={{ fill: "none", stroke: COLOR[n.tipo], strokeWidth: Math.max(2, Math.min(10, grosor(n.anual) / 2.6)), strokeLinecap: "round", strokeOpacity: 0.3 }} />
-        <path className="fp-eco-flujo" d={sale ? "M 2 6 L 26 6" : "M 26 6 L 2 6"} style={{ fill: "none", stroke: COLOR[n.tipo], strokeWidth: 3, strokeLinecap: "round", strokeDasharray: "0.1 11" }} />
+        {n.desde
+          ? <path d="M 2 6 L 26 6" style={{ fill: "none", stroke: C.subtle, strokeWidth: 1.5, strokeLinecap: "round", strokeDasharray: "3 5", strokeOpacity: 0.7 }} />
+          : <>
+            <path d="M 2 6 L 26 6" style={{ fill: "none", stroke: COLOR[n.tipo], strokeWidth: Math.max(2, Math.min(10, grosor(n.anual) / 2.6)), strokeLinecap: "round", strokeOpacity: 0.3 }} />
+            <path className="fp-eco-flujo" d={sale ? "M 2 6 L 26 6" : "M 26 6 L 2 6"} style={{ fill: "none", stroke: COLOR[n.tipo], strokeWidth: 3, strokeLinecap: "round", strokeDasharray: "0.1 11" }} />
+          </>}
       </svg>
       {nodo(n, { flex: "1 1 0" })}
     </div>);
   const apilado = (a, directoDe = null) => (
     <div key={a.id} className="fp-eco-banda" data-testid="eco-banda" data-foco={foco === a.id ? "1" : undefined} style={{ display: "flex", flexDirection: "column", gap: S.sm, opacity: foco && foco !== a.id ? ATENUADO : 1 }}>
       {directoDe ? tarjetaDirecto(directoDe, { width: "100%" }) : tarjetaActivo(a, { width: "100%", outline: elegido && elegido.sugiere === a.id ? `2px solid ${C.warn}` : "none", outlineOffset: 2 })}
-      {a.entra.length > 0 && <div style={{ ...rotulo, ...tab }}>Le entra · {fm(a.totalEntra)} al año</div>}
+      {a.entra.length > 0 && <div style={{ ...rotulo, ...tab }}>{a.totalEntra < 0.5 && a.entra.some((n) => n.desde) ? "Hoy no le entra · lo proyectado" : `Le entra · ${fm(a.totalEntra)} al año`}</div>}
       {a.entra.map((n) => riel(n, false))}
-      {a.sale.length > 0 && <div style={{ ...rotulo, ...tab }}>Le sale · {fm(a.totalSale)} al año</div>}
+      {a.sale.length > 0 && <div style={{ ...rotulo, ...tab }}>{a.totalSale < 0.5 && a.sale.some((n) => n.desde) ? "Hoy no le sale · lo proyectado" : `Le sale · ${fm(a.totalSale)} al año`}</div>}
       {a.sale.map((n) => riel(n, true))}
     </div>);
 
@@ -405,7 +422,7 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
                 <div key={k} style={{ display: "flex", gap: S.sm, alignItems: "center" }}><Veredicto texto={SALUD[k][0]} color={SALUD[k][1]} /><span style={F.body}>{t}</span></div>))}
             </div>
             {e.sueltos.length > 0 && <div style={{ ...F.body, color: C.warn }}>Hay {e.sueltos.length === 1 ? "una cosa" : `${e.sueltos.length} cosas`} sin conectar: estas lecturas pueden cambiar cuando las conectes.</div>}
-            <div style={F.body}>«Rinde» es la misma cifra de Patrimonio: lo que deja más su valorización, sobre lo que vale hoy. La vara la pones tú. Son lecturas de tus datos, no recomendaciones de inversión.</div>
+            <div style={F.body}>«Rinde» es la misma cifra de Patrimonio: lo que deja más su valorización, sobre lo que vale hoy. Todo es de hoy: lo que empieza en un año futuro sale con línea punteada y no suma. Si una cifra no te cuadra, toca el activo: ahí está la cuenta, y el botón para corregir su ficha. La vara la pones tú. Son lecturas de tus datos, no recomendaciones de inversión.</div>
           </section>
         )}
 

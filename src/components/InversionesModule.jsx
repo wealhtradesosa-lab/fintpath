@@ -353,6 +353,9 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
     });
     return mapa;
   }, [user, trm]);
+  // Qué activos tienen ingresos conectados, aunque hoy sumen cero (una renta que empieza en un año futuro): en esos la
+  // tasa de la ficha no se toma como si ya estuviera rindiendo.
+  const conIngreso = useMemo(() => { const m = {}; (user?.ingresos || []).forEach((ing) => { if (ing?.activoId && ing.sim !== false) m[ing.activoId] = true; }); return m; }, [user]);
 
   // 14-sep-2026 — Simétrico del anterior: gastos que el usuario marcó como
   // pertenecientes a un activo. Sin esto el cap rate quedaría bruto (renta sin
@@ -445,7 +448,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
   // 15-dic-2026: salía «Renta bruta al mes $71.044.940.793» porque se multiplicaba el valor por la tasa guardada, y la de una
   // casa en dólares con arriendo en pesos estaba mal sacada (43.238 %). Ahora es la misma regla de «¿Cuánto te rinde cada
   // activo?» y del Ecosistema: lo conectado en Ingresos; sin nada conectado, la tasa de la ficha.
-  const rendimientoAnual = activos.reduce((s, i) => s + rentaBrutaAnual(i, getVA(i, trm), rentaPorActivo[i.id]), 0);
+  const rendimientoAnual = activos.reduce((s, i) => s + rentaBrutaAnual(i, getVA(i, trm), rentaPorActivo[i.id], conIngreso[i.id]), 0);
   // En «Monto fijo», el % del activo sale del monto y del valor, cada uno en su moneda.
   const tasaDeForm = (f) => { const t = tasaDesdeRenta({ rentaMensual: parseFloat(f.renta), rentaMoneda: f.rentaMoneda || "COP", valor: parseFloat(f.va), valorMoneda: f.moneda || "COP", trm }); return t == null ? "" : t.toFixed(1); };
   const esMontoFijo = (f) => f.genera === "si" && (f.modo || "fijo") === "fijo" && !f.unidades;
@@ -771,7 +774,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
 
       {/* 31-oct-2026 — Cuánto rinde cada activo, contra la inflación. */}
       <RentabilidadActivos fm={fm} nombre={getName} onAbrir={openEdit}
-        r={rentabilidadActivos(activos, { valor: (i) => getVA(i, trm), rentaAnual: rentaPorActivo, gastoAnual: gastoPorActivo, inflacion: inflacionGlobal(user?.inflacionPct) })} />
+        r={rentabilidadActivos(activos, { valor: (i) => getVA(i, trm), rentaAnual: rentaPorActivo, gastoAnual: gastoPorActivo, conIngreso, inflacion: inflacionGlobal(user?.inflacionPct) })} />
       <ConcentracionActivos fm={fm} activos={activos.map((i) => ({ id: i.id, nombre: getName(i), valor: getVA(i, trm) }))} />
       {(() => {
         const ds = deudasSinActivo(deudas, activos);
@@ -888,7 +891,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                       {inv.revisarFiscal && (
                         <div onClick={() => openEdit(inv)} style={{ fontSize: 11, fontWeight: 700, color: "#f59e0b", cursor: "pointer", marginBottom: 2 }}>Revisa: ¿qué tipo de inversión es? Elígelo para que tu renta quede bien calculada</div>
                       )}
-                      <div style={{ fontSize: 12, color: T.txt3 }}>{[loc, tipo, (() => { const r = rentaBrutaPct(inv, getVA(inv, trm), rentaPorActivo[inv.id]); return r > 0 ? "renta " + fmtTasaEs(Math.round(r * 10) / 10) + " anual" : ""; })(), inv.venceAnio ? `vence ${MES_CORTO[Number(inv.venceMes) || 12]} ${inv.venceAnio}` : ""].filter(Boolean).join(" • ")}</div>
+                      <div style={{ fontSize: 12, color: T.txt3 }}>{[loc, tipo, (() => { const r = rentaBrutaPct(inv, getVA(inv, trm), rentaPorActivo[inv.id], conIngreso[inv.id]); return r > 0 ? "renta " + fmtTasaEs(Math.round(r * 10) / 10) + " anual" : ""; })(), inv.venceAnio ? `vence ${MES_CORTO[Number(inv.venceMes) || 12]} ${inv.venceAnio}` : ""].filter(Boolean).join(" • ")}</div>
                       {(()=>{
                         if(!inv.owner || inv.owner==="") return null;
                         if(inv.owner==="na") return <div style={{fontSize:11,color:"var(--fp-txt3)",marginTop:2}}>N/A</div>;

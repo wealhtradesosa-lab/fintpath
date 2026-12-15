@@ -26,25 +26,20 @@ export function tasaDesdeRenta({ rentaMensual, rentaMoneda = "COP", valor, valor
 /**
  * Renta bruta de un activo al año, en pesos. Una sola regla para toda la app: lo que tiene conectado en Ingresos;
  * si no tiene nada conectado, la tasa de su ficha sobre lo que vale.
+ * «Conectado» manda aunque hoy sume cero (Santiago, 15-dic-2026, por un lote que rentará cuando tenga bodega: «el
+ * ecosistema debería mostrar flujo hoy, no lo proyectado»): si la renta del activo empieza en un año futuro, o ya
+ * terminó, hoy no renta. La tasa de la ficha es solo el % de esa misma renta: no se toma como si ya estuviera rindiendo.
  */
-export const rentaBrutaAnual = (activo, valorPesos, conectadaAnual = 0) => (num(conectadaAnual) > 0 ? num(conectadaAnual) : num(valorPesos) * (num(activo?.tasa) / 100));
+export const rentaBrutaAnual = (activo, valorPesos, conectadaAnual = 0, hayConectado = false) => (num(conectadaAnual) > 0 || hayConectado ? num(conectadaAnual) : num(valorPesos) * (num(activo?.tasa) / 100));
 
 /** La misma renta, en % al año sobre lo que vale el activo (0 si no vale nada o no renta). */
-export const rentaBrutaPct = (activo, valorPesos, conectadaAnual = 0) => (num(valorPesos) > 0 ? (rentaBrutaAnual(activo, valorPesos, conectadaAnual) / num(valorPesos)) * 100 : 0);
+export const rentaBrutaPct = (activo, valorPesos, conectadaAnual = 0, hayConectado = false) => (num(valorPesos) > 0 ? (rentaBrutaAnual(activo, valorPesos, conectadaAnual, hayConectado) / num(valorPesos)) * 100 : 0);
 
-/**
- * @param {Array} activos  items de patrimonio (ya filtrados: sim !== false)
- * @param {Object} o
- *   valor(i)            valor de hoy en pesos
- *   rentaAnual[id]      ingresos vinculados al activo, en pesos al año
- *   gastoAnual[id]      gastos vinculados al activo, en pesos al año
- *   inflacion           % anual
- */
-export function rentabilidadActivos(activos, { valor, rentaAnual = {}, gastoAnual = {}, inflacion = 5 }) {
+export function rentabilidadActivos(activos, { valor, rentaAnual = {}, gastoAnual = {}, conIngreso = {}, inflacion = 5 }) {
   const filas = (activos || []).map((i) => {
     const va = num(valor(i));
     // Lo conectado en Ingresos; sin nada conectado, la tasa de renta escrita en el activo (si la hay).
-    const renta = rentaBrutaAnual(i, va, rentaAnual[i.id]);
+    const renta = rentaBrutaAnual(i, va, rentaAnual[i.id], !!conIngreso[i.id]);
     const gastos = num(gastoAnual[i.id]);
     const rentaNeta = renta - gastos;
     const valPct = num(i.valorizacionPct);
