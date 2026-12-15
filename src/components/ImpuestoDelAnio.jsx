@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { C, F, R } from "../lib/designTokens";
 import { tx, plata } from "../lib/region.js";
-import { impuestoPorActivo, estimadoSociedad } from "../lib/impuestoPorActivo.js";
+import { impuestoPorActivo, estimadoSociedad, CATS_OPERATIVAS } from "../lib/impuestoPorActivo.js";
 
 /**
  * 14-dic-2026 — «Impuesto de renta de AAAA», por titular y por activo (Ajusta AAAA).
@@ -43,9 +43,9 @@ export default function ImpuestoDelAnio({ filas, owners = [], inv = [], trm, due
 
   return (
     <div data-testid="impuesto-del-anio" style={{ marginTop: 18, border: `1px solid ${C.border}`, borderRadius: R.lg, padding: "14px 16px" }}>
-      <div style={F.label}>{tx(`Impuesto de renta de ${año}`, `${año} income tax`)}</div>
+      <div style={F.label}>{tx(`Tu renta ${año} · la pagas en ${año + 1}`, `Your ${año} income tax · paid in ${año + 1}`)}</div>
       <div style={{ ...F.h2, marginTop: 2 }}>{tx("Sobre qué se calcula y qué puedes mover", "What it's based on and what you can change")}</div>
-      <div style={{ ...F.caption, margin: "4px 0 10px", lineHeight: 1.5 }}>{tx(`Es la renta que genera ${año} y se paga en ${año + 1}. La de ${año - 1}, que pagas en ${año}, está arriba.`, `This is the tax ${año} generates, paid in ${año + 1}. The ${año - 1} tax you pay in ${año} is above.`)}</div>
+      <div style={{ ...F.caption, margin: "4px 0 10px", lineHeight: 1.5 }}>{tx(`Es la renta que genera ${año} y se paga en ${año + 1}: no sale de tu caja en ${año}. El impuesto que sí pagas en ${año} es la renta de ${año - 1}, que sale de Impuestos › Próxima declaración y está arriba.`, `This is the tax ${año} generates, paid in ${año + 1}. The ${año - 1} tax you pay in ${año} is above.`)}</div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
         {conImpuesto.map((o) => <button key={o.id} type="button" onClick={() => setSel(o.id)} style={chip(o.id === owner.id)}>{o.name} · {o.type === "juridica" ? tx("sociedad", "company") : tx("persona natural", "individual")}</button>)}
       </div>
@@ -75,6 +75,10 @@ export default function ImpuestoDelAnio({ filas, owners = [], inv = [], trm, due
             <div style={card}>
               <div style={{ ...F.h3, fontSize: 14 }}>{tx("Gastos de la sociedad que no son de un activo", "Company expenses not tied to an asset")}</div>
               <div style={{ ...F.caption, lineHeight: 1.5 }}>{tx("Prende solo los que son de la operación de la sociedad. Los de la familia (vivienda, colegios, servicios de la casa) vienen apagados: la DIAN no los acepta aunque los pague la sociedad.", "Turn on only the company's operating expenses.")}</div>
+              {(() => { const fam = d.generales.filter((g) => g.on && !CATS_OPERATIVAS.includes(g.cat)); return fam.length ? (
+                <div data-testid="imp-aviso-dian" style={{ border: `1px solid ${C.danger}`, borderRadius: R.md, padding: "8px 10px", margin: "6px 0", fontSize: 12, lineHeight: 1.5 }}>
+                  <b style={{ color: C.danger }}>{tx("Ojo, nota de la DIAN.", "Note.")}</b> {tx(`Prendiste gastos que parecen de la familia (${fm(fam.reduce((t, g) => t + g.anual, 0))} al año). Solo son deducibles si tienen relación de causalidad con la renta, son necesarios y proporcionales (Art. 107 E.T.). Si no, la DIAN puede rechazarlos y cobrar sanción por inexactitud (Arts. 647 y 648). Valídalo con tu contador.`, "Personal expenses are not deductible.")}
+                </div>) : null; })()}
               {d.generales.length ? d.generales.map((g) => (
                 <div key={g.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 0" }}>
                   <button type="button" aria-pressed={g.on} aria-label={tx(`Restar ${g.nombre}`, `Deduct ${g.nombre}`)} onClick={() => set({ generalesOn: { ...(aj.generalesOn || {}), [g.key]: !g.on } })}
