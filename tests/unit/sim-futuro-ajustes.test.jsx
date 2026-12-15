@@ -40,7 +40,7 @@ describe("Año entrante sin escenario", () => {
     expect(html).toContain("Cuánto al mes en 2027"); // el slider va en la misma fila del interruptor
     expect(html).toContain("Arriendo local");
     expect(html).toContain("Persona natural");
-    expect(html).toContain("Impuesto de renta de 2027");
+    expect(html).not.toContain("Sobre qué se calcula y qué puedes mover"); // 14-dic: el impuesto se calcula solo en Impuestos
     expect(html).toContain("Ajusta 2027");
     expect(html).toContain("Resultado 2027");
   });

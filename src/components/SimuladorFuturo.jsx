@@ -33,7 +33,6 @@ import PageHeader from "./PageHeader";
 import { estimarImpuestoReferente, pagosDeclaracion } from "../lib/impuestoReferente";
 import { C, Cα, F, R } from "../lib/designTokens";
 import SankeyFlujo from "./SankeyFlujo";
-import ImpuestoDelAnio from "./ImpuestoDelAnio";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from "recharts";
 import { ChartGradients, ChartTooltip, axisProps, gridProps, CHART } from "../lib/chartTheme.jsx";
 import { snapshotPatrimonio, estimarAmortizacionAnual } from "../lib/proyeccionPatrimonio.js";
@@ -1493,14 +1492,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
 
           <GrupoImpuestos pago={pagoFut} año={año} porMes={porMes} onNavigate={onNavigate} onVerMes={(m) => setMesFoco(m)} />
 
-          {/* 14-dic-2026 (Santiago): el impuesto del año, por titular y por activo, con lo ya conectado en las fichas;
-              palancas y el número del contador se guardan en este escenario. */}
-          {!esUS() && (
-            <ImpuestoDelAnio filas={filas} owners={owners} inv={user.inv || []} trm={user.trm} año={año} impDetalle={impFut.detalle}
-              dueño={(f) => { const o = f.ref?.owner ?? f.cambio?.owner; return o && owners.some((x) => x.id === o) ? o : "na"; }}
-              ajustes={esc?.impuestoAjustes || {}} onAjustes={(id, v) => actualizar({ impuestoAjustes: { ...(esc?.impuestoAjustes || {}), [id]: v } })}
-              onAbrirActivo={onNavigate ? (id) => { try { if (id) sessionStorage.setItem("fp3_abrir_activo", id); } catch { /* noop */ } onNavigate("inv"); } : undefined} />
-          )}
+          {/* 14-dic-2026 (Santiago: «no hagamos dobles cosas… en 2027 debe quedar lo que se hizo en la tabla de impuestos»).
+              El impuesto se calcula en un solo lugar: Impuestos › Próxima declaración. Aquí solo se ve lo que sale de allá. */}
 
           {filas.filter((f) => f.origen === "hoy").length === 0 && (
             <div style={F.body}>{tx(`No hay nada encendido para simular. Revisa los interruptores "simular" en Ingresos, Egresos y Deudas${onNavigate ? "" : "."}`, `Nothing is turned on to simulate. Check the "simulate" switches in Income, Expenses and Debts${onNavigate ? "" : "."}`)}</div>
@@ -1678,7 +1671,8 @@ function GrupoImpuestos({ pago, año, porMes, onNavigate, onVerMes }) {
             t.total > 0 ? tx(`paga ${fm(t.total)}`, `pays ${fm(t.total)}`) : tx("no paga", "nothing due"), t.total > 0 ? C.danger : C.ok)) : fila("nada", tx("Sin pagos estimados", "No estimated payments"), tx("La nómina cubre tu impuesto en este escenario.", "Payroll withholding covers your tax in this scenario."), tx("no paga", "nothing due"), C.ok))}
       </>) : (<>
       {bloque(tx("1 · Ya te lo descuentan al pagarte", "1 · Already deducted when you're paid"), tx("Retención en la fuente. No es un cobro aparte: es parte de tu impuesto, pagado por adelantado. Por eso a tu cuenta llega menos de lo que registraste como ingreso.", "Income tax withheld at source. It isn't a separate charge: it's part of your tax, paid in advance. That's why less reaches your account than the income you entered."), `${fm(ret / 12)}${tx("/mes", "/mo")}`, C.muted,
-        fila("ret", tx("Retención en la fuente", "Income tax withheld at source"), tx(`${fm(ret)} en ${año} · sale de las retenciones de tu última declaración, ajustadas a tus ingresos de este escenario. Al declarar se resta del impuesto.`, `${fm(ret)} in ${año} · based on the withholding in your last tax return, adjusted to this scenario's income. It's subtracted from the tax when you file.`), tx("ya descontada", "already deducted"), C.muted))}
+        fila("ret", tx("Retención en la fuente", "Income tax withheld at source"), tx(`${fm(ret)} en ${año} · sale de cada ingreso con la tabla vigente (y la autorretención de las sociedades). Al declarar se resta del impuesto.`, `${fm(ret)} in ${año} · based on the withholding in your last tax return, adjusted to this scenario's income. It's subtracted from the tax when you file.`), tx("ya descontada", "already deducted"), C.muted))}
+      {onNavigate && <button type="button" onClick={() => onNavigate("taxcalc")} style={{ ...link, display: "block", margin: "8px 0 0" }}>{tx(`Se calcula en Impuestos › Próxima declaración: ajústalo allá`, "Calculated in Taxes › Next return: adjust it there")}</button>}
       {bloque(tx("2 · Lo que pagas de tu bolsillo al declarar", "2 · What you pay out of pocket when you file"), tx(`La declaración de ${año - 1}: impuesto − lo que ya te retuvieron + anticipo. Sale de una vez, en la fecha de cada uno.`, `The ${año - 1} tax return: tax − what was already withheld + advance payment. Paid once, on each person's due date.`), fm(alDeclarar), alDeclarar > 0 ? C.danger : C.ok,
         tit.map((t) => fila(t.name, `${t.name} · ${t.type === "juridica" ? tx("sociedad", "company") : tx("persona natural", "individual")}`,
           <>{t.total > 0 ? tx(`Paga ${fechaPago(t)}`, `Pays ${fechaPago(t)}`) : tx("Lo retenido cubre su impuesto", "Withholding covers the tax")}{" · "}{t.fuente === "motor" ? tx("aproximado (sin declaración)", "approximate (no tax return)") : <button type="button" onClick={() => onNavigate?.("taxcalc")} style={link}>{tx("de la Calculadora", "from the Calculator")}</button>}

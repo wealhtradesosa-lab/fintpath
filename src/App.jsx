@@ -3751,12 +3751,12 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
       // estimar cuánto voy a pagar"). Impuestos abre «Lo que viene»: parte de la
       // última declaración de cada titular y solo pregunta qué cambió. El borrador
       // detallado desde cero sigue en "taxdet" para quien lo necesite.
-      return gated("tax","Pro",<><NotaTrmDeclaracion u={u} ano={DEFAULT_AG}/><EstimadoRenta u={u} onGuardar={(est)=>upd("estimadoRenta",est)} onGuardarVersiones={(l)=>upd("versionesRenta",l)} onNavigate={setPg} onCambiarMes={(id,m)=>upd("owners",(u?.owners||[]).map(o=>o.id===id?{...o,mesDeclaracion:m}:o))}/>
+      return gated("tax","Pro",<><NotaTrmDeclaracion u={u} ano={DEFAULT_AG}/><EstimadoRenta u={u} onGuardar={(est)=>upd("estimadoRenta",est)} onGuardarVersiones={(l)=>upd("versionesRenta",l)} onNavigate={setPg} onCambiarMes={(id,m)=>upd("owners",(u?.owners||[]).map(o=>o.id===id?{...o,mesDeclaracion:m}:o))} onActualizarTitular={modoConsulta?null:(id,p)=>upd("owners",(u?.owners||[]).map(o=>o.id===id?{...o,...p}:o))}/>
         <button type="button" onClick={()=>setPg("taxdet")} style={{marginTop:12,background:"none",border:"none",color:T.tx3,cursor:"pointer",fontSize:12,textDecoration:"underline"}}>¿Prefieres el borrador detallado, renglón por renglón? Ábrelo aquí</button></>);
     }
     case"taxinf":return gated("tax","Pro",<InformeContador u={u} onNavigate={setPg}/>);
     case"contclientes":return <VistaContador supabase={supabase} clientes={clientesContador}/>;
-    case"taxcalc":return gated("tax","Pro",<><NotaTrmDeclaracion u={u} ano={DEFAULT_AG}/><EstimadoRenta u={u} onGuardar={(est)=>upd("estimadoRenta",est)} onGuardarVersiones={(l)=>upd("versionesRenta",l)} onNavigate={setPg} onCambiarMes={(id,m)=>upd("owners",(u?.owners||[]).map(o=>o.id===id?{...o,mesDeclaracion:m}:o))}/></>);
+    case"taxcalc":return gated("tax","Pro",<><NotaTrmDeclaracion u={u} ano={DEFAULT_AG}/><EstimadoRenta u={u} onGuardar={(est)=>upd("estimadoRenta",est)} onGuardarVersiones={(l)=>upd("versionesRenta",l)} onNavigate={setPg} onCambiarMes={(id,m)=>upd("owners",(u?.owners||[]).map(o=>o.id===id?{...o,mesDeclaracion:m}:o))} onActualizarTitular={modoConsulta?null:(id,p)=>upd("owners",(u?.owners||[]).map(o=>o.id===id?{...o,...p}:o))}/></>);
     case"taxdet":return isUS?null:gated("tax","Pro",<><NotaTrmDeclaracion u={u} ano={DEFAULT_AG}/><DeclaracionFlow
         user={u}
         estimacion={estimarImpuesto(u)}
