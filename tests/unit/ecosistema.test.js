@@ -102,6 +102,52 @@ describe("ecosistema de conexiones", () => {
     expect(x.grupos.map((g) => [g.nombre, g.quietos.length, g.valor])).toEqual([["Sosa", 1, 5_000_000]]);
   });
 
+  it("«rinde» lleva las piezas de su cuenta, para poder decir de dónde sale", () => {
+    // El lote de Santiago: $8.500.000 al mes de arriendo, $499.200 de administración, 6 % de valorización, vale $410.000.000.
+    const x = ecosistema({ owners: [{ id: "L", name: "inversiones lagoon", type: "juridica" }],
+      inv: [{ id: "lote", n: "lote bodega macarena con licencia", owner: "L", va: 410_000_000, tp: "Lote", valorizacionPct: 6 }],
+      ingresos: [{ id: "i1", nombre: "Arriendo bodega", categoria: "Arriendo", owner: "L", activoId: "lote", mensual: 8_500_000 }],
+      gas: { Propiedad: [{ n: "administracion macarena", m: 499_200, owner: "L", activoId: "lote" }] } });
+    const lote = x.activos.find((a) => a.id === "lote");
+    expect(lote.cuenta).toEqual({ renta: 102_000_000, gastos: 5_990_400, valorizacion: 24_600_000, valor: 410_000_000 });
+    expect(lote.pct).toBeCloseTo(((102_000_000 - 5_990_400 + 24_600_000) / 410_000_000) * 100, 9); // 29,4 %
+    expect(lote.pct).toBeCloseTo(29.417, 2);
+    expect(e.sinConexion[0].cuenta).toBe(null); // sin datos no hay cuenta que mostrar
+  });
+
+  it("hoy es hoy: lo que empieza en un año futuro no fluye, no rinde y se muestra aparte con su año", () => {
+    // El lote hoy no tiene bodega: la renta de $8.500.000 al mes empieza cuando esté construida.
+    const en = new Date().getFullYear() + 2;
+    const base = { owners: [{ id: "L", name: "inversiones lagoon", type: "juridica" }, { id: "own_1", name: "Sosa", type: "natural" }],
+      inv: [{ id: "lote", n: "lote bodega macarena con licencia", owner: "L", va: 410_000_000, tp: "Lote", valorizacionPct: 6, tasa: 24.9, rentaOrigen: "derivada" }],
+      ingresos: [{ id: "i1", nombre: "Renta — lote bodega", categoria: "Arriendo", owner: "L", activoId: "lote", mensual: 8_500_000, desdePatrimonio: true, desdeAnio: en }],
+      gas: { Propiedad: [{ n: "administracion macarena", m: 499_200, owner: "L", activoId: "lote" }] },
+      deu: [{ id: "d1", n: "Crédito para la obra", mt: 600_000_000, pg: 9_000_000, owner: "L", la: "lote", desdeAnio: en }] };
+    const x = ecosistema(base), lote = x.activos.find((a) => a.id === "lote");
+    // Hoy: no entra nada, solo sale la administración. La tasa guardada en la ficha (24,9 %) no se toma como rendimiento de hoy.
+    expect([lote.totalEntra, lote.totalSale, lote.deja]).toEqual([0, 5_990_400, -5_990_400]);
+    expect([lote.reinvierte, lote.valoriza, lote.crece]).toEqual([0, 24_600_000, 24_600_000]);
+    expect(lote.cuenta).toEqual({ renta: 0, gastos: 5_990_400, valorizacion: 24_600_000, valor: 410_000_000 });
+    expect(lote.pct).toBeCloseTo(((24_600_000 - 5_990_400) / 410_000_000) * 100, 9); // 4,5 %, no 29,4 %
+    expect(lote.debes).toBe(0); // el crédito de la obra todavía no se debe
+    // Lo proyectado va aparte, con su año y lo que traerá.
+    expect(lote.entra.find((n) => n.tipo === "ingreso")).toMatchObject({ anual: 0, desde: en, anualFuturo: 102_000_000 });
+    expect(lote.sale.find((n) => n.tipo === "deuda")).toMatchObject({ anual: 0, saldo: 0, desde: en, anualFuturo: 108_000_000, saldoFuturo: 600_000_000 });
+    expect(lote.futuro).toEqual({ desde: en, entra: 102_000_000, sale: 108_000_000 });
+    // Y no suma en la cuenta de todo.
+    expect(x.resumen.total).toMatchObject({ ingresos: 0, nIngresos: 0, cuotas: 0, deudas: 0, nDeudas: 0, gastos: 5_990_400 });
+    // Sin año de inicio, la misma renta sí cuenta hoy (es lo que le pasó a Santiago: 29,4 %).
+    const y = ecosistema({ ...base, ingresos: [{ ...base.ingresos[0], desdeAnio: undefined }] }).activos.find((a) => a.id === "lote");
+    expect(y.totalEntra).toBe(102_000_000);
+    expect(y.pct).toBeCloseTo(29.417, 2);
+    expect(y.futuro).toMatchObject({ entra: 0 }); // sigue pendiente el crédito de la obra
+    // Lo directo de un dueño que empieza después también va aparte.
+    const z = ecosistema({ ...base, ingresos: [...base.ingresos, { id: "i2", nombre: "Pensión", categoria: "Pensión", owner: "own_1", sinActivo: true, mensual: 4_000_000, desdeAnio: en }] });
+    const sosa = z.grupos.find((g) => g.nombre === "Sosa");
+    expect(sosa.directo.entra[0]).toMatchObject({ nombre: "Pensión", anual: 0, desde: en, anualFuturo: 48_000_000 });
+    expect(sosa.entra).toBe(0);
+  });
+
   it("cuánto suma todo: lo que se tiene hoy y lo que se mueve al año, sin contar nada dos veces", () => {
     const t = e.resumen.total, predial = 100_000 * 12;
     expect(t.activos).toBe(9_500_000_000 + 3_288_000_000 + 410_000_000 + 40_000_000);

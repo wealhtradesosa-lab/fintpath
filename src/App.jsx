@@ -2372,8 +2372,8 @@ export default function FinPath(){
     else if(id==="valor"){
       // 15-dic-2026: la renta de cada activo sale de la regla única (lo conectado en Ingresos; si no, la tasa de su ficha), con todo en pesos.
       // Antes tomaba la tasa guardada tal cual: una casa en dólares con arriendo en pesos salía con 43.238 % de renta al año.
-      const ligadaAnual={};ing.forEach(x=>{if(x.activoId)ligadaAnual[x.activoId]=(ligadaAnual[x.activoId]||0)+montoPromedioMensual(x)*12*(x.moneda==="USD"?trm:1)});
-      const ranked=topA.map(a=>{const m=iM(a,deu);const va=+a.va||0,vc=+a.vc||0,vaP=vaCOP(a,trm);const aprec=vc>0?((va-vc)/vc*100):0;const yld=vaP>0?(m.noi*12/vaP*100):0;const tasa=rentaBrutaPct(a,vaP,ligadaAnual[a.id]);const bestYld=Math.max(yld,tasa);const total=aprec+bestYld;const nm=(a.n||a.nombre||"Sin nombre");const tipo=bestYld>aprec?"Renta":"Valorización";return{nm,aprec,bestYld,total,tipo,m,va:vaP}}).sort((a,b)=>b.total-a.total);
+      const ligadaAnual={},hayLigada={};ing.forEach(x=>{if(x.activoId){hayLigada[x.activoId]=true;ligadaAnual[x.activoId]=(ligadaAnual[x.activoId]||0)+montoPromedioMensual(x)*12*(x.moneda==="USD"?trm:1)}});
+      const ranked=topA.map(a=>{const m=iM(a,deu);const va=+a.va||0,vc=+a.vc||0,vaP=vaCOP(a,trm);const aprec=vc>0?((va-vc)/vc*100):0;const yld=vaP>0?(m.noi*12/vaP*100):0;const tasa=rentaBrutaPct(a,vaP,ligadaAnual[a.id],hayLigada[a.id]);const bestYld=Math.max(yld,tasa);const total=aprec+bestYld;const nm=(a.n||a.nombre||"Sin nombre");const tipo=bestYld>aprec?"Renta":"Valorización";return{nm,aprec,bestYld,total,tipo,m,va:vaP}}).sort((a,b)=>b.total-a.total);
       msgs.push({t:"Ranking por Retorno Total",c:ranked.slice(0,8).map((a,i)=>(i+1)+". "+a.nm+"\n   "+a.tipo+": "+(a.aprec>0?"+"+fmtPctEs(a.aprec, 0)+" valorización":"sin valorización")+(a.bestYld>0?" + "+fmtPctEs(a.bestYld, 1)+" renta/año":"")+"\n   Retorno total: "+fmtPctEs(a.total, 1)).join("\n\n")+"\n\nRetorno = valorización + renta. Edita cada activo en Patrimonio para agregar su renta y gastos."});
       const poor=ranked.filter(a=>a.total<5&&a.va>50000000);
       const stars=ranked.filter(a=>a.total>15);
