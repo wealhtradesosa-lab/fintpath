@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { red, titularDe, deducibleDe, marcarDeducible, marcarEnGastos, alertasRed } from "../../src/lib/red.js";
+import { red, titularDe, deducibleDe, marcarDeducible, marcarEnGastos, alertasRed, resolverAlerta, resolverVarias } from "../../src/lib/red.js";
 import { gastosGeneralesSociedad, costosConectados, listaVigente } from "../../src/lib/rentaDesdeDeclaracion.js";
 
 const owners = [{ id: "L", name: "Lagoon", type: "juridica" }, { id: "S", name: "Sosa", type: "natural" }];
@@ -74,12 +74,73 @@ describe("la calculadora lee la misma regla", () => {
 });
 
 describe("conexiones por revisar", () => {
-  it("sin titular, titular que choca, familia marcada deducible y moneda", () => {
-    const a = alertasRed(u), tipos = a.map((x) => x.tipo);
-    expect(tipos).toContain("sin-titular");
-    expect(tipos).toContain("titular-choca");
-    expect(a.find((x) => x.tipo === "personal-deducible")?.titulo).toMatch(/ARRIENDO/);
-    expect(a.find((x) => x.tipo === "moneda")?.titulo).toMatch(/Casa Orlando/);
+  const u5 = { ...u, gas: { ...u.gas, Impuesto: [{ c: "Predial lote macarena", m: 100_000, frecuencia: "mensual" }] } };
+  const tipos = (x) => alertasRed(x).map((a) => a.tipo);
+  const una = (x, tipo) => alertasRed(x).find((a) => a.tipo === tipo);
+  const con = (x, cambios) => ({ ...x, ...cambios });
+
+  it("detecta los cinco casos, con lo necesario para mostrarlos", () => {
+    const a = alertasRed(u5);
+    expect(a.find((x) => x.tipo === "sin-titular")).toMatchObject({ nombre: "Casa Orlando", activoId: "orl", valor: 1_200_000_000 });
+    expect(a.find((x) => x.tipo === "titular-choca")).toMatchObject({ item: "ingreso", nombre: "Renta PM", de: "Sosa", del: "Lagoon", activo: "Puerto Madero" });
+    expect(a.find((x) => x.tipo === "suelto")).toMatchObject({ item: "gasto", nombre: "Predial lote macarena", sugiere: "lote", sugiereNombre: "lote macarena" });
+    expect(a.find((x) => x.tipo === "personal-deducible")).toMatchObject({ nombre: "ARRIENDO", cat: "Vivienda", titular: "Lagoon", anual: 120_000_000 });
+    expect(a.find((x) => x.tipo === "moneda")).toMatchObject({ nombre: "Casa Orlando", valor: 1_200_000_000 });
+    // Lo confirmado en el propio gasto, lo operativo y lo que es de un activo con renta no se pregunta.
+    expect(a.filter((x) => x.tipo === "personal-deducible").length).toBe(1);
+  });
+  it("«No aplica (exterior)» es un titular válido: no es un activo sin titular", () => {
+    const x = con(u5, resolverAlerta(u5, una(u5, "sin-titular"), "titular", "na"));
+    expect(x.inv.find((a) => a.id === "orl").owner).toBe("na");
+    expect(tipos(x)).not.toContain("sin-titular");
+    expect(resolverAlerta(u5, una(u5, "sin-titular"), "titular", "no-existe")).toBeNull();
+  });
+  it("un activo «No aplica (exterior)» con un ingreso de una persona no es un titular distinto (y no rompe la lista)", () => {
+    // Un activo que no se declara aquí puede dejarle un ingreso a un residente, que sí lo declara.
+    const x = { ...u5, inv: u5.inv.map((a) => (a.id === "pm" ? { ...a, owner: "na" } : a)) };
+    expect(() => alertasRed(x)).not.toThrow();
+    expect(tipos(x)).not.toContain("titular-choca");
+  });
+  it("el ingreso toma el titular de su activo", () => {
+    const x = con(u5, resolverAlerta(u5, una(u5, "titular-choca"), "pasar"));
+    expect(x.ingresos.find((i) => i.id === "r2").owner).toBe("L");
+    expect(tipos(x)).not.toContain("titular-choca");
+  });
+  it("un gasto que pasa de una persona a una sociedad suelta su código fiscal de persona", () => {
+    const u6 = { ...u5, gas: { ...u5.gas, Servicios: [{ c: "LUZ FINCA", activoId: "pm", owner: "S", m: 1_000_000, frecuencia: "mensual", fiscalCode: "GAS_NAT_PERSONAL" }] } };
+    const al = alertasRed(u6).find((a) => a.tipo === "titular-choca" && a.item === "gasto");
+    const g = con(u6, resolverAlerta(u6, al, "pasar")).gas.Servicios[0];
+    expect(g.owner).toBe("L"); expect(g.fiscalCode).toBeUndefined();
+  });
+  it("conectar un suelto: queda con su activo y, si no tenía titular, con el del activo", () => {
+    const x = con(u5, resolverAlerta(u5, una(u5, "suelto"), "conectar", "lote"));
+    expect(x.gas.Impuesto[0]).toMatchObject({ activoId: "lote", owner: "L" });
+    expect(tipos(x)).not.toContain("suelto");
+    const libre = con(u5, resolverAlerta(u5, una(u5, "suelto"), "libre"));
+    expect(libre.gas.Impuesto[0].sinActivo).toBe(true);
+    expect(tipos(libre)).not.toContain("suelto");
+  });
+  it("gasto personal restado en una sociedad: «no» lo marca en el gasto y retira la marca de la calculadora; «sí» lo confirma", () => {
+    const al = una(u5, "personal-deducible");
+    const no = con(u5, resolverAlerta(u5, al, "no"));
+    expect(no.gas.Vivienda[0].fiscalCode).toBe("GAS_JUR_NO_DEDUCIBLE");
+    expect(no.estimadoRenta.L.generalesOn).toEqual({});
+    expect(tipos(no)).not.toContain("personal-deducible");
+    const si = con(u5, resolverAlerta(u5, al, "si"));
+    expect(si.gas.Vivienda[0]).toMatchObject({ fiscalCode: "GAS_JUR_OPERATIVO", causalOk: true });
+    expect(tipos(si)).not.toContain("personal-deducible");
+  });
+  it("«Está bien así» no vuelve a preguntar; varias a la vez se aplican una sobre otra", () => {
+    const ok = con(u5, resolverAlerta(u5, una(u5, "moneda"), "ok"));
+    expect(ok.auditDismissed).toEqual(["mo:orl"]);
+    expect(tipos(ok)).not.toContain("moneda");
+    const u7 = { ...u5, gas: { ...u5.gas, "Educación": [{ c: "COLEGIO", owner: "L", m: 1_000_000, frecuencia: "mensual", fiscalCode: "GAS_JUR_CAPACITACION" }] }, estimadoRenta: { L: { generalesOn: { "Vivienda::ARRIENDO": true, "Educación::COLEGIO": true } } } };
+    const pd = alertasRed(u7).filter((a) => a.tipo === "personal-deducible");
+    expect(pd.length).toBe(2);
+    const x = con(u7, resolverVarias(u7, pd, "no"));
+    expect(x.gas.Vivienda[0].fiscalCode).toBe("GAS_JUR_NO_DEDUCIBLE"); expect(x.gas["Educación"][0].fiscalCode).toBe("GAS_JUR_NO_DEDUCIBLE");
+    expect(x.estimadoRenta.L.generalesOn).toEqual({});
+    expect(tipos(x)).not.toContain("personal-deducible");
   });
 });
 

@@ -35,6 +35,7 @@ const CalculadoraWizard = lazy(() => import("./components/CalculadoraWizard"));
 const SimuladorAvanzado = lazy(() => import("./components/SimuladorAvanzado"));
 const SimuladorFuturo = lazy(() => import("./components/SimuladorFuturo"));
 const MiFuturo10 = lazy(() => import("./components/MiFuturo10"));
+const ConexionesPorRevisar = lazy(() => import("./components/ConexionesPorRevisar.jsx"));
 const DeclaracionFlow = lazy(() => import("./components/DeclaracionFlow"));
 const PensionesColpensiones = lazy(() => import("./components/PensionesColpensiones"));
 const BorradorDeclaracionF110 = lazy(() => import("./components/BorradorDeclaracionF110"));
@@ -2683,6 +2684,12 @@ export default function FinPath(){
       })()}
 
       <div style={{display:sinDatos?"none":undefined}}>
+      {/* 14-dic-2026 (ontología, fase 3): lo que está sin conectar o no coincide entre secciones, en un solo lugar. Solo Colombia
+          (las reglas de deducible son de aquí); si no hay nada por revisar, no se muestra. Carga aparte para no pesar el inicio.
+          En el ejemplo no va: quien lo abre viene a conocer la plataforma, no a corregir datos que no son suyos. */}
+      {!isUS&&!sinDatos&&!esDemo(u)&&<Suspense fallback={null}><ConexionesPorRevisar user={{...u,trm:trmPais}} fm={fm}
+        onAplicar={(cambios)=>{if(modoConsulta){setPaywall(true);return false}showToast("Guardando…");setU(p=>p?{...p,...cambios}:p);}}
+        onAbrirActivo={(id)=>{try{if(id)sessionStorage.setItem("fp3_abrir_activo",id)}catch{}setPg("inv")}}/></Suspense>}
       <SecH n={1} t={tx("¿Dónde estoy?","Where am I?")} s={tx("Tu patrimonio hoy y qué dice tu family office","Your net worth today and what your family office says")}/>
       {/* ══════════ 1 · ¿DÓNDE ESTOY? ══════════
           Patrimonio neto y salud financiera. El número que resume todo. */}
