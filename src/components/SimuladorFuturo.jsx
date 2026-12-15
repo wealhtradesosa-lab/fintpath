@@ -548,7 +548,12 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const foco = mesFoco ? porMes[mesFoco - 1] : null;
   const vista = foco || tipico;
   const maxAbs = Math.max(1, ...porMes.map((m) => Math.abs(m.queda)));
-  const maxBar = Math.max(1, ...porMes.map((m) => Math.max(m.ingresos, m.egresos + m.retencion)));
+  // 14-dic-2026 (Santiago: «yo no pago cada mes… pago mis declaraciones cada año»). En Colombia la retención no es un pago
+  // tuyo cada mes: te la descuentan antes de pagarte. Se muestra lo que te llega y, como impuesto, solo la declaración.
+  const co = !esUS();
+  const llega = (m) => (co ? m.ingresos - (m.retencion || 0) : m.ingresos);
+  const sale = (m) => (co ? m.egresos : m.egresos + (m.retencion || 0));
+  const maxBar = Math.max(1, ...porMes.map((m) => Math.max(llega(m), sale(m))));
   // Qué pasa en cada mes: lo que entra, termina o cambia justo ahí.
   const eventosMes = useMemo(() => {
     const ev = MESES.map(() => []);
@@ -960,10 +965,10 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginTop: 16 }}>
             {[
-              [tx("Entra al mes", "Comes in per month"), vista.ingresos, hoy.ingresos, true],
+              [co ? "Te llega al mes" : tx("Entra al mes", "Comes in per month"), llega(vista), llega(hoy), true],
               [tx("Gastos al mes", "Expenses per month"), vista.gastos, hoy.gastos, false],
               [tx("Cuotas de créditos al mes", "Loan payments per month"), vista.cuotas, hoy.cuotas, false],
-              [esUS() ? tx("Impuestos al mes", "Taxes per month") : (vista.impuesto || 0) > 0 ? tx("Renta que pagas + retención que te descuentan", "Tax paid + withholding") : tx("Retención que te descuentan al pagarte", "Withholding taken from your pay"), (vista.retencion || 0) + (vista.impuesto || 0), (hoy.retencion || 0) + (hoy.impuesto || 0), false],
+              co ? ["Declaración de renta" + ((vista.impuesto || 0) > 0 ? " este mes" : ""), vista.impuesto || 0, hoy.impuesto || 0, false] : [tx("Impuestos al mes", "Taxes per month"), (vista.retencion || 0) + (vista.impuesto || 0), (hoy.retencion || 0) + (hoy.impuesto || 0), false],
             ].map(([l, v, h, sube]) => {
               const d = v - h, bueno = sube ? d >= 0 : d <= 0;
               return (
@@ -1135,8 +1140,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           <Sec n={tx("3 · Mes a mes", "3 · Month by month")} titulo={tx(`¿Cómo te va cada mes de ${año}?`, `How does each month of ${año} go?`)} />
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 0, flexWrap: "wrap" }}>
             <div style={{ display: "flex", gap: 10, ...F.caption }}>
-              <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.ok, borderRadius: 3, marginRight: 4 }} />{tx("Ingresos", "Income")}</span>
-              <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.danger, borderRadius: 3, marginRight: 4 }} />{esUS() ? tx("Gastos + cuotas + impuestos", "Expenses + loan payments + taxes") : tx("Gastos + cuotas + impuestos y retención", "Expenses + loan payments + taxes and withholding")}</span>
+              <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.ok, borderRadius: 3, marginRight: 4 }} />{co ? "Te llega (ya sin retención)" : tx("Ingresos", "Income")}</span>
+              <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.danger, borderRadius: 3, marginRight: 4 }} />{esUS() ? tx("Gastos + cuotas + impuestos", "Expenses + loan payments + taxes") : "Gastos + cuotas + declaración de renta"}</span>
               <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.warn, borderRadius: "50%", marginRight: 4 }} />{tx("algo entra, termina o cambia", "something starts, ends or changes")}</span>
             </div>
             {mesFoco && <button style={{ ...btn(false), padding: "3px 10px", fontSize: 12, marginLeft: "auto" }} onClick={() => setMesFoco(null)}>{tx("← volver al mes típico", "← back to the typical month")}</button>}
@@ -1148,7 +1153,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           </div>
           <div style={{ display: "flex", alignItems: "flex-end", gap: 6, marginTop: 10, height: 128 }} onMouseLeave={() => setMesHover(null)}>
             {porMes.map((m, i) => {
-              const hi = (m.ingresos / maxBar) * 100, he = ((m.egresos + m.retencion) / maxBar) * 100;
+              const hi = (llega(m) / maxBar) * 100, he = (sale(m) / maxBar) * 100;
               const sel = mesFoco === m.mes, hov = mesHover === m.mes, pos = m.queda >= 0;
               const ev = eventosMes[i];
               return (
@@ -1179,12 +1184,13 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
               <div style={{ marginTop: 10, padding: "10px 12px", background: C.raised, borderRadius: R.md, border: `1px solid ${C.border}` }}>
                 <div style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "baseline" }}>
                   <div style={{ ...F.label, minWidth: 90 }}>{mesL(mm)} {año}</div>
-                  <Celda etiqueta={tx("Ingresos", "Income")} valor={m.ingresos} color={C.ok} />
+                  <Celda etiqueta={co ? "Te llega" : tx("Ingresos", "Income")} valor={llega(m)} color={C.ok} />
                   <Celda etiqueta={tx("Gastos", "Expenses")} valor={m.gastos} color={C.danger} />
                   <Celda etiqueta={tx("Cuotas", "Loan payments")} valor={m.cuotas} color={C.warn} />
-                  <Celda etiqueta={tx("Impuestos", "Taxes")} valor={m.impuesto + m.retencion} color={C.purple} />
+                  <Celda etiqueta={co ? "Declaración de renta" : tx("Impuestos", "Taxes")} valor={co ? m.impuesto : m.impuesto + m.retencion} color={C.purple} />
                   <Celda etiqueta={tx("Queda", "Left over")} valor={m.queda} color={m.queda >= 0 ? C.ok : C.danger} />
                 </div>
+                {co && (m.retencion || 0) > 0 && <div style={{ ...F.caption, marginTop: 4 }}>«Te llega» ya tiene descontada la retención que te hacen al pagarte ({fm(m.retencion)}): es un adelanto de tu renta que se resta cuando declaras.</div>}
                 <div style={{ ...F.caption, marginTop: 6 }}>
                   {ev.length === 0
                     ? (mm === 1 ? tx("Arranca el año con todo lo que está activo.", "The year starts with everything that's active.") : tx(`Igual que ${mesL(mm - 1).toLowerCase()}: nada entra ni termina este mes.`, `Same as ${mesL(mm - 1)}: nothing starts or ends this month.`))
