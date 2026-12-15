@@ -963,7 +963,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
               [tx("Entra al mes", "Comes in per month"), vista.ingresos, hoy.ingresos, true],
               [tx("Gastos al mes", "Expenses per month"), vista.gastos, hoy.gastos, false],
               [tx("Cuotas de créditos al mes", "Loan payments per month"), vista.cuotas, hoy.cuotas, false],
-              [tx("Impuestos al mes", "Taxes per month"), (vista.retencion || 0) + (vista.impuesto || 0), (hoy.retencion || 0) + (hoy.impuesto || 0), false],
+              [esUS() ? tx("Impuestos al mes", "Taxes per month") : (vista.impuesto || 0) > 0 ? tx("Renta que pagas + retención que te descuentan", "Tax paid + withholding") : tx("Retención que te descuentan al pagarte", "Withholding taken from your pay"), (vista.retencion || 0) + (vista.impuesto || 0), (hoy.retencion || 0) + (hoy.impuesto || 0), false],
             ].map(([l, v, h, sube]) => {
               const d = v - h, bueno = sube ? d >= 0 : d <= 0;
               return (
