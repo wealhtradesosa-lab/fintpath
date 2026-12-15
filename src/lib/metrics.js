@@ -249,7 +249,7 @@ export function tipoActivo(i) {
 }
 const TIPOS_LIQUIDOS = new Set(["Cash", "CDT", "Renta Fija", "Fondo de Inversión"]);
 const TIPOS_INMUEBLE = new Set(["Real Estate", "Local Comercial", "Bodega"]);
-const TIPOS_FINANCIEROS = new Set(["Cash", "CDT", "Renta Fija", "Fondo de Inversión", "Acciones", "ETF", "Crypto"]);
+export const TIPOS_FINANCIEROS = new Set(["Cash", "CDT", "Renta Fija", "Fondo de Inversión", "Acciones", "ETF", "Crypto"]);
 
 /**
  * Líquido = disponible en < 30 días sin penalidad: caja, cuentas, CDT, fondos

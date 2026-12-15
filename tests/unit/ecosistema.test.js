@@ -193,7 +193,9 @@ describe("ecosistema de conexiones", () => {
     expect(ibkr.crece).toBeCloseTo(28_000_000, 6);
     expect(ibkr.pct).toBeCloseTo(14, 6);
     expect(ibkr.salud).toBe("sano");              // el veredicto cuenta todo lo que rinde
+    expect(ibkr.financiero).toBe(true);           // unas acciones reinvierten
     const museo = x.activos.find((a) => a.id === "museo");
+    expect(museo.financiero).toBe(false);         // una participación en un negocio crece, pero no «reinvierte»
     expect(museo.crece).toBeCloseTo(80_000_000 * 0.725, 6);
     expect(museo.valoriza).toBeCloseTo(4_000_000, 6);
     const mejor = x.lecturas.find((l) => l.tipo === "mejor");
