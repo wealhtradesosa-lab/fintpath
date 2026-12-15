@@ -459,7 +459,8 @@ function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
                     <option value="empresa">Una empresa o plataforma</option>
                     <option value="personas">Personas o huéspedes</option>
                   </select></Campo></div>}
-                {x.tipo !== "noRenta" && <div style={{ flex: "0 1 200px" }}><Campo label="Retención real (si la sabes)"><Plata value={x.retencion} placeholder={`${mm(retencionDeFila({ ...x, retencion: "" }, e.nat, e.retTasas?.[x.id], e.retCtx))} estimada`} onChange={(v) => upd(x.id, { retencion: v })} /></Campo></div>}
+                {x.tipo !== "noRenta" && <div style={{ flex: "0 1 200px" }}><Campo label="Retención real (si la sabes)"><Plata value={x.retencion} placeholder={`${mm(retencionDeFila({ ...x, retencion: "" }, e.nat, e.retTasas?.[x.id], e.retCtx))} estimada`} onChange={(v) => upd(x.id, { retencion: v })} />
+                  <UsarEstimada x={x} estimada={retencionDeFila({ ...x, retencion: "" }, e.nat, e.retTasas?.[x.id], e.retCtx)} onChange={(v) => upd(x.id, { retencion: v })} /></Campo></div>}
               </div>
             ))}
             {gastos.length > 0 && <div style={{ ...F.label, marginTop: 8 }}>Gastos conectados · marca si son deducibles</div>}
@@ -493,6 +494,17 @@ function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
       <div style={{ ...F.caption, lineHeight: 1.5 }}>¿Algo no cuadra? Corrígelo en Patrimonio, Ingresos o Gastos y se actualiza aquí. <button type="button" onClick={() => onChange({ manual: true })} style={{ background: "none", border: "none", padding: 0, color: C.muted, textDecoration: "underline", cursor: "pointer", font: "inherit" }}>Prefiero editar la lista a mano</button></div>
     </div>
   );
+}
+
+
+/** 14-dic-2026 (Santiago: «uno debería poder elegir que se ponga ese valor de retención sin escribirlo»). Un clic pone la
+ * estimada en el campo; si ya hay una escrita, un clic vuelve a la estimada. */
+function UsarEstimada({ x, estimada, onChange }) {
+  const escrita = x.retencion != null && x.retencion !== "";
+  const b = { background: "none", border: "none", padding: 0, marginTop: 4, color: C.ok, textDecoration: "underline", cursor: "pointer", fontSize: 12, textAlign: "left" };
+  if (!escrita && estimada > 0) return <button type="button" data-testid="er-usar-estimada" onClick={() => onChange(Math.round(estimada))} style={b}>Usar {mm(estimada)}</button>;
+  if (escrita && Math.round(Number(x.retencion) || 0) !== Math.round(estimada) && estimada > 0) return <button type="button" onClick={() => onChange("")} style={{ ...b, color: C.muted }}>Volver a la estimada ({mm(estimada)})</button>;
+  return null;
 }
 
 /** Nombre del activo del que sale un renglón de la lista (por el ingreso registrado al que está unido). */
@@ -1021,6 +1033,7 @@ function Lista2026({ e, r, registrados, onChange, activoDe = () => "" }) {
             {x.tipo !== "noRenta" ? (
               <Campo label="Retención que te hacen (en el año)" ayuda="La que te descuentan al pagarte. Se resta del impuesto al declarar y baja el anticipo.">
                 <Plata value={x.retencion} placeholder={`${mm(retencionDeFila({ ...x, retencion: "" }, e.nat, e.retTasas?.[x.id], e.retCtx))} estimada`} onChange={(v) => upd(x.id, { retencion: v })} />
+                <UsarEstimada x={x} estimada={retencionDeFila({ ...x, retencion: "" }, e.nat, e.retTasas?.[x.id], e.retCtx)} onChange={(v) => upd(x.id, { retencion: v })} />
                 {(x.retencion == null || x.retencion === "") && retencionDeFila(x, e.nat, e.retTasas?.[x.id], e.retCtx) > 0
                   ? <span data-testid="er-retencion-tipica" style={{ ...F.caption, color: C.muted }}>{mm(retencionDeFila(x, e.nat, e.retTasas?.[x.id], e.retCtx))} · {textoRetencion(fuenteRetencion(x, e.nat, e.retTasas?.[x.id], e.retCtx))}</span>
                   : (x.retencion == null || x.retencion === "") ? <span style={{ ...F.caption, color: C.muted }}>Escribe la que te hacen, si te hacen.</span> : null}
