@@ -1,8 +1,10 @@
 // 14-dic-2026 · Ontología, fase 3 (claude/spec-2026-12-14-ontologia-finpathia.md).
 // Santiago: «que el sistema comprenda las conexiones entre los datos de cada sección» · «no quiero llenar esto de cosas».
-// Un solo lugar, en Resumen, para lo que está sin conectar o no coincide entre Patrimonio, Ingresos, Gastos e Impuestos.
+// Un solo lugar para lo que está sin conectar o no coincide entre Patrimonio, Ingresos, Gastos e Impuestos.
 // Cerrado es una línea; abierto, cada caso se corrige ahí mismo y el cambio queda en los datos (no en esta pantalla),
 // así que lo ven todas las secciones. El último cambio se puede deshacer. Si no hay nada por revisar, no se muestra.
+// 15-dic-2026 (Santiago: «no me parece muy adecuado eso de conexiones en la parte donde uno ve el dashboard de todo»):
+// salió de Resumen y vive en Mi dinero › Ecosistema, que muestra lo suelto en su propia bandeja (aquí se excluye).
 import { Component, useMemo, useState } from "react";
 import { C, F, R, S, card } from "../lib/designTokens";
 import { alertasRed, resolverAlerta, resolverVarias, red, TIPOS_ALERTA } from "../lib/red.js";
@@ -29,7 +31,7 @@ const TEXTO = {
   moneda: () => ["Activos que rentan en un año más de lo que valen", "Suele pasar cuando un valor quedó en pesos y era en dólares, o al revés."],
 };
 
-// Este panel vive en Resumen, la primera pantalla: si algo en él falla, no se muestra, y Resumen sigue en pie.
+// Si algo en este panel falla, no se muestra, y la pantalla que lo contiene sigue en pie.
 class SiFallaNoSeMuestra extends Component {
   constructor(props) { super(props); this.state = { fallo: false }; }
   static getDerivedStateFromError() { return { fallo: true }; }
@@ -41,12 +43,13 @@ export default function ConexionesPorRevisar(props) {
   return <SiFallaNoSeMuestra><Panel {...props} /></SiFallaNoSeMuestra>;
 }
 
-function Panel({ user, fm, onAplicar, onAbrirActivo }) {
+function Panel({ user, fm, onAplicar, onAbrirActivo, excluir, titulo }) {
   const { role } = useRole();
   const [abierto, setAbierto] = useState(false);
   const [verTodo, setVerTodo] = useState({});
   const [ultimo, setUltimo] = useState(null); // { texto, previo } del último cambio, para deshacerlo
-  const alertas = useMemo(() => alertasRed(user || {}), [user?.inv, user?.ingresos, user?.gas, user?.deu, user?.owners, user?.estimadoRenta, user?.auditDismissed, user?.trm]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fuera = (excluir || []).join(",");
+  const alertas = useMemo(() => alertasRed(user || {}).filter((a) => !fuera.split(",").includes(a.tipo)), [user?.inv, user?.ingresos, user?.gas, user?.deu, user?.owners, user?.estimadoRenta, user?.auditDismissed, user?.trm, fuera]); // eslint-disable-line react-hooks/exhaustive-deps
   const r = useMemo(() => red(user || {}), [user?.inv, user?.ingresos, user?.owners]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!alertas.length && !ultimo) return null;
 
@@ -130,15 +133,15 @@ function Panel({ user, fm, onAplicar, onAbrirActivo }) {
       <button type="button" onClick={deshacer} style={enlace}>Deshacer</button>
     </div>);
 
-  if (!alertas.length) return <section data-testid="conexiones-por-revisar" aria-label="Conexiones por revisar" style={{ ...card(), marginBottom: S.xl }}>{hecho}</section>;
+  if (!alertas.length) return <section data-testid="conexiones-por-revisar" aria-label="Conexiones por revisar" style={card()}>{hecho}</section>;
 
   return (
-    <section data-testid="conexiones-por-revisar" aria-label="Conexiones por revisar" style={{ ...card(), marginBottom: S.xl }}>
+    <section data-testid="conexiones-por-revisar" aria-label="Conexiones por revisar" style={card()}>
       <div style={{ display: "flex", alignItems: "center", gap: S.md, flexWrap: "wrap" }}>
         <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: R.pill, background: C.warn, flex: "none" }} />
         <div style={{ flex: "1 1 280px", minWidth: 0 }}>
-          <div style={F.h2}>{alertas.length === 1 ? "1 conexión por revisar" : `${alertas.length} conexiones por revisar`}</div>
-          <div style={F.body}>Datos sin conectar o que no coinciden entre Patrimonio, Ingresos, Gastos e Impuestos. Lo que corrijas aquí queda igual en todas las secciones.</div>
+          <div style={F.h2}>{titulo ? `${titulo} · ${alertas.length}` : alertas.length === 1 ? "1 conexión por revisar" : `${alertas.length} conexiones por revisar`}</div>
+          <div style={F.body}>{titulo ? "Datos" : "Datos sin conectar o"} que no coinciden entre Patrimonio, Ingresos, Gastos e Impuestos. Lo que corrijas aquí queda igual en todas las secciones.</div>
         </div>
         <button type="button" aria-expanded={abierto} onClick={() => setAbierto((v) => !v)} style={btn(!abierto)}>{abierto ? "Ocultar" : "Revisar"}</button>
       </div>
