@@ -71,7 +71,10 @@ export function calibracionReferente(u, { modo = "actual", hoy = new Date() } = 
       // Lo que se paga al presentar la declaración de e.anoEst (en e.anoEst + 1): saldo + anticipo del año siguiente.
       saldo: eTodo.saldo, anticipoSiguiente: eTodo.anticipoSiguiente, totalAlDeclarar: eTodo.totalAlDeclarar, anoDeclaracion: e.anoEst,
       fImp: mb > e.renta * 0.05 ? e.renta / mb : null,
-      fRet: mr > 0 && e.ret > 0 ? e.ret / mr : null,
+      // 14-dic-2026 (Santiago: «10 MM al mes de impuestos… yo no pago cada mes»). La retención del año que viene sale del
+      // motor, ingreso por ingreso (salario por franjas, arriendo 3,5 %, intereses 7 % o la tasa del ingreso). Escalarla con
+      // la de la calculadora arrastraba la proporción de la última declaración (un salario de 2025 mucho más alto).
+      fRet: null, retMotor: true,
     };
   }
   return cal;
@@ -85,7 +88,7 @@ export function aplicarReferente(est, cal) {
     const c = cal[d.name]; if (!c) return d;
     vistos.add(d.name);
     const impBruto = c.fImp != null ? bruto(d) * c.fImp : c.renta;
-    const reteN = c.fRet != null ? num(d.reteN) * c.fRet : c.ret;
+    const reteN = c.retMotor ? num(d.reteN) : c.fRet != null ? num(d.reteN) * c.fRet : c.ret;
     const impuesto = Math.max(0, impBruto - reteN);
     // impOptBruto también: el Simulador lo usa cuando el titular tiene «optimizado» activo.
     const impOptBruto = d.impOptBruto != null ? (c.fImp != null ? num(d.impOptBruto) * c.fImp : Math.min(c.renta, impBruto)) : undefined;
