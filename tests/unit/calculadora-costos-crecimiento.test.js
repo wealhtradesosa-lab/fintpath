@@ -117,7 +117,7 @@ describe("calculadora de sociedades: gastos generales deducibles y retenciones",
     expect(retencionDeFila({ tipo: "arriendo", monto: 100e6 }, false)).toBeCloseTo(3.5e6);
     expect(retencionDeFila({ tipo: "capital", monto: 100e6 }, false)).toBeCloseTo(7e6);
     expect(retencionDeFila({ tipo: "arriendo", monto: 100e6, retencion: 1e6 }, false)).toBe(1e6);
-    expect(retencionDeFila({ tipo: "arriendo", monto: 100e6 }, true)).toBe(0);
+    expect(retencionDeFila({ tipo: "arriendo", monto: 100e6 }, true)).toBeCloseTo(3.5e6); // 14-dic: personas naturales también estiman por ley
     const sinRet = estimarDesdeDeclaracion(lag, { lista2026: [{ id: "a", tipo: "arriendo", monto: 400e6, retencion: 0 }] });
     const conRet = estimarDesdeDeclaracion(lag, { lista2026: [{ id: "a", tipo: "arriendo", monto: 400e6 }] });
     expect(conRet.renta).toBeCloseTo(sinRet.renta, -2);

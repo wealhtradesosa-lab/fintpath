@@ -21,3 +21,18 @@ describe("retención estimada por ley", () => {
     expect(fuenteRetencion({ tipo: "capital", nombre: "Rapicredit", monto: 1000 }, false, { tasa: 0.01 })).toMatchObject({ valor: 10, origen: "ingresos" });
   });
 });
+
+describe("retención en personas naturales", () => {
+  it("salario: con la proporción que le retuvieron en la última declaración", () => {
+    const f = fuenteRetencion({ tipo: "laboral", nombre: "Salario", monto: 400_000_000 }, true, null, { tasaLaboral: 0.1 });
+    expect(f).toMatchObject({ origen: "empleador" });
+    expect(f.valor).toBeCloseTo(40_000_000);
+    expect(textoRetencion(f)).toMatch(/Art\. 383/);
+  });
+  it("arriendo de una persona natural: 3,5 % de ley", () => {
+    expect(fuenteRetencion({ tipo: "arriendo", nombre: "Local", monto: 100 }, true).valor).toBeCloseTo(3.5);
+  });
+  it("dividendos: se calculan aparte, no se duplican", () => {
+    expect(fuenteRetencion({ tipo: "dividendos", monto: 100 }, true).valor).toBe(0);
+  });
+});
