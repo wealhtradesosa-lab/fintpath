@@ -30,7 +30,10 @@ export const claveGasto = (cat, g) => `${cat}::${g?.c || g?.n || g?.nombre || ca
 
 /** Índices de la red: titulares, activos y qué activos producen renta hoy. */
 export function red(user = {}) {
-  const owners = (user.owners || []).filter((o) => o && o.id);
+  // Sin titulares cargados, la app trabaja con uno por defecto («Personal»): se respeta aquí también.
+  // Los formularios siempre ofrecen «Personal» (own_1): es un titular válido aunque no esté en la lista.
+  const propios = (user.owners || []).filter((o) => o && o.id);
+  const owners = propios.some((o) => o.id === "own_1") ? propios : [{ id: "own_1", name: "Personal", type: "natural" }, ...propios];
   const titular = Object.fromEntries(owners.map((o) => [o.id, o]));
   const activos = Object.fromEntries((user.inv || []).filter((a) => a && a.id).map((a) => [a.id, a]));
   const renta = new Set((user.ingresos || []).filter((i) => i && i.sim !== false && i.activoId).map((i) => i.activoId));
