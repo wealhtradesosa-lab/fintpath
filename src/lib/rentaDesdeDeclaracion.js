@@ -21,6 +21,7 @@
 // descuenta el 19% de lo que exceda 1.090 UVT), Arts. 257-258 (donaciones).
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { claveGasto, deducibleDe, factorDeducible, CATS_OPERATIVAS, NO_DED } from "./reglasDeducible.js";
 import { autorretencionAnual } from "./normaRetencion.js";
 import { calcImpRenta } from "./tablaArt241.js";
 import { uvtForYear } from "./taxCO.js";
@@ -88,7 +89,7 @@ export function lista2026DesdeIngresos(u, ownerId) {
  * Si varios ingresos salen del mismo activo, sus gastos se reparten en proporción a lo que entra.
  * Devuelve { [idDeLaFila]: { monto, activo, gastos: [{ nombre, anual }] } }.
  */
-export const claveGastoMD = (cat, g) => `${cat}::${g?.c || g?.n || g?.nombre || cat}`;
+export const claveGastoMD = claveGasto;
 export function costosConectados(u, lista, nombreActivo = {}, noDeducibles = {}) {
   const trm = Number(u?.trm) || 4200;
   const ingresos = u?.ingresos || u?.ing || [];
@@ -100,8 +101,10 @@ export function costosConectados(u, lista, nombreActivo = {}, noDeducibles = {})
   Object.entries(u?.gastos || u?.gas || {}).forEach(([cat, items]) => (items || []).forEach((g) => {
     if (!g || g.sim === false || !g.activoId) return;
     const anual = (Number(totalAnualItem(g)) || 0) * (g.moneda === "USD" ? trm : 1);
-    const key = claveGastoMD(cat, g), deducible = !noDeducibles[key];
-    if (anual > 0) (gastosDe[g.activoId] = gastosDe[g.activoId] || []).push({ key, nombre: g.c || g.n || g.nombre || cat, anual: Math.round(anual), deducible });
+    // Una sola regla (reglasDeducible.js): la marca del gasto manda; si no tiene, lo que se marcó antes en la calculadora;
+    // si no, deducible por ser de un activo con renta.
+    const key = claveGastoMD(cat, g), d = deducibleDe(g, cat, { legacy: { noDeducibles }, modo: "activo" });
+    if (anual > 0) (gastosDe[g.activoId] = gastosDe[g.activoId] || []).push({ key, nombre: g.c || g.n || g.nombre || cat, anual: Math.round(anual), deducible: d.deducible === true, origen: d.origen });
   }));
   const porActivo = {};
   (lista || []).forEach((it) => { const a = activoDeFila(it); if (a && gastosDe[a]) (porActivo[a] = porActivo[a] || []).push(it); });
@@ -123,17 +126,8 @@ export function costosConectados(u, lista, nombreActivo = {}, noDeducibles = {})
  * operativos, predial, depreciación, gastos de inmueble; el vehículo al 50 %), que no se restaron ya como gastos de un
  * ingreso (los conectados a un activo con ingreso en la lista). Solo sociedades: en personas naturales no aplica así.
  */
-const FACTOR_DEDUCIBLE = (code) => {
-  const c = String(code || "");
-  if (!c || c === "GAS_JUR_NO_DEDUCIBLE" || c === "GAS_NAT_PERSONAL") return 0;
-  if (c === "GAS_HON_VEHICULO" || c === "IMP_VEHICULAR_PROFESIONAL") return 0.5;
-  if (c.startsWith("GAS_JUR_") || c.startsWith("GAS_INMUEBLE_")) return 1;
-  if (c.startsWith("GAS_HON_") && c !== "GAS_HON_REPRESENTACION") return 1;
-  return 0;
-};
-// Categorías que suelen ser de la operación de una sociedad: cuentan solas. Las demás (vivienda, colegios, servicios de la
-// casa…) se listan apagadas: el usuario prende las que de verdad son de la sociedad.
-export const CATS_OPERATIVAS = ["Honorarios", "Impuesto", "Inmueble arrendado", "Bancos", "Contabilidad", "Software", "Publicidad"];
+const FACTOR_DEDUCIBLE = factorDeducible;
+export { CATS_OPERATIVAS };
 export function gastosGeneralesSociedad(u, owner, activosYaUsados = new Set(), generalesOn = null) {
   if (!owner || owner.type !== "juridica") return { total: 0, items: [] };
   const trm = Number(u?.trm) || 4200, items = [];
@@ -141,12 +135,14 @@ export function gastosGeneralesSociedad(u, owner, activosYaUsados = new Set(), g
     if (!g || g.sim === false || g.owner !== owner.id) return;
     if (g.activoId && activosYaUsados.has(g.activoId)) return;
     const f = FACTOR_DEDUCIBLE(g.fiscalCode);
-    if (!f) return;
-    const anual = Math.round((Number(totalAnualItem(g)) || 0) * (g.moneda === "USD" ? trm : 1) * f);
+    // Sin generalesOn (llamadas viejas) cuenta todo lo que su código fiscal deja restar, como antes.
+    // Con él (armado desde Mi dinero) manda la regla única (reglasDeducible.js); lo marcado «no deducible» en el gasto se
+    // lista apagado, para poder prenderlo desde aquí.
+    if (!f && !(generalesOn && g.fiscalCode === NO_DED)) return;
+    const anual = Math.round((Number(totalAnualItem(g)) || 0) * (g.moneda === "USD" ? trm : 1) * (f || 1));
     const key = claveGastoMD(cat, g);
-    // Sin generalesOn (llamadas viejas) cuenta todo lo deducible, como antes; con él, manda la elección o la categoría.
-    const on = generalesOn ? (generalesOn[key] != null ? !!generalesOn[key] : CATS_OPERATIVAS.includes(cat)) : true;
-    if (anual > 0) items.push({ key, cat, nombre: g.c || g.n || g.nombre || cat, anual, parcial: f < 1, on });
+    const d = generalesOn ? deducibleDe(g, cat, { legacy: { generalesOn }, modo: "general", titular: owner }) : { deducible: true, origen: "codigo" };
+    if (anual > 0) items.push({ key, cat, nombre: g.c || g.n || g.nombre || cat, anual, parcial: f > 0 && f < 1, on: d.deducible === true, origen: d.origen });
   }));
   return { total: items.reduce((t, x) => t + (x.on ? x.anual : 0), 0), items };
 }

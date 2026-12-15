@@ -9,6 +9,8 @@
 // los ingresos que no salen de un activo y, en sociedades, los gastos generales deducibles.
 // Solo lee: no escribe datos.
 // ═══════════════════════════════════════════════════════════════════════════
+import { CATS_OPERATIVAS, factorDeducible } from "./reglasDeducible.js";
+export { CATS_OPERATIVAS, factorDeducible };
 import { calcularRetencionIngreso } from "./retencionesTax.js";
 
 export const TARIFA_SOCIEDADES = 0.35;
@@ -17,25 +19,11 @@ export const TASA_MINIMA = 0.15;
 const n = (v) => Number(v) || 0;
 const anualDe = (f) => (f?.meses || []).reduce((a, v) => a + n(v), 0);
 
-// Mismos criterios que la calculadora (rentaDesdeDeclaracion.js): deducible para una sociedad.
-export const factorDeducible = (code) => {
-  const c = String(code || "");
-  if (!c || c === "GAS_JUR_NO_DEDUCIBLE" || c === "GAS_NAT_PERSONAL") return 0;
-  if (c === "GAS_HON_VEHICULO" || c === "IMP_VEHICULAR_PROFESIONAL") return 0.5;
-  if (c.startsWith("GAS_JUR_") || c.startsWith("GAS_INMUEBLE_")) return 1;
-  if (c.startsWith("GAS_HON_") && c !== "GAS_HON_REPRESENTACION") return 1;
-  return 0;
-};
-
 // 14-dic-2026 (revisado con los datos de Lagoon): un ingreso solo queda fuera de la renta si su código fiscal dice
 // que no es gravado (dividendos de utilidades que ya pagaron impuesto). Un «Dividendos» gravado suma, como en el
 // motor: RAPICREDTI FONDEO (intereses) estaba como «Fondo de Inversión» y salía como dividendo.
 const esDividendo = (ref) => /^DIV_/.test(String(ref?.fiscalCode || "")) && /NO_GRAV/.test(String(ref?.fiscalCode || ""));
 
-// Gastos de la sociedad que no son de un activo: solo cuentan solos los que suelen ser de la operación. Los de
-// categorías que suelen ser de la familia (vivienda, colegios, servicios del hogar, transporte…) se listan apagados:
-// el usuario prende los que de verdad son de la sociedad. Así el impuesto no baja con gastos que la DIAN rechaza.
-export const CATS_OPERATIVAS = ["Honorarios", "Impuesto", "Inmueble arrendado", "Bancos", "Contabilidad", "Software", "Publicidad"];
 
 /**
  * @param {object} p
