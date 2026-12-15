@@ -18,6 +18,7 @@
 // infieren con reglas conservadoras documentadas en normalize.js).
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { autorretencionAnual } from "./normaRetencion.js";
 import { normalizeFiscalData } from "./normalize.js";
 import { totalAnualItem, montoPromedioMensual } from "./flowHelpers.js";
 import {
@@ -325,9 +326,15 @@ export const estimarImpuesto = (u, options = {}) => {
       // - Transparencia: el motor expone detalle por ingreso para UI
       let reteJ = 0;
       let retencionDesgloseJ = null;
+      let autorretJ = { anual: 0, tramos: [], origen: "ninguna" };
       if (regimen !== "simple" && regimen !== "exenta") {
         retencionDesgloseJ = calcularRetencionOwner(oIng, ow, trmReal ?? 0);
         reteJ = retencionDesgloseJ.total;
+        // 14-dic-2026: autorretención especial (art. 1.2.6.8 DUR 1625/2016) según su actividad (CIIU) y la norma vigente
+        // cada día del año (normaRetencion.js). La sociedad la paga cada mes y se resta al declarar.
+        const gravJ = oIng.filter(i => !/NO_GRAV/.test(String(i.fiscalCode || ""))).reduce((s, i) => s + totalAnualItem(i) * fx(i), 0);
+        autorretJ = autorretencionAnual(ow, gravJ, ag);
+        reteJ += autorretJ.anual;
       }
       // Descuento 50% ICA (solo ordinario y zona franca)
       // Categoría "Impuesto" cubre predial, ICA, rodamiento, etc. "Predial" es
@@ -461,7 +468,7 @@ export const estimarImpuesto = (u, options = {}) => {
         bonificaciones, capacitacion, cap75Adicional,
         depreciacionInmuebles,
         // Campos intermedios del cálculo (Sprint 4B1 — para consumo por OwnerPlan):
-        utilidad, descuentoICA: descICA, retefuenteCalc: reteJ,
+        utilidad, descuentoICA: descICA, retefuenteCalc: reteJ, autorretencion: autorretJ,
         // Sesión 28-abr-2026: detalle de retención por ingreso para mostrar
         // en UI con transparencia. Permite que el user vea exactamente cómo
         // se calculó cada retención y override si es necesario.

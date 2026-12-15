@@ -21,6 +21,7 @@
 // descuenta el 19% de lo que exceda 1.090 UVT), Arts. 257-258 (donaciones).
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { autorretencionAnual } from "./normaRetencion.js";
 import { calcImpRenta } from "./tablaArt241.js";
 import { uvtForYear } from "./taxCO.js";
 import { totalAnualItem } from "./flowHelpers.js";
@@ -163,7 +164,12 @@ export function opcionesCostos(u, resp, owner) {
     if (ing) { const r = calcularRetencionIngreso(ing, owner.type === "juridica" ? "juridica" : "natural", u?.trm); if (r && r.tasa != null && (owner.type === "juridica" || String(r.fuente || "").startsWith("override"))) retTasas[it.id] = { tasa: r.tasa, fuente: r.fuente }; }
   });
   const desdeMiDinero = !!(owner && owner.type === "juridica" && resp && resp.manual !== true && (resp.lista2026 || []).some((it) => it && it.desde));
-  return { costosAuto, gastosGenerales: gastosGeneralesSociedad(u, owner, usados, desdeMiDinero ? (resp.generalesOn || {}) : null), retTasas, desdeMiDinero };
+  // Autorretención especial de la sociedad sobre sus ingresos gravados del año que se estima (normaRetencion.js).
+  const ultima = Number(ultimaDeclaracion(owner)?.anoGravable) || 0;
+  const anoAuto = (ultima || new Date().getFullYear() - 1) + 1;
+  const gravLista = (resp?.lista2026 || []).reduce((t, it) => t + (it && it.tipo !== "noRenta" ? Math.max(0, num(it.monto)) : 0), 0);
+  const autorretencion = owner?.type === "juridica" ? autorretencionAnual(owner, gravLista, anoAuto) : { anual: 0, tramos: [], origen: "ninguna" };
+  return { costosAuto, gastosGenerales: gastosGeneralesSociedad(u, owner, usados, desdeMiDinero ? (resp.generalesOn || {}) : null), retTasas, desdeMiDinero, autorretencion };
 }
 
 /**
@@ -486,9 +492,10 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
   // intereses por ley o por Ingresos), para que cada ingreso muestre su retención.
   const retCtx = { tasaLaboral: nat && brutos > 0 ? retencionDeclarada(d) / brutos : 0 };
   const retLista = lista ? lista.reduce((a, it) => a + (off["l_" + it.id] ? 0 : retencionDeFila(it, nat, opt.retTasas?.[it.id], retCtx)), 0) : 0;
-  const ret = lista && retLista > 0 ? retLista + retNuevos
+  const autorret = !nat ? num(opt.autorretencion?.anual) : 0;
+  const ret = autorret + (lista && retLista > 0 ? retLista + retNuevos
     : lista ? retencionDeclarada(d) * Math.min(1.5, ordLista / brutos) + retNuevos
-    : filas ? retencionDeclarada(d) * (sigueBase / brutos) + retNuevos : retencionDeclarada(d) * (sigueBase / brutos) * (1 + gEf) + retNuevos;
+    : filas ? retencionDeclarada(d) * (sigueBase / brutos) + retNuevos : retencionDeclarada(d) * (sigueBase / brutos) * (1 + gEf) + retNuevos);
   const ingNuevos = nuevosL.reduce((a, n) => a + (off["n_" + n.id] ? 0 : num(n.monto)), 0);
   const ingresosEst = lista ? ingresosLista : filas
     ? objetivoFilas + restoBase * (1 + gEf) + perdidosL.reduce((a, p) => a + (off["p_" + p.id] ? num(p.monto) : 0), 0) - nuevosL.reduce((a, n) => a + (off["n_" + n.id] ? num(n.monto) : 0), 0)
@@ -506,7 +513,7 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     rango: [total * 0.9, total * 1.1], perdidoTotal, ingNuevos, ingresosEst,
     // Piso de comparación: con la tabla, lo que el usuario repartió (más lo declarado sin repartir).
     ingresosAntes: filas ? sumAntesFilas + restoBase : brutos, aportesLista, modoLista: !!lista, noRentaLista, ret, antPagado, antLeido: r.ant == null && ap.leido, saldo,
-    pctA, anticipoSiguiente, totalAlDeclarar, pasos, costosAuto: opt.costosAuto || {}, desdeMiDinero: !!opt.desdeMiDinero, gastosGenerales: opt.gastosGenerales || { total: 0, items: [] }, retLista, retCtx, retTasas: opt.retTasas || {}, costosModo, costosFijos, crecimiento, marginal: nat ? tarifaMarginal241(b, uvt) : TARIFA_SOCIEDADES,
+    pctA, anticipoSiguiente, totalAlDeclarar, pasos, costosAuto: opt.costosAuto || {}, desdeMiDinero: !!opt.desdeMiDinero, gastosGenerales: opt.gastosGenerales || { total: 0, items: [] }, retLista, retCtx, autorretencion: !nat ? (opt.autorretencion || null) : null, retTasas: opt.retTasas || {}, costosModo, costosFijos, crecimiento, marginal: nat ? tarifaMarginal241(b, uvt) : TARIFA_SOCIEDADES,
   };
 }
 

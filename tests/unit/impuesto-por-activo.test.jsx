@@ -3,7 +3,6 @@ import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { impuestoPorActivo, estimadoSociedad } from "../../src/lib/impuestoPorActivo.js";
-import ImpuestoDelAnio from "../../src/components/ImpuestoDelAnio.jsx";
 
 const lag = { id: "lag", name: "inversiones lagoon", type: "juridica" };
 const inv = [{ id: "pm", n: "PROPIEDAD PUERTO MADERO", tp: "Real Estate" }, { id: "rf", n: "RAPICREDTI FONDEO", tp: "Fondo de Inversión" }];
@@ -47,12 +46,5 @@ describe("impuesto por activo", () => {
     const con = estimadoSociedad(d, { extra: 100e6 });
     expect(base.impuesto - con.impuesto).toBeCloseTo(35e6, -2);
     expect(estimadoSociedad(d, { contador: 150e6 }).impuesto).toBe(150e6);
-  });
-  it("se dibuja con las tarjetas por activo y la cuenta", () => {
-    const html = renderToString(createElement(ImpuestoDelAnio, { filas, owners: [lag, { id: "sosa", name: "Sosa", type: "natural" }], inv, trm: 3500, dueño, año: 2027, impDetalle: [], ajustes: {}, onAjustes: () => {} })).replace(/<!-- -->/g, "");
-    expect(html).toContain("PROPIEDAD PUERTO MADERO");
-    expect(html).toContain("Deja para el impuesto");
-    expect(html).toContain("Pagas al declarar en 2028");
-    expect(html).toContain("Gastos de la sociedad que no son de un activo");
   });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ACTIVIDADES } from "../lib/normaRetencion.js";
 import PageHeader from "./PageHeader";
 import { C, Cα, F, R } from "../lib/designTokens";
 import { totalAnualItem } from "../lib/flowHelpers.js";
@@ -45,7 +46,7 @@ function ingresosAnualesPorOwner(u) {
   return m;
 }
 
-export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavigate, onCambiarMes }) {
+export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavigate, onCambiarMes, onActualizarTitular }) {
   const owners = useMemo(() => (u?.owners || []).filter(Boolean), [u?.owners]);
   const calculosGO = u?.calculosGO || [];
   const conDecl = owners.find((o) => ultimaDeclaracion(o));
@@ -229,6 +230,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
         </Panel>
 
         <Panel titulo={e.desdeMiDinero ? `3. Tu ${e.anoEst}, armado desde Mi dinero` : "3. ¿Qué cambió este año?"} sub={e.desdeMiDinero ? "Cada activo con lo que rentó, lo que costó y lo que te retuvieron, tal como está en Patrimonio, Ingresos y Gastos. Marca qué es deducible; lo demás ya está." : "Cuéntanos con tus palabras y números. Si algo no cambió, déjalo como está."}>
+          {owner.type === "juridica" && <AutorretencionSociedad owner={owner} e={e} onActualizar={onActualizarTitular ? (patch) => onActualizarTitular(owner.id, patch) : null} />}
           {e.desdeMiDinero
             ? <ListaPorActivo e={e} r={r} u={u} onChange={(patch) => set(owner.id, patch)} onNavigate={onNavigate} />
             : <>
@@ -505,6 +507,46 @@ function UsarEstimada({ x, estimada, onChange }) {
   if (!escrita && estimada > 0) return <button type="button" data-testid="er-usar-estimada" onClick={() => onChange(Math.round(estimada))} style={b}>Usar {mm(estimada)}</button>;
   if (escrita && Math.round(Number(x.retencion) || 0) !== Math.round(estimada) && estimada > 0) return <button type="button" onClick={() => onChange("")} style={{ ...b, color: C.muted }}>Volver a la estimada ({mm(estimada)})</button>;
   return null;
+}
+
+/**
+ * 14-dic-2026: autorretención especial de una sociedad (art. 1.2.6.8 DUR 1625/2016). Se elige la actividad principal
+ * (CIIU) y la tarifa sale de la norma vigente cada día del año (normaRetencion.js). Se puede escribir la tarifa o apagarla.
+ */
+function AutorretencionSociedad({ owner, e, onActualizar }) {
+  const a = e.autorretencion || { anual: 0, tramos: [], origen: "ninguna" };
+  const cfg = owner.autorretencion || {};
+  const set = (patch) => onActualizar && onActualizar(patch);
+  const pct = (t) => (t * 100).toLocaleString("es-CO", { maximumFractionDigits: 2 }) + " %";
+  return (
+    <div data-testid="er-autorretencion" style={{ ...card, background: C.surface, marginBottom: 12 }}>
+      <div style={F.h3}>Autorretención especial de {owner.name}</div>
+      <div style={{ ...F.caption, lineHeight: 1.5, margin: "4px 0 8px" }}>Las sociedades se autorretienen cada mes un porcentaje de sus ingresos según su actividad principal. Es un adelanto del impuesto: se resta al declarar. La tarifa sale de la norma vigente cada día (Decreto 572 de 2025; del 8 de mayo al 30 de junio de 2026 rigió el 242 de 2024).</div>
+      <Grid>
+        <Campo label="Actividad principal (CIIU, como en el RUT)">
+          <select style={sel_} value={cfg.aplica === false ? "no" : owner.ciiu ? String(owner.ciiu) : ""} disabled={!onActualizar}
+            onChange={(ev) => { const v = ev.target.value; if (v === "no") set({ autorretencion: { aplica: false } }); else set({ ciiu: v ? Number(v) : null, autorretencion: cfg.tasa != null ? { tasa: cfg.tasa } : {} }); }}>
+            <option value="">Escoge su actividad…</option>
+            {ACTIVIDADES.map(([c, n]) => <option key={c} value={c}>{c} · {n}</option>)}
+            <option value="no">No es autorretenedora</option>
+          </select>
+        </Campo>
+        <Campo label="Tarifa propia (si tu contador te dio otra)">
+          <input style={sel_} inputMode="decimal" placeholder="Ej. 0,8" disabled={!onActualizar || cfg.aplica === false}
+            value={cfg.tasa != null ? String(cfg.tasa * 100).replace(".", ",") : ""}
+            onChange={(ev) => { const t = String(ev.target.value).replace(",", "."); set({ autorretencion: t === "" ? {} : { tasa: Number(t) / 100 } }); }} />
+        </Campo>
+      </Grid>
+      <div style={{ ...F.caption, marginTop: 8, lineHeight: 1.5 }}>
+        {a.origen === "ley" && <>En {e.anoEst}: <b>{mm(a.anual)}</b> · {a.tramos.map((t) => `${pct(t.tasa)} (${t.norma}, ${t.dias} días)`).join(" · ")}. Valídala con tu contador.</>}
+        {a.origen === "tuya" && <>En {e.anoEst}: <b>{mm(a.anual)}</b> con la tarifa que escribiste ({pct(a.tramos[0].tasa)}).</>}
+        {a.origen === "sin-ciiu" && <>Escoge su actividad para calcularla. Si no la ves en la lista, escribe la tarifa que te dé tu contador.</>}
+        {a.origen === "sin-tarifa" && <>Esa actividad no tiene su tarifa cargada todavía: escribe la que te dé tu contador.</>}
+        {a.origen === "no-aplica" && <>Marcada como no autorretenedora.</>}
+        {!onActualizar && <> Para cambiarla necesitas permiso de edición.</>}
+      </div>
+    </div>
+  );
 }
 
 /** Nombre del activo del que sale un renglón de la lista (por el ingreso registrado al que está unido). */
@@ -894,7 +936,7 @@ function Cuenta({ e, ahorro }) {
       <div style={{ background: C.raised, borderRadius: R.lg, padding: "6px 16px 10px" }}>
         <div style={{ ...F.label, padding: "8px 0 4px" }}>2 · Cuánto pagas al declarar</div>
         {fila("Impuesto total", e.total)}
-        {fila(e.nat ? "Lo que ya te retuvieron durante el año" : "Autorretenciones del año", e.ret, { signo: "− ", color: C.ok })}
+        {fila(e.nat ? "Lo que ya te retuvieron durante el año" : "Retenciones y autorretenciones del año", e.ret, { signo: "− ", color: C.ok, sub: !e.nat && e.autorretencion?.anual > 0 ? `Incluye ${mm(e.autorretencion.anual)} de autorretención especial (${(e.autorretencion.tramos || []).map((t) => `${(t.tasa * 100).toLocaleString("es-CO", { maximumFractionDigits: 2 })} % · ${t.norma}`).join("; ")})` : undefined })}
         {fila(`Anticipo que ya pagaste para ${e.anoEst}`, e.antPagado, { signo: "− ", color: C.ok })}
         {fila(aFavor ? "Saldo a tu favor" : "Saldo del impuesto", e.saldo, { signo: "= ", fuerte: true, linea: true, color: aFavor ? C.ok : C.text })}
         {fila(`Anticipo del año ${e.anoEst + 1}`, e.anticipoSiguiente, { signo: "+ ", sub: `${Math.round(e.pctA * 100)}% que exige la DIAN por adelantado (Art. 807)` })}
