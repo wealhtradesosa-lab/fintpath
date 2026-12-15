@@ -36,11 +36,16 @@ function conTope(lista, tope = TOPE_NODOS) {
 
 /**
  * @returns {{
- *   vara, inflacion, activos: Array, grupos: Array (los mismos activos, por dueño), sinConexion: Array, sueltos: Array, fuera: {entra, sale},
- *   totales: {entra, sale, deja, valor}, lecturas: Array, titulares: Array
+ *   vara, inflacion, activos: Array, grupos: Array (cada dueño con sus activos en la red, sus activos quietos y lo «directo»),
+ *   sinConexion: Array, sueltos: Array, fuera: {entra, sale} (la suma de lo directo),
+ *   totales: {entra, sale, deja, valor} (solo lo que pasa por los activos), lecturas: Array, titulares: Array,
+ *   resumen: { total, porTitular: { id: … } } — cuánto suma todo: { activos, nActivos, crece, deudas, nDeudas, neto, ingresos,
+ *              nIngresos, gastos, nGastos, cuotas, queda, sinConectar }
  * }}
  * activos[]: { id, nombre, titularId, titular, valor, entra[], sale[], entraTodo[], saleTodo[], totalEntra, totalSale, deja,
- *              debes, pct, salud: "sano"|"vigilar"|"cuesta"|null, porConectar, pendienteTasa, conexiones }
+ *              debes, pct, salud: "sano"|"vigilar"|"cuesta"|"uso"|null, porConectar, deUso, reinvierte, valoriza, crece (lo que se
+ *              queda en el activo al año), pendienteTasa, conexiones }
+ * sinConexion[]: activos sin movimiento ni datos de rendimiento (en cada grupo van como `quietos`).
  */
 export function ecosistema(user = {}, cfg = {}) {
   const mapa = mapaConexiones(user, cfg), r = red(user), vara = varaDe(user), inflacion = inflacionGlobal(user?.inflacionPct);
@@ -58,6 +63,9 @@ export function ecosistema(user = {}, cfg = {}) {
   const sueltos = alertasRed(user).filter((x) => x.tipo === "suelto");
   const porConectarDe = {}; sueltos.forEach((x) => { if (x.sugiere) porConectarDe[x.sugiere] = (porConectarDe[x.sugiere] || 0) + 1; });
 
+  // De quién es cada cosa: un titular que existe, el exterior («na»), o nadie todavía.
+  const dueno = (o) => (o && (r.titular[o] || o === "na") ? o : "");
+
   const todos = inv.map((a) => {
     const c = cuentaDeActivo(mapa, a.id, valorDe(a));
     // Los montos del mapa ya son el promedio mensual del año (respetan frecuencia, vigencia y moneda): al año es por 12.
@@ -71,20 +79,74 @@ export function ecosistema(user = {}, cfg = {}) {
     // Sano: rinde más que tu vara y se sostiene solo. Vigilar: se sostiene, pero rinde menos. Te cuesta: le sale más de lo que le entra.
     // Con cosas sueltas que parecen suyas no hay veredicto: la cuenta está incompleta y diría algo falso.
     const porConectar = porConectarDe[a.id] || 0;
-    const salud = porConectar > 0 ? null : deja < -0.5 ? "cuesta" : pct == null ? null : pct >= vara ? "sano" : "vigilar";
-    const o = a.owner ? r.titular[a.owner] : null;
+    // Un carro es de uso: cuesta, y no se mide contra la vara.
+    const deUso = (a.tp || a.tipo) === "Vehículo";
+    // Lo que rinde tiene dos destinos (Santiago, 15-dic-2026: «puede generar rendimiento o ingreso, que puede ser de renta o
+    // de reinversión… inversiones como Ledger, IBKR, que generan rendimientos pero se reinvierten»): lo que llega a la persona
+    // es un ingreso conectado; lo que se queda en el activo —el rendimiento de su ficha que no sale como ingreso, y lo que
+    // se valoriza— crece adentro. Un activo sin nada conectado puede estar rindiendo así.
+    const reinvierte = f && !(rentaAnual[a.id] > 0.5) ? Math.max(0, num(f.renta)) : 0;
+    const valoriza = f ? num(f.valorizacion) : 0;
+    const crece = reinvierte + valoriza;
+    const salud = porConectar > 0 ? null : deUso ? "uso" : deja < -0.5 ? "cuesta" : pct == null ? null : pct >= vara ? "sano" : "vigilar";
+    const titularId = dueno(a.owner), o = r.titular[titularId];
     return {
-      id: a.id, nombre: a.n || a.nombre || a.name || "Sin nombre", titularId: a.owner || "", titular: o ? o.name : a.owner === "na" ? "Exterior" : "Sin titular",
+      id: a.id, nombre: a.n || a.nombre || a.name || "Sin nombre", titularId, titular: o ? o.name : titularId === "na" ? "Exterior" : "Sin titular",
       valor: c.valor, entraTodo, saleTodo, entra: conTope(entraTodo), sale: conTope(saleTodo), totalEntra, totalSale, deja, debes: c.debes,
-      pct, salud, porConectar, bajoInflacion: pct != null && pct < inflacion, pendienteTasa: c.pendienteTasa, conexiones: c.conexiones,
+      pct, salud, porConectar, deUso, reinvierte, valoriza, crece, bajoInflacion: pct != null && pct < inflacion, pendienteTasa: c.pendienteTasa, conexiones: c.conexiones,
     };
   });
-  const activos = todos.filter((a) => a.conexiones > 0).sort((a, b) => (b.totalEntra + b.totalSale) - (a.totalEntra + a.totalSale));
-  const sinConexion = todos.filter((a) => a.conexiones === 0).sort((a, b) => b.valor - a.valor);
+  // En la red va todo activo que mueve plata o que rinde; aparte quedan solo los que no tienen ningún dato de rendimiento.
+  const enRed = (a) => a.conexiones > 0 || Math.abs(a.crece) > 0.5;
+  const activos = todos.filter(enRed).sort((a, b) => (b.totalEntra + b.totalSale) - (a.totalEntra + a.totalSale) || b.valor - a.valor);
+  const sinConexion = todos.filter((a) => !enRed(a)).sort((a, b) => b.valor - a.valor);
 
-  // Lo que no es de un activo (un salario, el mercado, una tarjeta): no entra a la red, pero se dice cuánto es.
-  const libres = (l) => (l || []).filter((x) => x.estado === "libre");
-  const fuera = { entra: sumAnual(libres(mapa.ingresos)), sale: sumAnual(libres(mapa.gastos)) + sumAnual(libres(mapa.deudas), "cuota") };
+  // Cada ingreso, gasto y deuda encendido queda en un solo lugar: en su activo, en la bandeja «Sin conectar», o directo
+  // a nombre de su dueño. Así la suma de todo cuadra con lo que se ve, sin contar nada dos veces.
+  // Lo que no es de un activo (un salario, la nómina, el mercado, una tarjeta) es de su dueño directamente
+  // (Santiago, 15-dic-2026: «son gastos inherentes a la sociedad o persona… uno aquí debería ver qué gastos o egresos son
+  // para esa sociedad»). Cada titular tiene su fila «directo», con lo que entra y sale a su nombre sin pasar por un activo.
+  const gasU = user.gastos || user.gas || {};
+  const duenoDeActivo = Object.fromEntries(todos.map((a) => [a.id, a.titularId]));
+  const enBandeja = new Set(sueltos.map((x) => `${x.item}:${x.ref.cat != null ? `${x.ref.cat}/${x.ref.idx}` : x.ref.k}`));
+  const partidas = [
+    ...mapa.ingresos.map((x) => ({ ...x, item: "ingreso", llave: `ingreso:${x.k}`, nodo: `i:${x.key}`, propio: ((user.ingresos || [])[x.k] || {}).owner })),
+    ...mapa.gastos.map((x) => ({ ...x, item: "gasto", llave: `gasto:${x.cat}/${x.idx}`, nodo: `g:${x.key}`, propio: ((gasU[x.cat] || [])[x.idx] || {}).owner })),
+    ...mapa.deudas.map((x) => ({ ...x, item: "deuda", llave: `deuda:${x.k}`, nodo: `d:${x.id || x.k}`, propio: ((user.deu || [])[x.k] || {}).owner })),
+  ].map((p) => {
+    const { item, mensual, cuota, saldo, activoId, llave, propio } = p; // los montos del mapa son el promedio mensual del año
+    const lugar = activoId && activoId in duenoDeActivo ? "activo" : enBandeja.has(llave) ? "bandeja" : "directo";
+    return { ...p, lugar, titularId: lugar === "activo" ? duenoDeActivo[activoId] : dueno(propio), anual: alAnio(item === "deuda" ? cuota : mensual), saldo: item === "deuda" ? num(saldo) : 0 };
+  });
+
+  const directoDe = {};
+  partidas.filter((p) => p.lugar === "directo" && (p.anual > 0.5 || p.saldo > 0.5 || p.pendienteTasa)).forEach((p) => {
+    const d = (directoDe[p.titularId] = directoDe[p.titularId] || { entraTodo: [], saleTodo: [] });
+    d[p.item === "ingreso" ? "entraTodo" : "saleTodo"].push({ id: p.nodo, tipo: p.item, nombre: p.nombre, anual: p.anual, ...(p.item === "deuda" ? { saldo: p.saldo } : {}), pendienteTasa: !!p.pendienteTasa });
+  });
+  Object.values(directoDe).forEach((d) => {
+    d.entra = conTope(d.entraTodo); d.sale = conTope(d.saleTodo);
+    d.totalEntra = d.entraTodo.reduce((t, x) => t + x.anual, 0); d.totalSale = d.saleTodo.reduce((t, x) => t + x.anual, 0); d.deja = d.totalEntra - d.totalSale;
+  });
+  const fuera = { entra: Object.values(directoDe).reduce((t, d) => t + d.totalEntra, 0), sale: Object.values(directoDe).reduce((t, d) => t + d.totalSale, 0) };
+
+  // Cuánto suma todo (Santiago, 15-dic-2026: «ese ecosistema tiene un valor: cuánto suma en activos, cuánto en ingresos,
+  // cuánto en gastos y deudas; eso sería muy bueno verlo»). Dos cuentas distintas, que no se mezclan:
+  //   lo que tienes hoy       → activos − deudas (saldo) = patrimonio neto
+  //   lo que se mueve al año  → ingresos − gastos − cuotas de deudas = lo que queda (sin el impuesto de renta, que no es un gasto escrito)
+  //   y aparte, lo que crece adentro de los activos (se reinvierte o se valoriza): no llega al bolsillo, así que no entra en «queda».
+  const cero = () => ({ activos: 0, nActivos: 0, crece: 0, deudas: 0, nDeudas: 0, ingresos: 0, nIngresos: 0, gastos: 0, nGastos: 0, cuotas: 0, sinConectar: 0 });
+  const total = cero(), porTitular = {};
+  const anota = (id, f) => { f(total); f((porTitular[id] = porTitular[id] || cero())); };
+  todos.forEach((a) => anota(a.titularId, (t) => { t.activos += a.valor; t.nActivos += 1; t.crece += a.crece; }));
+  partidas.forEach((p) => anota(p.titularId, (t) => {
+    if (p.item === "ingreso") { t.ingresos += p.anual; if (p.anual > 0.5) t.nIngresos += 1; }
+    else if (p.item === "gasto") { t.gastos += p.anual; if (p.anual > 0.5) t.nGastos += 1; }
+    else { t.cuotas += p.anual; t.deudas += p.saldo; if (p.anual > 0.5 || p.saldo > 0.5) t.nDeudas += 1; }
+    if (p.lugar === "bandeja") t.sinConectar += 1;
+  }));
+  const cierra = (t) => ({ ...t, neto: t.activos - t.deudas, queda: t.ingresos - t.gastos - t.cuotas });
+  const resumen = { total: cierra(total), porTitular: Object.fromEntries(Object.entries(porTitular).map(([id, t]) => [id, cierra(t)])) };
 
   const totales = { entra: activos.reduce((t, a) => t + a.totalEntra, 0), sale: activos.reduce((t, a) => t + a.totalSale, 0), valor: todos.reduce((t, a) => t + a.valor, 0) };
   totales.deja = totales.entra - totales.sale;
@@ -94,13 +156,19 @@ export function ecosistema(user = {}, cfg = {}) {
   const orden = [...r.owners.map((o) => o.id), "na", ""];
   const lugar = (id) => { const k = orden.indexOf(id || ""); return k < 0 ? orden.length : k; };
   const tipoDe = (id) => (id === "na" ? "exterior" : !id ? "sin-titular" : (r.titular[id] || {}).type === "juridica" ? "juridica" : "natural");
-  const titulares = [...new Map(todos.map((a) => [a.titularId || "", { id: a.titularId || "", nombre: a.titular, tipo: tipoDe(a.titularId) }])).values()].sort((x, y) => lugar(x.id) - lugar(y.id));
+  const nombreDe = (id) => (id === "na" ? "Exterior" : !id ? "Sin titular" : (r.titular[id] || {}).name || "Sin titular");
+  const ids = [...new Set([...todos.map((a) => a.titularId), ...Object.keys(directoDe)])].sort((x, y) => lugar(x) - lugar(y));
+  const titulares = ids.map((id) => ({ id, nombre: nombreDe(id), tipo: tipoDe(id) }));
   const grupos = titulares.map((t) => {
-    const l = activos.filter((a) => (a.titularId || "") === t.id);
-    const entra = l.reduce((s, a) => s + a.totalEntra, 0), sale = l.reduce((s, a) => s + a.totalSale, 0);
-    return { ...t, activos: l, entra, sale, deja: entra - sale, valor: l.reduce((s, a) => s + a.valor, 0) };
-  }).filter((g) => g.activos.length > 0);
-  return { vara, inflacion, activos, grupos, sinConexion, sueltos, fuera, totales, lecturas: lecturas(activos, totales, vara), titulares };
+    // Un activo sin movimiento sigue siendo de su dueño (Santiago, 15-dic-2026: «quedan como rezagados y simplemente son
+    // activos que no tienen nada asociado»): va en su grupo, quieto, no en una lista aparte al final.
+    const l = activos.filter((a) => a.titularId === t.id), quietos = sinConexion.filter((a) => a.titularId === t.id), d = directoDe[t.id] || null;
+    const directo = d && (d.entraTodo.length || d.saleTodo.length) ? { id: `directo:${t.id}`, ...d } : null;
+    const entraActivos = l.reduce((s, a) => s + a.totalEntra, 0), saleActivos = l.reduce((s, a) => s + a.totalSale, 0);
+    const entra = entraActivos + (directo ? directo.totalEntra : 0), sale = saleActivos + (directo ? directo.totalSale : 0);
+    return { ...t, activos: l, quietos, directo, entraActivos, saleActivos, entra, sale, deja: entra - sale, valor: [...l, ...quietos].reduce((s, a) => s + a.valor, 0), resumen: resumen.porTitular[t.id] || cierra(cero()) };
+  }).filter((g) => g.activos.length > 0 || g.quietos.length > 0 || g.directo);
+  return { vara, inflacion, activos, grupos, sinConexion, sueltos, fuera, totales, resumen, lecturas: lecturas(activos, totales, vara), titulares: titulares.filter((t) => grupos.some((g) => g.id === t.id)) };
 }
 
 /**
@@ -109,10 +177,11 @@ export function ecosistema(user = {}, cfg = {}) {
  */
 export function lecturas(activos = [], totales = {}, vara = VARA_DEFAULT) {
   const out = [];
-  const conPct = activos.filter((a) => a.pct != null && a.valor > 0);
-  if (conPct.length >= 2) { const m = [...conPct].sort((a, b) => b.pct - a.pct)[0]; if (m.pct > 0) out.push({ tipo: "mejor", activo: m.nombre, activoId: m.id, pct: m.pct, sobreVara: m.pct >= vara, vara }); }
+  const medibles = activos.filter((a) => !a.deUso); // lo que se compara: inversiones, no lo que se usa
+  const conPct = medibles.filter((a) => a.pct != null && a.valor > 0);
+  if (conPct.length >= 2) { const m = [...conPct].sort((a, b) => b.pct - a.pct)[0]; if (m.pct > 0) out.push({ tipo: "mejor", activo: m.nombre, activoId: m.id, pct: m.pct, sobreVara: m.pct >= vara, vara, deFicha: m.reinvierte > 0.5 }); }
   if (totales.valor > 0 && totales.entra > 0 && activos.length >= 2) {
-    const q = activos.map((a) => ({ a, pv: (a.valor / totales.valor) * 100, pe: (a.totalEntra / totales.entra) * 100 })).filter((x) => x.pv >= 30 && x.pv - x.pe >= 20).sort((x, y) => (y.pv - y.pe) - (x.pv - x.pe))[0];
+    const q = medibles.map((a) => ({ a, pv: (a.valor / totales.valor) * 100, pe: (a.totalEntra / totales.entra) * 100 })).filter((x) => x.pv >= 30 && x.pv - x.pe >= 20).sort((x, y) => (y.pv - y.pe) - (x.pv - x.pe))[0];
     if (q) out.push({ tipo: "valor-quieto", activo: q.a.nombre, activoId: q.a.id, pctValor: q.pv, pctEntra: q.pe });
   }
   if (totales.entra > 0) {

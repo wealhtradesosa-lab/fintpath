@@ -62,15 +62,93 @@ describe("ecosistema de conexiones", () => {
     expect(x.grupos.map((g) => [g.nombre, g.tipo])).toEqual([["Sosa", "natural"], ["inversiones lagoon", "juridica"], ["Exterior", "exterior"]]);
     const lagoon = x.grupos[1];
     expect(lagoon.activos.map((a) => a.id)).toEqual(["rf", "pm", "lote"]); // dentro de cada dueño, del que más mueve al que menos
-    expect(lagoon.entra).toBe((13_000_000 + 8_500_000 + 39_900_000) * 12);
+    expect(lagoon.entraActivos).toBe((13_000_000 + 8_500_000 + 39_900_000) * 12);
     expect(lagoon.deja).toBe(lagoon.entra - lagoon.sale);
-    expect(x.grupos.reduce((t, g) => t + g.entra, 0)).toBe(x.totales.entra); // los grupos suman el total, sin contar nada dos veces
+    expect(x.grupos.reduce((t, g) => t + g.entraActivos, 0)).toBe(x.totales.entra); // los grupos suman el total, sin contar nada dos veces
     expect(x.grupos.flatMap((g) => g.activos)).toHaveLength(x.activos.length);
   });
 
-  it("un activo sin nada conectado no entra a la red: se lista aparte", () => {
+  it("lo que no es de un activo queda en la fila «directo» de su dueño, y el total del dueño lo incluye", () => {
+    const x = ecosistema({ ...u, gas: { ...u.gas, "Nómina": [{ c: "SALARIO MARCELA", m: 1_800_000, owner: "L" }], Vivienda: [{ c: "ARRIENDO", m: 13_000_000, owner: "L" }] } });
+    const sosa = x.grupos.find((g) => g.nombre === "Sosa"), lagoon = x.grupos.find((g) => g.nombre === "inversiones lagoon");
+    // Sosa no tiene activos con algo conectado, pero sí su salario y su mercado: aparece por lo directo.
+    expect(sosa.activos).toHaveLength(0);
+    expect(sosa.directo.entra.map((n) => n.nombre)).toEqual(["SALARIO SOSA"]);
+    expect(sosa.directo.sale.map((n) => n.nombre)).toEqual(["Mercado"]);
+    expect(sosa.entra).toBe(13_300_000 * 12);
+    expect(sosa.deja).toBe((13_300_000 - 2_000_000) * 12);
+    // La sociedad: lo de sus activos más sus gastos propios.
+    expect(lagoon.directo.sale.map((n) => n.nombre)).toEqual(["ARRIENDO", "SALARIO MARCELA"]);
+    expect(lagoon.directo.totalSale).toBe((13_000_000 + 1_800_000) * 12);
+    expect(lagoon.sale).toBe(lagoon.saleActivos + lagoon.directo.totalSale);
+    // Nada se cuenta dos veces: activos + directo = todo lo que está encendido y no está suelto.
+    expect(x.grupos.reduce((t, g) => t + g.sale, 0)).toBe(x.totales.sale + x.fuera.sale);
+    expect(x.fuera.sale).toBe((2_000_000 + 13_000_000 + 1_800_000) * 12);
+    // Lo suelto (el predial que parece de Puerto Madero) no está en ningún lado hasta que se conecte o se diga que es libre.
+    expect(JSON.stringify(x.grupos)).not.toContain("Predial PROPIEDAD PUERTO MADERO");
+  });
+
+  it("un activo sin nada conectado no entra a la red, pero va con su dueño: no queda rezagado en una lista aparte", () => {
     expect(e.activos.map((a) => a.id)).not.toContain("caja");
     expect(e.sinConexion.map((a) => a.id)).toEqual(["caja"]);
+    const sosa = e.grupos.find((g) => g.nombre === "Sosa");
+    expect(sosa.activos).toHaveLength(0);
+    expect(sosa.quietos.map((a) => a.id)).toEqual(["caja"]);
+    expect(sosa.valor).toBe(40_000_000);
+    // Todo activo está en el grupo de alguien, en la red o quieto.
+    expect(e.grupos.flatMap((g) => [...g.activos, ...g.quietos])).toHaveLength(u.inv.length);
+    // Un dueño que solo tiene activos quietos también tiene su grupo.
+    const x = ecosistema({ owners: [{ id: "own_1", name: "Sosa", type: "natural" }], inv: [{ id: "c", n: "Cuenta", owner: "own_1", va: 5_000_000 }] });
+    expect(x.grupos.map((g) => [g.nombre, g.quietos.length, g.valor])).toEqual([["Sosa", 1, 5_000_000]]);
+  });
+
+  it("cuánto suma todo: lo que se tiene hoy y lo que se mueve al año, sin contar nada dos veces", () => {
+    const t = e.resumen.total, predial = 100_000 * 12;
+    expect(t.activos).toBe(9_500_000_000 + 3_288_000_000 + 410_000_000 + 40_000_000);
+    expect(t.nActivos).toBe(4);
+    expect([t.deudas, t.nDeudas]).toEqual([100_000_000, 1]); // la deuda es un saldo: va con lo que se tiene, no con lo que se mueve
+    expect(t.neto).toBe(t.activos - 100_000_000);
+    expect(t.crece).toBeCloseTo(9_500_000_000 * 0.06, 6); // lo que se valoriza Puerto Madero: crece adentro, no es un ingreso
+    expect(t.ingresos).toBe((13_000_000 + 8_500_000 + 39_900_000 + 13_300_000) * 12);
+    expect(t.gastos).toBe((1_800_000 + 499_200 + 100_000 + 2_000_000) * 12);
+    expect(t.cuotas).toBe(1_000_000 * 12);
+    expect([t.nIngresos, t.nGastos]).toEqual([4, 4]);
+    expect(t.queda).toBe(t.ingresos - t.gastos - t.cuotas);
+    // El total es lo que se ve en los dueños más lo que sigue sin conectar (el predial).
+    expect(t.sinConectar).toBe(1);
+    expect(e.grupos.reduce((s, g) => s + g.entra, 0)).toBe(t.ingresos);
+    expect(e.grupos.reduce((s, g) => s + g.sale, 0) + predial).toBe(t.gastos + t.cuotas);
+    expect(e.totales.entra + e.fuera.entra).toBe(t.ingresos);
+    // Cada dueño tiene su propia suma, y las de todos dan el total.
+    const lagoon = e.grupos.find((g) => g.nombre === "inversiones lagoon").resumen, sosa = e.grupos.find((g) => g.nombre === "Sosa").resumen;
+    expect(lagoon.activos).toBe(9_500_000_000 + 3_288_000_000 + 410_000_000);
+    expect(lagoon.ingresos).toBe((13_000_000 + 8_500_000 + 39_900_000) * 12);
+    expect(lagoon.gastos).toBe((1_800_000 + 499_200 + 100_000) * 12); // el predial suelto es de la sociedad aunque falte conectarlo
+    expect(lagoon.neto).toBe(lagoon.activos - 100_000_000);
+    expect([sosa.activos, sosa.ingresos, sosa.gastos, sosa.deudas]).toEqual([40_000_000, 13_300_000 * 12, 2_000_000 * 12, 0]);
+    ["activos", "deudas", "ingresos", "gastos", "cuotas"].forEach((k) => expect(Object.values(e.resumen.porTitular).reduce((s, x) => s + x[k], 0)).toBe(t[k]));
+  });
+
+  it("lo conectado cuenta para el dueño de su activo; una deuda sin cuota también suma en lo que se debe", () => {
+    // El arriendo de Miami está a nombre de Sosa, pero el apartamento no se declara aquí: cuenta donde está el activo.
+    const x = ecosistema({ ...u,
+      inv: [...u.inv, { id: "mia", n: "Apartamento Miami", owner: "na", va: 100_000, moneda: "USD" }],
+      ingresos: [...u.ingresos, { id: "i7", nombre: "Arriendo Miami", categoria: "Arriendo", owner: "own_1", activoId: "mia", mensual: 5_000_000 }],
+      deu: [...u.deu, { id: "d9", n: "Préstamo de un amigo", mt: 30_000_000, pg: 0, owner: "own_1", sinActivo: true }] });
+    expect(x.resumen.porTitular.na.ingresos).toBe(5_000_000 * 12);
+    expect(x.resumen.porTitular.na.activos).toBe(100_000 * 4000);
+    expect(x.resumen.porTitular.own_1.ingresos).toBe(13_300_000 * 12);
+    expect(x.resumen.porTitular.own_1.deudas).toBe(30_000_000);
+    expect(x.resumen.total.deudas).toBe(130_000_000);
+    expect(x.grupos.find((g) => g.nombre === "Sosa").directo.sale.map((n) => n.nombre)).toContain("Préstamo de un amigo"); // se ve, aunque no tenga cuota
+  });
+
+  it("lo que alguien dejó «está bien así» no desaparece: queda directo de su dueño", () => {
+    const x = ecosistema({ ...u, auditDismissed: [e.sueltos[0].id] });
+    expect(x.sueltos).toHaveLength(0);
+    expect(x.resumen.total.sinConectar).toBe(0);
+    expect(x.grupos.find((g) => g.nombre === "inversiones lagoon").directo.sale.map((n) => n.nombre)).toContain("Predial PROPIEDAD PUERTO MADERO");
+    expect(x.grupos.reduce((s, g) => s + g.sale, 0)).toBe(x.resumen.total.gastos + x.resumen.total.cuotas);
   });
 
   it("«rinde» es lo que deja más su valorización, sobre lo que vale (la cifra de Patrimonio)", () => {
@@ -93,6 +171,38 @@ describe("ecosistema de conexiones", () => {
     expect(exigente.activos.find((a) => a.id === "rf").salud).toBe("vigilar");
     expect(varaDe({ ecosistema: { vara: -3 } })).toBe(VARA_DEFAULT);
     expect(varaDe({ ecosistema: { vara: "12" } })).toBe(12);
+  });
+
+  it("un carro es de uso: no se juzga contra la vara ni sale como «lo que cuesta tener»", () => {
+    const x = ecosistema({ ...u, inv: [...u.inv, { id: "carro", n: "Camioneta", tp: "Vehículo", owner: "own_1", va: 200_000_000 }], deu: [...u.deu, { id: "d2", n: "Crédito camioneta", mt: 90_000_000, pg: 5_000_000, la: "carro", owner: "own_1" }] });
+    const c = x.activos.find((a) => a.id === "carro");
+    expect(c.deja).toBe(-60_000_000);
+    expect(c.salud).toBe("uso");
+    expect(x.lecturas.find((l) => l.tipo === "cuesta").activo).toBe("lote bodega macarena"); // sigue siendo el lote, no el carro
+  });
+
+  it("un activo puede rendir sin nada conectado: lo que se reinvierte o se valoriza crece adentro y entra a la red", () => {
+    const x = ecosistema({ ...u, inv: [...u.inv,
+      { id: "ibkr", n: "IBKR", tp: "Acciones", owner: "own_1", va: 200_000_000, tasa: "14" },          // rinde y se reinvierte
+      { id: "museo", n: "SOCIEDAD MUSEO", owner: "L", va: 80_000_000, tasa: "67.5", valorizacionPct: "5" }, // rinde según su ficha
+    ] });
+    const ibkr = x.activos.find((a) => a.id === "ibkr");
+    expect(ibkr.conexiones).toBe(0);              // no tiene ingresos, gastos ni deudas: es un activo y ya
+    expect(ibkr.totalEntra).toBe(0);
+    expect(ibkr.reinvierte).toBeCloseTo(28_000_000, 6); // 14 % de $200.000.000 que no le llega: se queda adentro
+    expect(ibkr.crece).toBeCloseTo(28_000_000, 6);
+    expect(ibkr.pct).toBeCloseTo(14, 6);
+    expect(ibkr.salud).toBe("sano");              // el veredicto cuenta todo lo que rinde
+    const museo = x.activos.find((a) => a.id === "museo");
+    expect(museo.crece).toBeCloseTo(80_000_000 * 0.725, 6);
+    expect(museo.valoriza).toBeCloseTo(4_000_000, 6);
+    const mejor = x.lecturas.find((l) => l.tipo === "mejor");
+    expect(mejor.activo).toBe("SOCIEDAD MUSEO");
+    expect(mejor.deFicha).toBe(true);             // y se dice que sale de la tasa de su ficha
+    expect(x.sinConexion.map((a) => a.id)).toEqual(["caja"]); // aparte queda solo lo que no tiene ningún dato de rendimiento
+    // Con un ingreso conectado, lo que rinde ya no «se queda adentro»: le llega a la persona.
+    expect(x.activos.find((a) => a.id === "rf").reinvierte).toBe(0);
+    expect(x.activos.find((a) => a.id === "pm").valoriza).toBeCloseTo(9_500_000_000 * 0.06, 6);
   });
 
   it("lo suelto se ve aparte y, al conectarlo, pasa a la red de su activo", () => {

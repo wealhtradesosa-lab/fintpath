@@ -16,9 +16,9 @@ import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 const ConexionesPorRevisar = lazy(() => import("./ConexionesPorRevisar.jsx"));
 
 const ANCHO_RED = 820;            // desde aquí cabe la red en tres columnas; más angosto, un activo debajo del otro
-const NODO = { anchoActivo: 272, altoNodo: 50, altoActivo: 148, paso: 58 };
+const NODO = { anchoActivo: 280, altoNodo: 50, altoActivo: 196, paso: 58 };
 const anchoNodoDe = (ancho) => Math.max(200, Math.min(300, Math.round(ancho * 0.26))); // más ancho, más nombre a la vista
-const SALUD = { sano: ["Sano", C.ok], vigilar: ["Vigilar", C.warn], cuesta: ["Te cuesta", C.danger] };
+const SALUD = { sano: ["Sano", C.ok], vigilar: ["Vigilar", C.warn], cuesta: ["Te cuesta", C.danger], uso: ["De uso", C.subtle] };
 const COLOR = { ingreso: C.ok, gasto: C.danger, deuda: C.warn, otros: C.danger };
 const TIPO = { ingreso: "Ingreso", gasto: "Gasto", deuda: "Deuda" };
 const TIPO_TITULAR = { juridica: "Sociedad", natural: "Persona natural", exterior: "No se declara aquí", "sin-titular": "Falta decir de quién son" };
@@ -36,6 +36,9 @@ const CSS = `
 
 const corta = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
 const tab = { fontVariantNumeric: "tabular-nums" };
+// 15-dic-2026 (Santiago, viendo «Lo que entra · Tus activos · Lo que sale»: «esos títulos ni se leen»): nada de letra pequeña
+// para rotular. Los rótulos van al tamaño del texto y en negrita; los títulos de columna, como títulos.
+const rotulo = { ...F.body, fontWeight: 600, color: C.muted };
 const btn = (principal) => ({
   minHeight: 44, padding: `0 ${S.lg}px`, borderRadius: R.md, fontSize: F.body.fontSize, fontWeight: 600, cursor: "pointer", maxWidth: "100%",
   background: principal ? C.text : "transparent", color: principal ? C.bg : C.text, border: principal ? "none" : `1px solid ${C.borderStrong}`,
@@ -43,7 +46,7 @@ const btn = (principal) => ({
 const enlace = { background: "none", border: "none", padding: 0, minHeight: 44, color: C.muted, textDecoration: "underline", cursor: "pointer", fontSize: F.body.fontSize, textAlign: "left" };
 const campo = { minHeight: 44, padding: `0 ${S.md}px`, borderRadius: R.md, border: `1px solid ${C.borderStrong}`, background: C.raised, color: C.text, fontSize: F.body.fontSize, cursor: "pointer", maxWidth: "100%" };
 // El veredicto va en una etiqueta neutra (así es en toda la app) con un punto del color que le corresponde.
-const pildora = { ...F.caption, flex: "0 0 auto", display: "inline-flex", alignItems: "center", gap: S.xs, fontWeight: 600, color: C.muted, border: `1px solid ${C.border}`, borderRadius: R.pill, padding: `2px ${S.sm}px`, whiteSpace: "nowrap" };
+const pildora = { ...F.body, flex: "0 0 auto", display: "inline-flex", alignItems: "center", gap: S.xs, fontWeight: 600, color: C.muted, border: `1px solid ${C.border}`, borderRadius: R.pill, padding: `2px ${S.sm}px`, whiteSpace: "nowrap" };
 const Veredicto = ({ texto, color }) => <span style={pildora}><span aria-hidden="true" style={{ width: S.sm, height: S.sm, borderRadius: R.pill, background: color, flex: "none" }} />{texto}</span>;
 
 class SiFalla extends Component {
@@ -66,16 +69,27 @@ function lecturaDeActivo(a, e, fm) {
   if (a.totalEntra > 0.5 && a.totalSale > 0.5) partes.push(`Le entran ${fm(a.totalEntra)} y le salen ${fm(a.totalSale)} al año: ${a.deja >= 0 ? "deja" : "le faltan"} ${fm(Math.abs(a.deja))}.`);
   else if (a.totalEntra > 0.5) partes.push(`Le entran ${fm(a.totalEntra)} al año y no tiene gastos ni deudas conectados.`);
   else if (a.totalSale > 0.5) partes.push(`No trae ingresos y le salen ${fm(a.totalSale)} al año.`);
-  if (a.pct != null) partes.push(`Rinde ${pct(a.pct)} al año, ${a.pct >= e.vara ? "más" : "menos"} que tu vara de ${pct(e.vara)}${a.bajoInflacion ? ` y menos que la inflación (${pct(e.inflacion)})` : ""}.`);
-  else partes.push("Faltan datos para saber cuánto rinde.");
+  else if (a.totalEntra < 0.5 && a.totalSale < 0.5) partes.push("No mueve plata al mes: no tiene ingresos, gastos ni deudas, y no tiene por qué tenerlos.");
+  if (Math.abs(a.crece) > 0.5) partes.push(`${textoCrece(a, fm)}.${a.crece > 0 ? " Esa plata se queda en el activo: no te llega al bolsillo." : ""}`);
+  if (a.deUso) partes.push("Es de uso: cuesta tenerlo y no se mide contra tu vara.");
+  else if (a.pct != null) partes.push(`Rinde ${pct(a.pct)} al año, ${a.pct >= e.vara ? "más" : "menos"} que tu vara de ${pct(e.vara)}${a.bajoInflacion ? ` y menos que la inflación (${pct(e.inflacion)})` : ""}.`);
+  else partes.push(a.conexiones === 0 ? "Si rinde o se valoriza, escríbelo en su ficha y aquí se verá cuánto crece." : "Faltan datos para saber cuánto rinde.");
   if (a.porConectar > 0) partes.push(a.porConectar === 1 ? "Tiene una cosa sin conectar que parece suya: conéctala abajo para medirlo bien." : `Tiene ${a.porConectar} cosas sin conectar que parecen suyas: conéctalas abajo para medirlo bien.`);
   if (a.debes > 0.5) partes.push(`Debe ${fm(a.debes)}.`);
   if (a.pendienteTasa) partes.push(`${a.pendienteTasa === 1 ? "Un monto está" : `${a.pendienteTasa} montos están`} en dólares y falta la tasa: no suman.`);
   return partes.join(" ");
 }
 
+/** Lo que se queda en el activo al año: se reinvierte, se valoriza, o pierde valor. */
+function textoCrece(a, fm) {
+  if (a.crece < -0.5) return `Pierde valor: ${fm(-a.crece)} al año`;
+  if (a.reinvierte > 0.5 && a.valoriza > 0.5) return `Crece ${fm(a.crece)} al año: se reinvierte y se valoriza`;
+  if (a.reinvierte > 0.5) return `Crece ${fm(a.crece)} al año: se reinvierte`;
+  return `Se valoriza ${fm(a.crece)} al año`;
+}
+
 function textoLectura(l, fm) {
-  if (l.tipo === "mejor") return ["Tu plata mejor puesta", `${l.activo} rinde ${pct(l.pct)} al año${l.sobreVara ? `, más que tu vara de ${pct(l.vara)}` : `, aunque menos que tu vara de ${pct(l.vara)}`}.`];
+  if (l.tipo === "mejor") return ["Tu plata mejor puesta", `${l.activo} rinde ${pct(l.pct)} al año${l.deFicha ? ", según la tasa de su ficha" : ""}${l.sobreVara ? `, más que tu vara de ${pct(l.vara)}` : `, aunque menos que tu vara de ${pct(l.vara)}`}.`];
   if (l.tipo === "valor-quieto") return ["Mucho valor, poca renta", `${l.activo} tiene el ${fmtPctEs(l.pctValor, 0).replace("%", " %")} del valor de tus activos y trae el ${fmtPctEs(l.pctEntra, 0).replace("%", " %")} de lo que entra por ellos.`];
   if (l.tipo === "dependencia") return ["Dependes de un solo ingreso", `${l.ingreso} es el ${fmtPctEs(l.pct, 0).replace("%", " %")} de lo que entra por tus activos. Si se frena, se frena esa parte.`];
   return ["Te cuesta tenerlo", `${l.sinIngresos ? `${l.activo} no trae ingresos y le salen ${fm(l.sale)} al año` : `A ${l.activo} le salen ${fm(l.falta)} más de lo que le entra al año`}${l.otros > 0 ? `. Hay ${l.otros} más así` : ""}.`];
@@ -88,7 +102,6 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
   const [filtro, setFiltro] = useState("todos");
   const [pick, setPick] = useState(null);
   const [ultimo, setUltimo] = useState(null); // { texto, previo }
-  const [verSin, setVerSin] = useState(false);
   const [vara, setVara] = useState(null);     // texto mientras se edita; null = sin editar
   const caja = useRef(null);
   const [ancho, setAncho] = useState(0);
@@ -102,9 +115,13 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
 
   const grupos = filtro === "todos" ? e.grupos : e.grupos.filter((g) => g.id === filtro);
   const activos = grupos.flatMap((g) => g.activos);
-  const enfocado = activos.find((a) => a.id === foco) || null;
+  const enfocado = grupos.flatMap((g) => [...g.activos, ...g.quietos]).find((a) => a.id === foco) || null;
+  // Cuánto suma lo que se está viendo: todo, o solo lo del dueño escogido.
+  const deUno = filtro !== "todos" && grupos.length === 1 ? grupos[0] : null;
+  const sm = deUno ? deUno.resumen : e.resumen.total;
+  const porActivos = deUno ? { entra: deUno.entraActivos, sale: deUno.saleActivos } : e.totales;
   const elegido = e.sueltos.find((s) => s.id === pick) || null;
-  const maximo = Math.max(1, ...activos.flatMap((a) => [...a.entra, ...a.sale].map((x) => x.anual)));
+  const maximo = Math.max(1, ...[...activos, ...grupos.map((g) => g.directo).filter(Boolean)].flatMap((a) => [...a.entra, ...a.sale].map((x) => x.anual)));
   const grosor = (anual) => Math.max(2, Math.min(26, Math.round(26 * Math.sqrt(Math.max(0, anual) / maximo) * 10) / 10));
   const enRed = ancho >= ANCHO_RED, anchoNodo = anchoNodoDe(ancho);
 
@@ -121,9 +138,34 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
 
   const cifra = (etq, valor, color = C.text, base = 240) => (
     <div style={{ ...card(), flex: `1 1 ${base}px`, minWidth: 0 }}>
-      <div style={{ ...F.caption, fontWeight: 600, color: C.muted }}>{etq}</div>
+      <div style={rotulo}>{etq}</div>
       <div style={{ ...F.h1, ...tab, color, marginTop: 2 }}>{valor}</div>
     </div>);
+
+  const cuantos = (n, uno, varios) => (n === 1 ? `1 ${uno}` : `${n} ${varios}`);
+  // Un renglón de la suma: qué es a la izquierda, cuánto a la derecha. El último de cada cuenta es el resultado.
+  const renglon = (etq, monto, o = {}) => (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: S.md, minWidth: 0, ...(o.total ? { paddingTop: S.sm, borderTop: `1px solid ${C.border}` } : null) }}>
+      <span style={{ ...(o.total ? F.h2 : F.body), minWidth: 0 }}>{etq}{o.nota ? <span style={{ ...F.body, color: C.subtle }}> · {o.nota}</span> : null}</span>
+      <span style={{ ...(o.total ? F.h1 : F.h2), ...tab, color: o.color || C.text, whiteSpace: "nowrap" }}>{monto}</span>
+    </div>);
+  const cuenta = (titulo, hijos) => (
+    <section style={{ ...card(), flex: "1 1 320px", minWidth: 0, display: "flex", flexDirection: "column", gap: S.sm }}>
+      <h2 style={F.h2}>{titulo}{deUno ? <span style={{ ...F.body, color: C.subtle }}> · solo {deUno.nombre}</span> : null}</h2>
+      {hijos}
+    </section>);
+
+  // Un activo que no mueve plata ni tiene datos de rendimiento: es de su dueño y va con él, en corto.
+  const quieto = (a) => {
+    const sel = foco === a.id, sugerido = elegido && elegido.sugiere === a.id;
+    return (
+      <button type="button" key={a.id} className="fp-eco-banda" data-testid="eco-quieto" aria-pressed={sel} onClick={() => setFoco(sel ? null : a.id)}
+        style={{ boxSizing: "border-box", flex: enRed ? `0 1 ${NODO.anchoActivo}px` : "1 1 100%", minWidth: 0, padding: `${S.md}px ${S.lg}px`, borderRadius: R.lg, border: `1px solid ${sel ? C.text : C.border}`, outline: sugerido ? `2px solid ${C.warn}` : "none", outlineOffset: 2, background: C.surface, color: C.text, textAlign: "left", fontFamily: "inherit", cursor: "pointer", display: "flex", flexDirection: "column", gap: 2, opacity: foco && !sel ? (enRed ? 0.16 : 0.35) : 1 }}>
+        <span style={{ ...F.h2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{a.nombre}</span>
+        <span style={{ ...F.body, ...tab, ...corta }}>Vale {fm(a.valor)}</span>
+        {a.porConectar > 0 && <span><Veredicto texto={`Falta conectar ${a.porConectar}`} color={C.warn} /></span>}
+      </button>);
+  };
 
   const nodo = (n, estilo) => (
     <div key={n.id} title={n.nombre} style={{ boxSizing: "border-box", height: NODO.altoNodo, padding: `${S.xs}px ${S.md}px`, borderRadius: R.md, border: `1px solid ${C.border}`, background: C.surface, display: "flex", flexDirection: "column", justifyContent: "center", minWidth: 0, ...estilo }}>
@@ -139,18 +181,37 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
         <span style={{ ...F.h2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{a.nombre}</span>
         <span style={{ ...F.body, ...corta }}>{deQuien(a)}</span>
         <span style={{ ...F.body, ...tab, ...corta }}>Vale {fm(a.valor)}</span>
-        <span style={{ ...F.body, ...tab, fontWeight: 600, color: a.deja < -0.5 ? C.danger : C.ok, ...corta }}>{a.deja < -0.5 ? `Le faltan ${fm(-a.deja)} al año` : `Deja ${fm(a.deja)} al año`}</span>
-        <span style={{ display: "flex", justifyContent: "space-between", gap: S.sm, alignItems: "center", minWidth: 0 }}>
-          <span style={{ ...F.body, ...tab, fontWeight: 600, color: C.text, ...corta }}>{a.pct != null ? `Rinde ${pct(a.pct)} al año` : "Sin datos de cuánto rinde"}</span>
+        {(a.totalEntra > 0.5 || a.totalSale > 0.5) && <span style={{ ...F.body, ...tab, fontWeight: 600, color: a.deja < -0.5 ? C.danger : C.ok, ...corta }}>{a.deja < -0.5 ? `Le faltan ${fm(-a.deja)} al año` : `Deja ${fm(a.deja)} al año`}</span>}
+        {Math.abs(a.crece) > 0.5 && (
+          <span data-testid="eco-crece" style={{ display: "flex", alignItems: "center", gap: S.sm, minWidth: 0 }}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" style={{ flex: "none" }}>
+              <circle cx="9" cy="9" r="7" style={{ fill: "none", stroke: a.crece > 0 ? C.ok : C.danger, strokeWidth: 3, strokeOpacity: 0.3 }} />
+              {a.crece > 0 && <circle className="fp-eco-flujo" cx="9" cy="9" r="7" style={{ fill: "none", stroke: C.ok, strokeWidth: 3, strokeLinecap: "round", strokeDasharray: "0.1 5.3975" }} />}
+            </svg>
+            <span style={{ ...F.body, ...tab, fontWeight: 600, color: a.crece > 0 ? C.ok : C.danger, ...corta }} title={textoCrece(a, fm)}>{a.crece < -0.5 ? `Pierde valor ${fm(-a.crece)} al año` : a.reinvierte > 0.5 && a.valoriza > 0.5 ? `Crece ${fm(a.crece)} al año` : a.reinvierte > 0.5 ? `Reinvierte ${fm(a.crece)} al año` : `Se valoriza ${fm(a.crece)} al año`}</span>
+          </span>)}
+        <span style={{ display: "flex", justifyContent: "space-between", gap: `${S.xs}px ${S.sm}px`, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
+          <span style={{ ...F.body, ...tab, fontWeight: 600, color: C.text, ...corta }}>{a.pct == null ? "Sin datos de cuánto rinde" : `Rinde ${pct(a.pct)} al año`}</span>
           {s ? <Veredicto texto={s[0]} color={s[1]} /> : a.porConectar > 0 ? <Veredicto texto={`Falta conectar ${a.porConectar}`} color={C.warn} /> : null}
         </span>
       </button>);
   };
 
+  // Lo que entra y sale a nombre del dueño sin pasar por un activo: su nómina, su salario, el arriendo de la casa, una tarjeta.
+  const tarjetaDirecto = (g, estilo) => (
+    <div key={g.directo.id} data-testid="eco-directo" style={{ boxSizing: "border-box", padding: `${S.md}px ${S.lg}px`, borderRadius: R.lg, border: `1px dashed ${C.borderStrong}`, background: C.surface, display: "flex", flexDirection: "column", gap: 2, justifyContent: "center", minWidth: 0, ...estilo }}>
+      <span style={{ ...F.h2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>Directo de {g.nombre}</span>
+      <span style={F.body}>Sin pasar por un activo</span>
+      <span style={{ ...F.body, ...tab, ...corta }}>Entra {fm(g.directo.totalEntra)} al año</span>
+      <span style={{ ...F.body, ...tab, ...corta }}>Sale {fm(g.directo.totalSale)} al año</span>
+      <span style={{ ...F.body, ...tab, fontWeight: 600, color: g.directo.deja < -0.5 ? C.danger : C.ok, ...corta }}>{g.directo.deja < -0.5 ? `Faltan ${fm(-g.directo.deja)} al año` : `Queda ${fm(g.directo.deja)} al año`}</span>
+    </div>);
+
   // ── La red en tres columnas (pantallas anchas) ──
-  const banda = (a) => {
+  const banda = (a, directoDe = null) => {
     const g = geometriaActivo(a, { ...NODO, anchoNodo, ancho, grosor });
     const apagado = foco && foco !== a.id;
+    const centro = (estilo) => (directoDe ? tarjetaDirecto(directoDe, estilo) : tarjetaActivo(a, estilo));
     const linea = (n, k) => (
       <g key={n.id}>
         <path d={n.d} style={{ fill: "none", stroke: COLOR[n.tipo], strokeWidth: n.grosor, strokeLinecap: "round", strokeOpacity: 0.3 }} />
@@ -158,12 +219,13 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
       </g>);
     return (
       <div key={a.id} className="fp-eco-banda" data-testid="eco-banda" style={{ position: "relative", height: g.alto, opacity: apagado ? 0.16 : 1 }}>
-        <svg aria-hidden="true" width={ancho} height={g.alto} style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}>
+        <svg aria-hidden="true" width={ancho} height={g.alto} style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", overflow: "visible" }}>
           {g.entra.map(linea)}{g.sale.map((n, k) => linea(n, k + 5))}
+          {!directoDe && a.crece > 0.5 && <rect className="fp-eco-flujo" x={g.activo.x - 5} y={g.activo.y - 5} width={NODO.anchoActivo + 10} height={NODO.altoActivo + 10} rx={R.xl} style={{ fill: "none", stroke: C.ok, strokeWidth: 3, strokeLinecap: "round", strokeDasharray: "0.1 22", animationDuration: "2.4s" }} />}
         </svg>
         {g.entra.map((n) => nodo(n, { position: "absolute", left: n.x, top: n.y, width: anchoNodo }))}
         {elegido && elegido.sugiere === a.id && <div className="fp-eco-pulso" aria-hidden="true" style={{ position: "absolute", left: g.activo.x - 6, top: g.activo.y - 6, width: NODO.anchoActivo + 12, height: NODO.altoActivo + 12, boxSizing: "border-box", borderRadius: R.xl, border: `2px solid ${C.warn}`, pointerEvents: "none" }} />}
-        {tarjetaActivo(a, { position: "absolute", left: g.activo.x, top: g.activo.y, width: NODO.anchoActivo, height: NODO.altoActivo })}
+        {centro({ position: "absolute", left: g.activo.x, top: g.activo.y, width: NODO.anchoActivo, height: NODO.altoActivo })}
         {g.sale.map((n) => nodo(n, { position: "absolute", left: n.x, top: n.y, width: anchoNodo }))}
       </div>);
   };
@@ -177,12 +239,12 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
       </svg>
       {nodo(n, { flex: "1 1 0" })}
     </div>);
-  const apilado = (a) => (
+  const apilado = (a, directoDe = null) => (
     <div key={a.id} className="fp-eco-banda" data-testid="eco-banda" style={{ display: "flex", flexDirection: "column", gap: S.sm, opacity: foco && foco !== a.id ? 0.35 : 1 }}>
-      {tarjetaActivo(a, { width: "100%", outline: elegido && elegido.sugiere === a.id ? `2px solid ${C.warn}` : "none", outlineOffset: 2 })}
-      {a.entra.length > 0 && <div style={{ ...F.caption, fontWeight: 600, color: C.muted }}>Le entra · {fm(a.totalEntra)} al año</div>}
+      {directoDe ? tarjetaDirecto(directoDe, { width: "100%" }) : tarjetaActivo(a, { width: "100%", outline: elegido && elegido.sugiere === a.id ? `2px solid ${C.warn}` : "none", outlineOffset: 2 })}
+      {a.entra.length > 0 && <div style={{ ...rotulo, ...tab }}>Le entra · {fm(a.totalEntra)} al año</div>}
       {a.entra.map((n) => riel(n, false))}
-      {a.sale.length > 0 && <div style={{ ...F.caption, fontWeight: 600, color: C.muted }}>Le sale · {fm(a.totalSale)} al año</div>}
+      {a.sale.length > 0 && <div style={{ ...rotulo, ...tab }}>Le sale · {fm(a.totalSale)} al año</div>}
       {a.sale.map((n) => riel(n, true))}
     </div>);
 
@@ -191,20 +253,41 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
     <div data-testid="ecosistema" style={{ display: "flex", flexDirection: "column", gap: S.xl, maxWidth: 1280, margin: "0 auto", width: "100%" }}>
       <style>{CSS}</style>
       <div style={{ display: "flex", flexDirection: "column", gap: S.xs }}>
-        <div style={{ ...F.caption, fontWeight: 600, color: C.muted }}>Mi dinero · Ecosistema</div>
+        <div style={rotulo}>Mi dinero · Ecosistema</div>
         <h1 style={F.display}>Así se conecta tu plata</h1>
-        <p style={{ ...F.body, maxWidth: 780 }}>Cada activo con lo que le entra y lo que le sale, en pesos al año. Toca un activo para ver solo su red. Lo que no está conectado queda abajo, y se conecta con un toque.</p>
+        <p style={{ ...F.body, maxWidth: 780 }}>Cada dueño con sus activos y con lo que entra y sale directo a su nombre, en pesos al año. De cada activo: lo que te llega, lo que cuesta y lo que crece adentro. Toca uno para ver solo su red.</p>
       </div>
 
       {vacio ? (
         <div style={{ ...card(), ...F.body }}>Aún no tienes activos en Patrimonio. Cuando registres uno y lo unas a sus ingresos y gastos, aquí verás su red.</div>
       ) : (<>
+        {e.titulares.length > 1 && (
+          <div role="group" aria-label="Ver los activos de" style={{ display: "flex", gap: S.sm, flexWrap: "wrap" }}>
+            {[{ id: "todos", nombre: "Todos" }, ...e.titulares].map((t) => { const on = filtro === t.id; return (
+              <button type="button" key={t.id || "sin"} aria-pressed={on} onClick={() => { setFiltro(t.id); setFoco(null); }} style={{ ...btn(on), borderRadius: R.pill }}>{t.nombre}</button>); })}
+          </div>
+        )}
+
+        <div data-testid="eco-suma" style={{ display: "flex", gap: S.md, flexWrap: "wrap" }}>
+          {cuenta("Lo que tienes hoy", <>
+            {renglon(cuantos(sm.nActivos, "activo", "activos"), fm(sm.activos))}
+            {renglon(sm.nDeudas ? cuantos(sm.nDeudas, "deuda", "deudas") : "Sin deudas", `${sm.deudas > 0.5 ? "−" : ""}${fm(sm.deudas)}`)}
+            {renglon("Patrimonio neto", `${sm.neto < -0.5 ? "−" : ""}${fm(Math.abs(sm.neto))}`, { total: true, color: sm.neto < -0.5 ? C.danger : C.text })}
+            {sm.crece > 0.5 && <div style={{ ...F.body, ...tab }}>Además, {deUno ? "sus" : "tus"} activos crecen adentro {fm(sm.crece)} al año, según sus fichas: lo que se reinvierte y lo que se valoriza. No te llega al bolsillo.</div>}
+          </>)}
+          {cuenta("Lo que se mueve al año", <>
+            {renglon(sm.nIngresos ? cuantos(sm.nIngresos, "ingreso", "ingresos") : "Sin ingresos", fm(sm.ingresos))}
+            {renglon(sm.nGastos ? cuantos(sm.nGastos, "gasto", "gastos") : "Sin gastos", `${sm.gastos > 0.5 ? "−" : ""}${fm(sm.gastos)}`)}
+            {renglon("Cuotas de deudas", `${sm.cuotas > 0.5 ? "−" : ""}${fm(sm.cuotas)}`)}
+            {renglon(sm.queda < -0.5 ? "Faltan" : "Queda", fm(Math.abs(sm.queda)), { total: true, color: sm.queda < -0.5 ? C.danger : C.ok, nota: "antes del impuesto de renta" })}
+            <div style={{ ...F.body, ...tab }}>Por {deUno ? "sus" : "tus"} activos entran {fm(porActivos.entra)} y salen {fm(porActivos.sale)} al año.{sm.sinConectar > 0 ? ` La suma incluye ${sm.sinConectar === 1 ? "una cosa que está" : `${sm.sinConectar} cosas que están`} sin conectar.` : ""}</div>
+          </>)}
+        </div>
+
         <div style={{ display: "flex", gap: S.md, flexWrap: "wrap" }}>
-          {cifra("Entra por tus activos, al año", fm(e.totales.entra), C.ok)}
-          {cifra("Sale por ellos, al año", fm(e.totales.sale), C.danger)}
           {cifra("Sin conectar", e.sueltos.length ? `${e.sueltos.length}` : "Nada", e.sueltos.length ? C.warn : C.ok, 140)}
           <div style={{ ...card(), flex: "1 1 140px", minWidth: 0 }}>
-            <div style={{ ...F.caption, fontWeight: 600, color: C.muted }}>Tu vara para comparar</div>
+            <div style={rotulo}>Tu vara para comparar</div>
             {vara == null ? (
               <div style={{ display: "flex", alignItems: "baseline", gap: S.md, flexWrap: "wrap" }}>
                 <span style={{ ...F.h1, ...tab, marginTop: 2 }}>{pct(e.vara)} al año</span>
@@ -220,13 +303,6 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
           </div>
         </div>
 
-        {e.titulares.length > 1 && (
-          <div role="group" aria-label="Ver los activos de" style={{ display: "flex", gap: S.sm, flexWrap: "wrap" }}>
-            {[{ id: "todos", nombre: "Todos" }, ...e.titulares].map((t) => { const on = filtro === t.id; return (
-              <button type="button" key={t.id || "sin"} aria-pressed={on} onClick={() => { setFiltro(t.id); setFoco(null); }} style={{ ...btn(on), borderRadius: R.pill }}>{t.nombre}</button>); })}
-          </div>
-        )}
-
         <div data-testid="eco-lectura" style={{ ...card(), display: "flex", flexWrap: "wrap", gap: `${S.sm}px ${S.lg}px`, alignItems: "center" }}>
           <div style={{ ...F.body, color: C.text, flex: "1 1 320px", minWidth: 0 }}>
             {enfocado ? (<><b>{enfocado.nombre}{enfocado.salud ? ` · ${SALUD[enfocado.salud][0]}` : ""}.</b> {lecturaDeActivo(enfocado, e, fm)}</>) : "Toca un activo para ver solo su red: cuánto vale, cuánto le entra, cuánto le sale y cuánto rinde."}
@@ -240,10 +316,10 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
         </div>
 
         <div style={{ ...card(), minWidth: 0 }}><div ref={caja} style={{ display: "flex", flexDirection: "column", gap: enRed ? S.xxl : S.xl, minWidth: 0 }}>
-          {activos.length === 0 && <div style={F.body}>{filtro === "todos" ? "Ningún activo tiene ingresos, gastos o deudas conectados todavía." : "Este titular no tiene activos con algo conectado."}</div>}
-          {enRed && activos.length > 0 && (
-            <div aria-hidden="true" style={{ position: "relative", height: 16 }}>
-              {[["Lo que entra", 0], ["Tus activos", Math.round((ancho - NODO.anchoActivo) / 2)], ["Lo que sale", ancho - anchoNodo]].map(([t, x]) => <span key={t} style={{ ...F.caption, fontWeight: 600, color: C.muted, position: "absolute", left: x, top: 0 }}>{t}</span>)}
+          {grupos.length === 0 && <div style={F.body}>Aún no hay ingresos, gastos ni deudas registrados para dibujar.</div>}
+          {enRed && grupos.length > 0 && (
+            <div aria-hidden="true" style={{ position: "relative", height: S.xl }}>
+              {[["Lo que entra", 0], ["Por dónde pasa", Math.round((ancho - NODO.anchoActivo) / 2)], ["Lo que sale", ancho - anchoNodo]].map(([t, x]) => <span key={t} style={{ ...F.h2, position: "absolute", left: x, top: 0, whiteSpace: "nowrap" }}>{t}</span>)}
             </div>
           )}
           {ancho > 0 && grupos.map((g) => (
@@ -251,11 +327,17 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: `${S.xs}px ${S.lg}px`, flexWrap: "wrap", paddingBottom: S.sm, borderBottom: `1px solid ${C.border}` }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: S.sm, flexWrap: "wrap", minWidth: 0 }}>
                   <h2 style={F.h1}>{g.nombre}</h2>
-                  <span style={F.body}>{TIPO_TITULAR[g.tipo]} · {g.activos.length === 1 ? "1 activo" : `${g.activos.length} activos`}</span>
+                  <span style={{ ...F.body, ...tab }}>{TIPO_TITULAR[g.tipo]}{g.activos.length + g.quietos.length ? ` · ${cuantos(g.activos.length + g.quietos.length, "activo vale", "activos valen")} ${fm(g.valor)}` : ""}</span>
                 </div>
-                <div style={{ ...F.body, ...tab }}>Entra {fm(g.entra)} · sale {fm(g.sale)} · <b style={{ color: g.deja < -0.5 ? C.danger : C.text }}>{g.deja < -0.5 ? `faltan ${fm(-g.deja)}` : `deja ${fm(g.deja)}`}</b> al año</div>
+                <div style={{ ...F.body, ...tab }}>Entra {fm(g.entra)} · sale {fm(g.sale)} · <b style={{ color: g.deja < -0.5 ? C.danger : C.text }}>{g.deja < -0.5 ? `faltan ${fm(-g.deja)}` : `queda ${fm(g.deja)}`}</b> al año</div>
               </div>
               {g.activos.map((a) => (enRed ? banda(a) : apilado(a)))}
+              {g.directo && (enRed ? banda(g.directo, g) : apilado(g.directo, g))}
+              {g.quietos.length > 0 && (
+                <div data-testid="eco-quietos" style={{ display: "flex", flexDirection: "column", gap: S.sm }}>
+                  <div style={{ ...rotulo, ...tab, textAlign: enRed ? "center" : "left" }}>{g.quietos.length === 1 ? "1 activo sin movimiento al mes · vale" : `${g.quietos.length} activos sin movimiento al mes · valen`} {fm(g.quietos.reduce((t, a) => t + a.valor, 0))}</div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: S.md, justifyContent: "center" }}>{g.quietos.map(quieto)}</div>
+                </div>)}
             </section>))}
         </div></div>
 
@@ -270,11 +352,11 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
                 </button>); })}
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: `${S.sm}px ${S.xl}px` }}>
-              {[["sano", "Rinde más que tu vara y se sostiene solo."], ["vigilar", "Se sostiene solo, pero rinde menos que tu vara."], ["cuesta", "Le sale más de lo que le entra."]].map(([k, t]) => (
+              {[["sano", "Rinde más que tu vara y se sostiene solo."], ["vigilar", "Se sostiene solo, pero rinde menos que tu vara."], ["cuesta", "Le sale más de lo que le entra."], ["uso", "Un carro o algo que usas: cuesta, y no se mide contra la vara."]].map(([k, t]) => (
                 <div key={k} style={{ display: "flex", gap: S.sm, alignItems: "center" }}><Veredicto texto={SALUD[k][0]} color={SALUD[k][1]} /><span style={F.body}>{t}</span></div>))}
             </div>
             {e.sueltos.length > 0 && <div style={{ ...F.body, color: C.warn }}>Hay {e.sueltos.length === 1 ? "una cosa" : `${e.sueltos.length} cosas`} sin conectar: estas lecturas pueden cambiar cuando las conectes.</div>}
-            <div style={F.caption}>«Rinde» es la misma cifra de Patrimonio: lo que deja más su valorización, sobre lo que vale hoy. La vara la pones tú. Son lecturas de tus datos, no recomendaciones de inversión.</div>
+            <div style={F.body}>«Rinde» es la misma cifra de Patrimonio: lo que deja más su valorización, sobre lo que vale hoy. La vara la pones tú. Son lecturas de tus datos, no recomendaciones de inversión.</div>
           </section>
         )}
 
@@ -315,29 +397,6 @@ function Vista({ user, fm, onAplicar, onAbrirActivo, onGuardarVara }) {
           <ConexionesPorRevisar user={user} fm={fm} onAplicar={onAplicar} onAbrirActivo={onAbrirActivo} excluir={["suelto"]} titulo="Otras cosas por revisar" />
         </Suspense>
 
-        {e.sinConexion.length > 0 && (
-          <section style={{ ...card(), display: "flex", flexDirection: "column", gap: S.sm }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: S.md, alignItems: "center", flexWrap: "wrap" }}>
-              <div style={{ minWidth: 0 }}>
-                <h2 style={F.h2}>{e.sinConexion.length === 1 ? "1 activo sin nada conectado" : `${e.sinConexion.length} activos sin nada conectado`}</h2>
-                <div style={F.body}>No tienen ingresos, gastos ni deudas unidos. Valen {fm(e.sinConexion.reduce((t, a) => t + a.valor, 0))}.</div>
-              </div>
-              <button type="button" aria-expanded={verSin} onClick={() => setVerSin(!verSin)} style={btn(false)}>{verSin ? "Ocultar" : "Verlos"}</button>
-            </div>
-            {verSin && e.sinConexion.map((a) => (
-              <div key={a.id} style={{ display: "flex", justifyContent: "space-between", gap: S.md, alignItems: "center", flexWrap: "wrap", paddingTop: S.sm, borderTop: `1px solid ${C.border}` }}>
-                <div style={{ minWidth: 0, flex: "1 1 220px" }}>
-                  <div style={{ ...F.h3, ...corta }}>{a.nombre}</div>
-                  <div style={{ ...F.body, ...tab }}>{deQuien(a)} · vale {fm(a.valor)}{a.pct != null ? ` · rinde ${pct(a.pct)} al año` : ""}</div>
-                </div>
-                {onAbrirActivo && <button type="button" onClick={() => onAbrirActivo(a.id)} style={enlace}>Abrir su ficha</button>}
-              </div>))}
-          </section>
-        )}
-
-        {(e.fuera.entra > 0.5 || e.fuera.sale > 0.5) && (
-          <div style={F.body}>Además, al año te entran {fm(e.fuera.entra)} y te salen {fm(e.fuera.sale)} que no son de un activo (un salario, el mercado, una tarjeta). No van en esta red.</div>
-        )}
       </>)}
     </div>
   );
