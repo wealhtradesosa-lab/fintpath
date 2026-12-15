@@ -447,7 +447,11 @@ function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
                   <div style={{ fontSize: 14, color: x.tipo === "noRenta" ? C.muted : C.text }}>{x.nombre}</div>
                   {x.tipo === "noRenta"
                     ? <div style={F.caption}>Dividendos no gravados: se declaran, no suman a la renta</div>
-                    : (() => { const f = fuenteRetencion(x, e.nat, e.retTasas?.[x.id], e.retCtx); return <div data-testid="er-retencion-origen" style={{ ...F.caption, lineHeight: 1.45 }}>Retención {mm(f.valor)} · {textoRetencion(f)}</div>; })()}
+                    : (() => { const f = fuenteRetencion(x, e.nat, e.retTasas?.[x.id], e.retCtx); return (
+                      <div data-testid="er-retencion-origen" style={{ marginTop: 4, lineHeight: 1.45 }}>
+                        <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: 999, background: Cα.accent15, color: C.text, fontSize: 12, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{f.origen === "tuya" ? "Retención" : "Retención estimada"}: {mm(f.valor)}</span>
+                        <div style={F.caption}>{textoRetencion(f)}</div>
+                      </div>); })()}
                 </div>
                 <div style={{ fontSize: 14, fontVariantNumeric: "tabular-nums" }}>{mm(x.monto)}</div>
                 {x.tipo !== "noRenta" && <div style={{ flex: "0 1 170px" }}><Campo label="¿Quién te paga?">
@@ -455,7 +459,7 @@ function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
                     <option value="empresa">Una empresa o plataforma</option>
                     <option value="personas">Personas o huéspedes</option>
                   </select></Campo></div>}
-                {x.tipo !== "noRenta" && <div style={{ flex: "0 1 200px" }}><Campo label="Retención real (si la sabes)"><Plata value={x.retencion} onChange={(v) => upd(x.id, { retencion: v })} /></Campo></div>}
+                {x.tipo !== "noRenta" && <div style={{ flex: "0 1 200px" }}><Campo label="Retención real (si la sabes)"><Plata value={x.retencion} placeholder={`${mm(retencionDeFila({ ...x, retencion: "" }, e.nat, e.retTasas?.[x.id], e.retCtx))} estimada`} onChange={(v) => upd(x.id, { retencion: v })} /></Campo></div>}
               </div>
             ))}
             {gastos.length > 0 && <div style={{ ...F.label, marginTop: 8 }}>Gastos conectados · marca si son deducibles</div>}
@@ -467,6 +471,7 @@ function ListaPorActivo({ e, r, u, onChange, onNavigate }) {
               </div>
             ))}
             {fila(<b>Deja para el impuesto</b>, <b>{mm(Math.max(0, entra - sale))}</b>)}
+            {fila("Te retienen en el año (se resta al declarar)", mm(filas.reduce((t, x) => t + retencionDeFila(x, e.nat, e.retTasas?.[x.id], e.retCtx), 0)), C.muted)}
           </div>
         );
       })}
@@ -1015,7 +1020,7 @@ function Lista2026({ e, r, registrados, onChange, activoDe = () => "" }) {
             {/* 14-dic-2026: en sociedades, la retención que le practican a cada ingreso (se resta del impuesto y baja el anticipo). */}
             {x.tipo !== "noRenta" ? (
               <Campo label="Retención que te hacen (en el año)" ayuda="La que te descuentan al pagarte. Se resta del impuesto al declarar y baja el anticipo.">
-                <Plata value={x.retencion} onChange={(v) => upd(x.id, { retencion: v })} />
+                <Plata value={x.retencion} placeholder={`${mm(retencionDeFila({ ...x, retencion: "" }, e.nat, e.retTasas?.[x.id], e.retCtx))} estimada`} onChange={(v) => upd(x.id, { retencion: v })} />
                 {(x.retencion == null || x.retencion === "") && retencionDeFila(x, e.nat, e.retTasas?.[x.id], e.retCtx) > 0
                   ? <span data-testid="er-retencion-tipica" style={{ ...F.caption, color: C.muted }}>{mm(retencionDeFila(x, e.nat, e.retTasas?.[x.id], e.retCtx))} · {textoRetencion(fuenteRetencion(x, e.nat, e.retTasas?.[x.id], e.retCtx))}</span>
                   : (x.retencion == null || x.retencion === "") ? <span style={{ ...F.caption, color: C.muted }}>Escribe la que te hacen, si te hacen.</span> : null}
