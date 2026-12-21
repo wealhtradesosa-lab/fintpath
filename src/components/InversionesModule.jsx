@@ -5,7 +5,7 @@ import AporteInversionModal from "./AporteInversionModal";
 import { Interruptor, Pencil, Trash2, MenuFila } from "./Iconos.jsx";
 import { fmtTasaEs } from "../lib/formato.js";
 import { fmtPctEs, inflacionGlobal } from "../lib/metrics.js";
-import { rentabilidadActivos } from "../lib/rentabilidadActivo.js";
+import { rentabilidadActivos, rentaBrutaAnual, rentaBrutaPct, tasaDesdeRenta } from "../lib/rentabilidadActivo.js";
 import RentabilidadActivos from "./RentabilidadActivos";
 import MapaPatrimonio from "./infografia/MapaPatrimonio";
 import ConcentracionActivos from "./infografia/ConcentracionActivos";
@@ -252,13 +252,24 @@ function PlanDelActivo({ form, setForm }) {
 
 // 9-dic-2026 (Santiago: "uno casi que debería poder abrir el activo y ver qué conexiones tiene con ingresos, deudas o gastos;
 // así el sistema asocia y entiende"). Lo unido al activo, cuándo cuenta, y lo suelto que parece suyo para conectarlo con un toque.
-function ConexionesDelActivo({ user, deudas, activoId, onConectar, onInicio }) {
+export function ConexionesDelActivo({ user, deudas, activoId, onConectar, onInicio }) {
   const c = conexionesActivo(user || {}, deudas || [], activoId);
   // 9-dic-2026 (Santiago: "donde sea uno esté, por ejemplo en activos, me permita relacionar un gasto existente o un ingreso
   // existente, y poner fechas de inicio"). Conectar cualquier cosa que ya tienes (no solo lo que se parece por el nombre) y
   // decir desde qué año cuenta.
-  const disp = disponiblesParaConectar(user || {}, deudas || [], activoId);
+  const dispTodo = disponiblesParaConectar(user || {}, deudas || [], activoId);
   const [elige, setElige] = useState(""); const [empieza, setEmpieza] = useState("");
+  // 14-dic-2026 (Santiago: «muy difícil en un listado tan grande ubicar los ítems… a medida que se van asociando a activos la
+  // lista debería ir disminuyendo… solo se ven los que faltan por asociar»). Por defecto solo lo que no está en ningún activo;
+  // lo que está en otro activo se ve a pedido (y se puede mover). Buscador por nombre o categoría.
+  const [verOtros, setVerOtros] = useState(false); const [busca, setBusca] = useState("");
+  const sinTilde = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const coincide = (x) => !busca.trim() || sinTilde(`${x.nombre} ${x.cat || ""}`).includes(sinTilde(busca.trim()));
+  const filtra = (l) => l.filter((x) => (verOtros || !x.donde) && coincide(x));
+  const disp = { ingresos: filtra(dispTodo.ingresos), gastos: filtra(dispTodo.gastos), deudas: filtra(dispTodo.deudas) };
+  const nEnOtro = [...dispTodo.ingresos, ...dispTodo.gastos, ...dispTodo.deudas].filter((x) => x.donde).length;
+  const nTodo = dispTodo.ingresos.length + dispTodo.gastos.length + dispTodo.deudas.length;
+  const nDisp = disp.ingresos.length + disp.gastos.length + disp.deudas.length;
   const hoyA = new Date().getFullYear(), aniosIni = Array.from({ length: 11 }, (_, k) => hoyA + k);
   const selIni = (v, on, id) => <select id={id} value={v || ""} onChange={(e) => on(e.target.value)} aria-label="Empieza" style={{ background: T.bg2 || T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, color: T.txt, fontSize: 12, padding: "4px 6px" }}>
     {aniosIni.map((a) => <option key={a} value={a === hoyA ? "" : String(a)}>{a === hoyA ? "Desde hoy" : `Desde ${a}`}</option>)}</select>;
@@ -284,20 +295,27 @@ function ConexionesDelActivo({ user, deudas, activoId, onConectar, onInicio }) {
       {grupo("Ingresos", c.ingresos.map((x) => fila("i" + x.k, nom(x.nombre, x.cuando, x.apagado), <><span style={{ fontSize: 13, color: T.green }}>{plata(x.mensual, x.moneda)}/mes</span>{!x.dePatrimonio && onInicio ? selIni(x.desdeAnio, (v) => onInicio("ingreso", { k: x.k }, v)) : null}</>, quitar("ingreso", { k: x.k }, x.dePatrimonio))), "Ninguno.")}
       {grupo("Gastos", c.gastos.map((x) => fila("g" + x.cat + x.idx, nom(x.nombre, x.cuando, x.apagado), <><span style={{ fontSize: 13, color: T.red }}>−{plata(x.mensual, x.moneda)}/mes</span>{!x.dePatrimonio && onInicio ? selIni(x.desdeAnio, (v) => onInicio("gasto", { cat: x.cat, idx: x.idx }, v)) : null}</>, quitar("gasto", { cat: x.cat, idx: x.idx }, x.dePatrimonio))), "Ninguno.")}
       {grupo("Deudas", c.deudas.map((x) => fila("d" + x.k, nom(x.nombre, `saldo ${plata(x.saldo, x.moneda)}`), <span style={{ fontSize: 13, color: T.red }}>−{plata(x.cuota, x.moneda)}/mes</span>, quitar("deuda", { k: x.k }, false))), "Ninguna.")}
-      {onConectar && (disp.ingresos.length + disp.gastos.length + disp.deudas.length) > 0 ? (
-        <div style={{ marginTop: 6, paddingTop: 8, borderTop: `1px dashed ${T.border}` }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 6 }}>Vincular un ingreso, gasto o deuda que ya tienes registrado</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+      {onConectar && nTodo > 0 ? (
+        <div id="inv-vincular" style={{ marginTop: 6, paddingTop: 8, borderTop: `1px dashed ${T.border}` }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: T.txt2, marginBottom: 4 }}>Vincular un ingreso, gasto o deuda que ya tienes registrado</div>
+          {(c.ingresos.length + c.gastos.length + c.deudas.length) > 0 && <div data-testid="inv-ya-vinculados" style={{ fontSize: 12, color: T.txt3, marginBottom: 6, lineHeight: 1.5 }}>
+            Ya vinculados a este activo: {[...c.ingresos, ...c.gastos, ...c.deudas].map((x) => x.nombre).join(" · ")}</div>}
+          <input id="inv-conectar-busca" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nombre o categoría (ej. macarena, predial)" aria-label="Buscar qué vincular"
+            style={{ width: "100%", boxSizing: "border-box", marginBottom: 8, background: T.bg2 || T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, color: T.txt, fontSize: 13, padding: "8px 10px" }} />
+          {nDisp === 0 ? <div style={{ fontSize: 12, color: T.txt3, padding: "2px 0 6px" }}>{busca.trim() ? "Nada coincide con lo que buscas" : "No queda nada suelto por asociar"}{!verOtros && nEnOtro > 0 ? " entre lo que no está en ningún activo." : "."}</div> : null}
+          <div style={{ display: nDisp ? "flex" : "none", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
             <select id="inv-conectar-elige" value={elige} onChange={(e) => setElige(e.target.value)} style={{ flex: "1 1 220px", minWidth: 0, background: T.bg2 || T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, color: T.txt, fontSize: 13, padding: "8px 10px" }}>
-              <option value="">Elige un ingreso, gasto o deuda…</option>
-              {disp.ingresos.length ? <optgroup label="Ingresos">{disp.ingresos.map((x) => <option key={"i" + x.k} value={`i|${x.k}`}>{x.nombre} · {plata(x.mensual, x.moneda)}/mes{x.donde ? ` · ${x.donde}` : ""}{x.apagado ? " · inactivo" : ""}</option>)}</optgroup> : null}
-              {disp.gastos.length ? <optgroup label="Gastos">{disp.gastos.map((x) => <option key={"g" + x.cat + x.idx} value={`g|${x.cat}|${x.idx}`}>{x.nombre} ({x.cat}) · {plata(x.mensual, x.moneda)}/mes{x.donde ? ` · ${x.donde}` : ""}{x.apagado ? " · inactivo" : ""}</option>)}</optgroup> : null}
-              {disp.deudas.length ? <optgroup label="Deudas">{disp.deudas.map((x) => <option key={"d" + x.k} value={`d|${x.k}`}>{x.nombre} · cuota {plata(x.cuota, x.moneda)}{x.donde ? ` · ${x.donde}` : ""}</option>)}</optgroup> : null}
+              <option value="">{verOtros ? `Elige (${nDisp})…` : `Elige entre los ${nDisp} que faltan por asociar…`}</option>
+              {disp.ingresos.length ? <optgroup label="Ingresos">{disp.ingresos.map((x) => <option key={"i" + x.k} value={`i|${x.k}`} style={x.donde ? { color: "#888" } : undefined}>{x.nombre} · {plata(x.mensual, x.moneda)}/mes{x.donde ? ` · ${x.donde}` : ""}{x.apagado ? " · inactivo" : ""}</option>)}</optgroup> : null}
+              {disp.gastos.length ? <optgroup label="Gastos">{disp.gastos.map((x) => <option key={"g" + x.cat + x.idx} value={`g|${x.cat}|${x.idx}`} style={x.donde ? { color: "#888" } : undefined}>{x.nombre} ({x.cat}) · {plata(x.mensual, x.moneda)}/mes{x.donde ? ` · ${x.donde}` : ""}{x.apagado ? " · inactivo" : ""}</option>)}</optgroup> : null}
+              {disp.deudas.length ? <optgroup label="Deudas">{disp.deudas.map((x) => <option key={"d" + x.k} value={`d|${x.k}`} style={x.donde ? { color: "#888" } : undefined}>{x.nombre} · cuota {plata(x.cuota, x.moneda)}{x.donde ? ` · ${x.donde}` : ""}</option>)}</optgroup> : null}
             </select>
             {elige && !elige.startsWith("d|") ? selIni(empieza, setEmpieza, "inv-conectar-empieza") : null}
             <button type="button" disabled={!elige} onClick={conectarElegido} style={{ background: elige ? T.green : "transparent", color: elige ? "#000" : T.txt3, border: `1px solid ${elige ? T.green : T.border}`, borderRadius: 8, minHeight: 36, padding: "0 14px", fontSize: 13, fontWeight: 600, cursor: elige ? "pointer" : "default" }}>Vincular</button>
           </div>
           {elige && disp[elige[0] === "i" ? "ingresos" : elige[0] === "g" ? "gastos" : "deudas"].find((x) => (elige[0] === "g" ? `g|${x.cat}|${x.idx}` : `${elige[0]}|${x.k}`) === elige)?.donde ? <div style={{ fontSize: 12, color: T.txt3, marginTop: 4 }}>Se vincula a este activo y deja de estar vinculado al otro.</div> : null}
+          {nEnOtro > 0 && <button type="button" id="inv-ver-otros" onClick={() => { setVerOtros((v) => !v); setElige(""); }} style={{ ...lnk, marginTop: 6 }}>
+            {verOtros ? "Ocultar los que ya están en otro activo" : (nEnOtro === 1 ? "Ver también el que ya está en otro activo (para moverlo)" : `Ver también los ${nEnOtro} que ya están en otro activo (para moverlos)`)}</button>}
         </div>
       ) : null}
       {nSueltos > 0 && onConectar ? (
@@ -422,9 +440,16 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
   // stock · flujo mensual · flujo anual — para que el ojo busque siempre en el
   // mismo lugar. Acá el flujo es lo que RINDE el patrimonio: se veía cuánto
   // vale, no cuánto produce, que es la otra mitad del dato.
-  // Solo suma activos con tasa cargada: una propiedad sin rendimiento
+  // Solo suma activos con renta: una propiedad sin rendimiento
   // declarado no rinde 0%, simplemente no se sabe, y no se inventa.
-  const rendimientoAnual = activos.reduce((s, i) => s + getVA(i, trm) * ((Number(i.tasa) || 0) / 100), 0);
+  // 15-dic-2026: salía «Renta bruta al mes $71.044.940.793» porque se multiplicaba el valor por la tasa guardada, y la de una
+  // casa en dólares con arriendo en pesos estaba mal sacada (43.238 %). Ahora es la misma regla de «¿Cuánto te rinde cada
+  // activo?» y del Ecosistema: lo conectado en Ingresos; sin nada conectado, la tasa de la ficha.
+  const rendimientoAnual = activos.reduce((s, i) => s + rentaBrutaAnual(i, getVA(i, trm), rentaPorActivo[i.id]), 0);
+  // En «Monto fijo», el % del activo sale del monto y del valor, cada uno en su moneda.
+  const tasaDeForm = (f) => { const t = tasaDesdeRenta({ rentaMensual: parseFloat(f.renta), rentaMoneda: f.rentaMoneda || "COP", valor: parseFloat(f.va), valorMoneda: f.moneda || "COP", trm }); return t == null ? "" : t.toFixed(1); };
+  const esMontoFijo = (f) => f.genera === "si" && (f.modo || "fijo") === "fijo" && !f.unidades;
+  const conTasaAlDia = (f) => (esMontoFijo(f) && parseFloat(f.renta) > 0 ? { ...f, tasa: tasaDeForm(f) } : f);
 
 
   // 27-sep-2026 (Santiago: "¿cuál es el objetivo de poder elegir todos los
@@ -537,7 +562,9 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
     if (!guardEdit(role)) return;
     if (!form.genera) { setForm((p) => ({ ...p, _faltaGenera: true })); try { document.getElementById("inv-genera")?.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {} return; }
     const va = Math.abs(parseFloat(form.va)) || 0;
-    const tasa = parseFloat(form.tasa) || 0;
+    // En «Monto fijo» el % se vuelve a sacar al guardar, con el monto y el valor en la misma moneda: así un activo que
+    // quedó con un % mal sacado (valor en dólares, arriendo en pesos) se corrige con solo abrirlo y guardarlo.
+    const tasa = esMontoFijo(form) && parseFloat(form.renta) > 0 ? Number(tasaDeForm({ ...form, va: String(va) })) || 0 : parseFloat(form.tasa) || 0;
     // ALERTA ANTI-TYPO (20-jul-2026, Santiago): Puerto Madero quedó guardado
     // con $11.7M en vez de $11.7B → "ganancia" de −$4.5B. Si el valor actual
     // implica una pérdida >90% vs el costo, casi siempre faltan ceros.
@@ -698,7 +725,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                   <span style={{ width: 6, height: 6, borderRadius: 3, background: "#ff5000", flexShrink: 0 }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 12, color: T.txt, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {inv.n || "(sin nombre)"} <span style={{ color: T.txt3, fontWeight: 400, fontFamily: "monospace" }}>· valor {fm(inv.v || 0)}</span>
+                      {inv.n || "(sin nombre)"} <span style={{ color: T.txt3, fontWeight: 400, fontFamily: "monospace" }}>· valor {fm(getVA(inv, trm))}</span>
                     </div>
                     <div style={{ fontSize: 11, color: T.txt3, lineHeight: 1.4, marginTop: 2 }}>Asígnale un propietario para atribuir los rendimientos correctamente</div>
                   </div>
@@ -861,7 +888,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                       {inv.revisarFiscal && (
                         <div onClick={() => openEdit(inv)} style={{ fontSize: 11, fontWeight: 700, color: "#f59e0b", cursor: "pointer", marginBottom: 2 }}>Revisa: ¿qué tipo de inversión es? Elígelo para que tu renta quede bien calculada</div>
                       )}
-                      <div style={{ fontSize: 12, color: T.txt3 }}>{[loc, tipo, inv.tasa ? "renta " +fmtTasaEs(inv.tasa)+" anual" : "", inv.venceAnio ? `vence ${MES_CORTO[Number(inv.venceMes) || 12]} ${inv.venceAnio}` : ""].filter(Boolean).join(" • ")}</div>
+                      <div style={{ fontSize: 12, color: T.txt3 }}>{[loc, tipo, (() => { const r = rentaBrutaPct(inv, getVA(inv, trm), rentaPorActivo[inv.id]); return r > 0 ? "renta " + fmtTasaEs(Math.round(r * 10) / 10) + " anual" : ""; })(), inv.venceAnio ? `vence ${MES_CORTO[Number(inv.venceMes) || 12]} ${inv.venceAnio}` : ""].filter(Boolean).join(" • ")}</div>
                       {(()=>{
                         if(!inv.owner || inv.owner==="") return null;
                         if(inv.owner==="na") return <div style={{fontSize:11,color:"var(--fp-txt3)",marginTop:2}}>N/A</div>;
@@ -949,8 +976,8 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                   <div style={{ fontSize: 11, color: "var(--fp-txt3)", marginTop: 4, lineHeight: 1.5 }}>Solo la construcción se deprecia fiscalmente (Art. 131 ET). El terreno no. Típico urbano: 30%. Si es una finca o lote con poca construcción, puede ser 80%+.</div>
                 </details>
               )}
-              <In l="¿En qué moneda está el valor?" value={form.moneda || "COP"} onChange={(v) => setForm((p) => ({ ...p, moneda: v }))} options={[{v:"COP",l:"COP (pesos)"},{v:"USD",l:"USD (se convierte a la TRM)"}]} />
-              <In l="¿Cuánto vale hoy?" value={form.va} onChange={(v) => setForm((p) => ({ ...p, va: v }))} type="number" placeholder="0" />
+              <In l="¿En qué moneda está el valor?" value={form.moneda || "COP"} onChange={(v) => setForm((p) => conTasaAlDia({ ...p, moneda: v }))} options={[{v:"COP",l:"COP (pesos)"},{v:"USD",l:"USD (se convierte a la TRM)"}]} />
+              <In l="¿Cuánto vale hoy?" value={form.va} onChange={(v) => setForm((p) => conTasaAlDia({ ...p, va: v }))} type="number" placeholder="0" />
               <In l="¿Cuánto te costó?" value={form.vc} onChange={(v) => setForm((p) => ({ ...p, vc: v }))} type="number" placeholder="0" />
               {/* 6-dic-2026 (Santiago: "al poner un activo poder poner valor de compra, valor registrado en la declaración y posible valor de venta,
                   para estimar siempre la ganancia ocasional"). El costo fiscal (opcional) es el que usa el impuesto por vender; si no está, el de compra. */}
@@ -1022,8 +1049,8 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                     {[["fijo", ["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo) ? "Arriendo: $ al mes" : "Monto fijo: $ al mes"],["tasa","Rendimiento: % anual sobre el valor"]].map(([v,l]) => <button key={v} type="button" onClick={() => setForm((p) => ({ ...p, modo: v }))} style={{flex:1,padding:"8px 10px",borderRadius:10,cursor:"pointer",fontSize:12,fontWeight:600,border:`1px solid ${(form.modo||"fijo")===v?T.blue:T.border}`,background:(form.modo||"fijo")===v?"rgba(59,130,246,0.12)":"transparent",color:(form.modo||"fijo")===v?T.blue:T.txt2}}>{l}</button>)}
                   </div>
                   {(form.modo||"fijo") === "fijo" ? (
-                    <><div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:8}}><In l={["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo) ? "Valor del ingreso por renta al mes, sin deducciones" : "Valor del ingreso al mes, sin deducciones"} value={form.renta} onChange={(v) => { const va=parseFloat(form.va)||0; const newTasa=va>0&&v?((parseFloat(v)*12/va)*100).toFixed(1):""; setForm((p) => ({ ...p, renta: v, tasa: newTasa, rentaOrigen: "derivada", tasaLegacy: false })); }} type="number" placeholder="Ej: 20.000.000" />
-                      <In l="Moneda de la renta" value={form.rentaMoneda || "COP"} onChange={(v) => setForm((p) => ({ ...p, rentaMoneda: v }))} options={[{v:"COP",l:"Pesos"},{v:"USD",l:"Dólares"}]} /></div>
+                    <><div style={{display:"grid",gridTemplateColumns:"2fr 1fr",gap:8}}><In l={["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo) ? "Valor del ingreso por renta al mes, sin deducciones" : "Valor del ingreso al mes, sin deducciones"} value={form.renta} onChange={(v) => setForm((p) => { const n = { ...p, renta: v, rentaOrigen: "derivada", tasaLegacy: false }; return { ...n, tasa: tasaDeForm(n) }; })} type="number" placeholder="Ej: 20.000.000" />
+                      <In l="Moneda de la renta" value={form.rentaMoneda || "COP"} onChange={(v) => setForm((p) => conTasaAlDia({ ...p, rentaMoneda: v }))} options={[{v:"COP",l:"Pesos"},{v:"USD",l:"Dólares"}]} /></div>
                     {["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo) && <div style={{fontSize:11,color:T.txt3,marginTop:-4,marginBottom:10,lineHeight:1.5}}>Escribe el arriendo completo, antes de pagar la hipoteca y la administración. La hipoteca va en Deudas y la administración, el predial y el seguro en Gastos, ligados a este activo: el sistema los descuenta solo y abajo te muestra lo que te queda.</div>}
                     {(form.rentaMoneda || "COP") === "USD" && parseFloat(form.renta) > 0 && <div style={{fontSize:12,color:T.txt2,marginTop:-4,marginBottom:10}}>≈ ${Math.round((parseFloat(form.renta) || 0) * (trm || 0)).toLocaleString("es-CO")} pesos al mes (TRM ${Math.round(trm || 0).toLocaleString("es-CO")}). Si escribiste pesos, cambia la moneda a Pesos.</div>}
                     </>

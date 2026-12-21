@@ -144,7 +144,11 @@ export function impuestosPorAnio(user, r, r0, { estimar, estHoy = null, cfg = {}
   // nuevo paga lo que dice el motor con las tablas de hoy, y la diferencia que ya existe hoy se conserva.
   const dImp = {}, dRet = {}; let calibrado = false;
   ((estHoy && estHoy.detalle) || []).forEach((d) => { const m = ((motorHoy && motorHoy.detalle) || []).find((q) => q.name === d.name); if (!m) return;
-    dImp[d.name] = bruto(d) - bruto(m); dRet[d.name] = n(d.reteN) - n(m.reteN); if (Math.abs(dImp[d.name]) > 1 || Math.abs(dRet[d.name]) > 1) calibrado = true; });
+    // 14-dic-2026 (Santiago: «10 MM al mes de impuestos… esto está muy loco»). La retención de los años que vienen sale de
+    // cada ingreso (salario por franjas, arriendo 3,5 %, intereses 7 % o la tasa que la persona puso), no de la diferencia con
+    // la última declaración: esa diferencia arrastraba la retención de un salario de 2025 mucho más alto. El impuesto sí se
+    // sigue calibrando.
+    dImp[d.name] = bruto(d) - bruto(m); dRet[d.name] = 0; if (Math.abs(dImp[d.name]) > 1 || Math.abs(dRet[d.name]) > 1) calibrado = true; });
   const anioDe = (t) => new Date().getFullYear() + t - 1;
   const ref = estHoy || motorHoy;
   let saldoAnterior = ((ref && ref.detalle) || []).reduce((s, d) => s + Math.max(0, bruto(d) - n(d.reteN)), 0); // el saldo que se paga este año (plata de hoy)

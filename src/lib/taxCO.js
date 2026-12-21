@@ -18,6 +18,7 @@
 // infieren con reglas conservadoras documentadas en normalize.js).
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { autorretencionAnual } from "./normaRetencion.js";
 import { normalizeFiscalData } from "./normalize.js";
 import { totalAnualItem, montoPromedioMensual } from "./flowHelpers.js";
 import {
@@ -151,7 +152,13 @@ export const estimarImpuesto = (u, options = {}) => {
   // excluirDeclaracion=true (estos son items que tributan en otra
   // jurisdicción y el user marcó conscientemente para no procesarlos
   // en el cálculo de renta colombiana).
-  const ing = (u.ingresos || []).filter(i => i.sim !== false && !i.excluirDeclaracion);
+  // 14-dic-2026: un salario escrito como «lo que me llega» guarda lo que te llega + la retención; para el impuesto se
+  // usa el salario completo (con salud y pensión), con su factor (ingresoNeto.js).
+  const ing = (u.ingresos || []).filter(i => i.sim !== false && !i.excluirDeclaracion).map(i => {
+    const f = i.montoEs === "neto" ? Number(i.factorImpuesto) || 1 : 1;
+    if (f === 1) return i;
+    return { ...i, mensual: (Number(i.mensual) || 0) * f, montosMensuales: Array.isArray(i.montosMensuales) ? i.montosMensuales.map(v => (Number(v) || 0) * f) : i.montosMensuales };
+  });
   const gasRaw = u.gas || {};
   const gas = {};
   Object.entries(gasRaw).forEach(([cat, items]) => {
@@ -319,9 +326,15 @@ export const estimarImpuesto = (u, options = {}) => {
       // - Transparencia: el motor expone detalle por ingreso para UI
       let reteJ = 0;
       let retencionDesgloseJ = null;
+      let autorretJ = { anual: 0, tramos: [], origen: "ninguna" };
       if (regimen !== "simple" && regimen !== "exenta") {
         retencionDesgloseJ = calcularRetencionOwner(oIng, ow, trmReal ?? 0);
         reteJ = retencionDesgloseJ.total;
+        // 14-dic-2026: autorretención especial (art. 1.2.6.8 DUR 1625/2016) según su actividad (CIIU) y la norma vigente
+        // cada día del año (normaRetencion.js). La sociedad la paga cada mes y se resta al declarar.
+        const gravJ = oIng.filter(i => !/NO_GRAV/.test(String(i.fiscalCode || ""))).reduce((s, i) => s + totalAnualItem(i) * fx(i), 0);
+        autorretJ = autorretencionAnual(ow, gravJ, ag);
+        reteJ += autorretJ.anual;
       }
       // Descuento 50% ICA (solo ordinario y zona franca)
       // Categoría "Impuesto" cubre predial, ICA, rodamiento, etc. "Predial" es
@@ -455,7 +468,7 @@ export const estimarImpuesto = (u, options = {}) => {
         bonificaciones, capacitacion, cap75Adicional,
         depreciacionInmuebles,
         // Campos intermedios del cálculo (Sprint 4B1 — para consumo por OwnerPlan):
-        utilidad, descuentoICA: descICA, retefuenteCalc: reteJ,
+        utilidad, descuentoICA: descICA, retefuenteCalc: reteJ, autorretencion: autorretJ,
         // Sesión 28-abr-2026: detalle de retención por ingreso para mostrar
         // en UI con transparencia. Permite que el user vea exactamente cómo
         // se calculó cada retención y override si es necesario.
@@ -903,6 +916,11 @@ export const estimarImpuesto = (u, options = {}) => {
       oIng.forEach(i => {
         const m = totalAnualItem(i) * fx(i);
         const fc = i.fiscalCode;
+        if (i.retencionConfig?.aplica === false) return; // 14-dic-2026: «no me retienen» manda, también en el salario
+        // 14-dic-2026 (Santiago: «10 MM al mes de impuestos… es una exageración»): la tasa que la persona puso en el ingreso
+        // manda. Antes el motor la ignoraba y retenía el 7 % a Rapicredit aunque tuviera 1 % configurado.
+        const tc = i.retencionConfig?.tasaCustom;
+        if (tc != null && tc !== "" && Number(tc) >= 0) { reteN += m * Number(tc); return; }
         if (fc === LAB_SALARIO) { const mUVT = m / 12 / uvt; reteN += m * (mUVT > 360 ? 0.19 : mUVT > 150 ? 0.10 : mUVT > 95 ? 0.04 : 0); }
         else if (fc === LAB_HONORARIOS_CON_EMPLEADOS || fc === LAB_HONORARIOS_SIN_EMPLEADOS) reteN += m * 0.11;
         else if (fc === NOL_ARRIENDO_INMUEBLE) reteN += m * 0.035;

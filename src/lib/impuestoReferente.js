@@ -19,7 +19,7 @@
 import { estimarImpuesto } from "./taxCO.js";
 import { esUS } from "./region.js";
 import { estimarImpuestoUS } from "./impuestoUS.js";
-import { ultimaDeclaracion, declaracionesOrdenadas, estimarDesdeDeclaracion, calculosGODelTitular, impuestoDeclarado, retencionDeclarada, lista2026DesdeIngresos, saldoDeclarado, opcionesCostos } from "./rentaDesdeDeclaracion.js";
+import { ultimaDeclaracion, declaracionesOrdenadas, estimarDesdeDeclaracion, calculosGODelTitular, impuestoDeclarado, retencionDeclarada, lista2026DesdeIngresos, listaVigente, saldoDeclarado, opcionesCostos } from "./rentaDesdeDeclaracion.js";
 
 const num = (v) => Number(v) || 0;
 const bruto = (d) => (d?.impBruto != null ? num(d.impBruto) : num(d?.impuesto));
@@ -56,22 +56,25 @@ export function calibracionReferente(u, { modo = "actual", hoy = new Date() } = 
       continue;
     }
     const resp = { ...(u?.estimadoRenta?.[o.id] || {}), goSel: "" };
-    if (resp.lista2026 == null) { const l = lista2026DesdeIngresos(u, o.id); if (l.length) resp.lista2026 = l; } // igual que la Calculadora
+    { const l = listaVigente(u, o, resp); if (l) resp.lista2026 = l; } // igual que la Calculadora
     const gos = { calculosGO: calculosGODelTitular(u?.calculosGO, o) };
-    const e = estimarDesdeDeclaracion(o, resp, { ...gos, ...opcionesCostos(u, resp) });
+    const e = estimarDesdeDeclaracion(o, resp, { ...gos, ...opcionesCostos(u, resp, o) });
     if (!e) continue;
     // El pago al declarar sí lleva la ganancia ocasional (se paga en la misma declaración):
     // mismo número que «Te toca pagar» de la Calculadora.
     const respTodo = { ...(u?.estimadoRenta?.[o.id] || {}) };
     if (respTodo.lista2026 == null && resp.lista2026) respTodo.lista2026 = resp.lista2026;
-    let eTodo = e; try { eTodo = estimarDesdeDeclaracion(o, respTodo, { ...gos, ...opcionesCostos(u, respTodo) }) || e; } catch { /* sin GO */ }
+    let eTodo = e; try { eTodo = estimarDesdeDeclaracion(o, respTodo, { ...gos, ...opcionesCostos(u, respTodo, o) }) || e; } catch { /* sin GO */ }
     // Si el motor casi no ve ingresos de este titular, no sirve como base de escala: valor absoluto.
     cal[o.name] = {
       ownerId: o.id, type: o.type || (e.nat ? "natural" : "juridica"), renta: e.renta, ret: e.ret, ano: e.anoEst,
       // Lo que se paga al presentar la declaración de e.anoEst (en e.anoEst + 1): saldo + anticipo del año siguiente.
       saldo: eTodo.saldo, anticipoSiguiente: eTodo.anticipoSiguiente, totalAlDeclarar: eTodo.totalAlDeclarar, anoDeclaracion: e.anoEst,
       fImp: mb > e.renta * 0.05 ? e.renta / mb : null,
-      fRet: mr > 0 && e.ret > 0 ? e.ret / mr : null,
+      // 14-dic-2026 (Santiago: «10 MM al mes de impuestos… yo no pago cada mes»). La retención del año que viene sale del
+      // motor, ingreso por ingreso (salario por franjas, arriendo 3,5 %, intereses 7 % o la tasa del ingreso). Escalarla con
+      // la de la calculadora arrastraba la proporción de la última declaración (un salario de 2025 mucho más alto).
+      fRet: null, retMotor: true,
     };
   }
   return cal;
@@ -85,7 +88,7 @@ export function aplicarReferente(est, cal) {
     const c = cal[d.name]; if (!c) return d;
     vistos.add(d.name);
     const impBruto = c.fImp != null ? bruto(d) * c.fImp : c.renta;
-    const reteN = c.fRet != null ? num(d.reteN) * c.fRet : c.ret;
+    const reteN = c.retMotor ? num(d.reteN) : c.fRet != null ? num(d.reteN) * c.fRet : c.ret;
     const impuesto = Math.max(0, impBruto - reteN);
     // impOptBruto también: el Simulador lo usa cuando el titular tiene «optimizado» activo.
     const impOptBruto = d.impOptBruto != null ? (c.fImp != null ? num(d.impOptBruto) * c.fImp : Math.min(c.renta, impBruto)) : undefined;

@@ -1,4 +1,5 @@
 import { avisar, confirmar, pedir } from "./lib/dialogos.js";
+import { marcarEnGastos } from "./lib/reglasDeducible.js";
 import { avisoNoAsesoria } from "./lib/avisoLegal.js";
 import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense} from "react"; // arriba: en desarrollo Vite convierte este import en const (los lazy() de abajo lo necesitan ya)
 import AvisoVersion from "./components/AvisoVersion";
@@ -34,6 +35,7 @@ const CalculadoraWizard = lazy(() => import("./components/CalculadoraWizard"));
 const SimuladorAvanzado = lazy(() => import("./components/SimuladorAvanzado"));
 const SimuladorFuturo = lazy(() => import("./components/SimuladorFuturo"));
 const MiFuturo10 = lazy(() => import("./components/MiFuturo10"));
+const Ecosistema = lazy(() => import("./components/Ecosistema.jsx"));
 const DeclaracionFlow = lazy(() => import("./components/DeclaracionFlow"));
 const PensionesColpensiones = lazy(() => import("./components/PensionesColpensiones"));
 const BorradorDeclaracionF110 = lazy(() => import("./components/BorradorDeclaracionF110"));
@@ -97,6 +99,7 @@ import IncomeModuleUS from "./components/IncomeModuleUS";
 import ExpensesModuleUS from "./components/ExpensesModuleUS";
 import { normalizeFiscalData, getFiscalWarnings } from "./lib/normalize.js";
 import { montoPromedioMensual, añosParaMeta, ingresoInversionAnual, mesesLibreDeuda, vaCOP, vcCOP } from "./lib/flowHelpers.js";
+import { rentaBrutaPct } from "./lib/rentabilidadActivo.js";
 import { calcularMetricas, saludFinanciera, rentaYYield, gananciaVsInflacion, inflacionGlobal, fmtPctEs, fmtMeses, umbralNivel } from "./lib/metrics.js";
 import RetirementModuleUS from "./components/RetirementModuleUS";
 import GoalsModuleUS from "./components/GoalsModuleUS";
@@ -2367,7 +2370,10 @@ export default function FinPath(){
       msgs.push({t:"Moneda",c:"COP: "+fm(currencies.COP)+"/mes ("+fmtPctEs((100-usdPct), 0)+")\nUSD: "+fm(currencies.USD)+"/mes ("+fmtPctEs(usdPct, 0)+")\n\n"+(usdPct<15?"Muy expuesto al COP. Recomendación: 30%+ en USD.":usdPct>70?"Muy dolarizado.":"Buena diversificación.")});
     }
     else if(id==="valor"){
-      const ranked=topA.map(a=>{const m=iM(a,deu);const va=+a.va||0,vc=+a.vc||0;const aprec=vc>0?((va-vc)/vc*100):0;const yld=va>0?(m.noi*12/va*100):0;const tasa=+(a.tasa||0);const bestYld=Math.max(yld,tasa);const total=aprec+bestYld;const nm=(a.n||a.nombre||"Sin nombre");const tipo=bestYld>aprec?"Renta":"Valorización";return{nm,aprec,bestYld,total,tipo,m,va}}).sort((a,b)=>b.total-a.total);
+      // 15-dic-2026: la renta de cada activo sale de la regla única (lo conectado en Ingresos; si no, la tasa de su ficha), con todo en pesos.
+      // Antes tomaba la tasa guardada tal cual: una casa en dólares con arriendo en pesos salía con 43.238 % de renta al año.
+      const ligadaAnual={};ing.forEach(x=>{if(x.activoId)ligadaAnual[x.activoId]=(ligadaAnual[x.activoId]||0)+montoPromedioMensual(x)*12*(x.moneda==="USD"?trm:1)});
+      const ranked=topA.map(a=>{const m=iM(a,deu);const va=+a.va||0,vc=+a.vc||0,vaP=vaCOP(a,trm);const aprec=vc>0?((va-vc)/vc*100):0;const yld=vaP>0?(m.noi*12/vaP*100):0;const tasa=rentaBrutaPct(a,vaP,ligadaAnual[a.id]);const bestYld=Math.max(yld,tasa);const total=aprec+bestYld;const nm=(a.n||a.nombre||"Sin nombre");const tipo=bestYld>aprec?"Renta":"Valorización";return{nm,aprec,bestYld,total,tipo,m,va:vaP}}).sort((a,b)=>b.total-a.total);
       msgs.push({t:"Ranking por Retorno Total",c:ranked.slice(0,8).map((a,i)=>(i+1)+". "+a.nm+"\n   "+a.tipo+": "+(a.aprec>0?"+"+fmtPctEs(a.aprec, 0)+" valorización":"sin valorización")+(a.bestYld>0?" + "+fmtPctEs(a.bestYld, 1)+" renta/año":"")+"\n   Retorno total: "+fmtPctEs(a.total, 1)).join("\n\n")+"\n\nRetorno = valorización + renta. Edita cada activo en Patrimonio para agregar su renta y gastos."});
       const poor=ranked.filter(a=>a.total<5&&a.va>50000000);
       const stars=ranked.filter(a=>a.total>15);
@@ -2430,7 +2436,7 @@ export default function FinPath(){
   const lang=u?.lang||(isUS?"en":"es");
   const isEN=lang==="en";
   const añoMenu=new Date().getFullYear();
-  const nvs=[{id:"dash",i:"",l:isEN?"Overview":"Resumen"},{id:"_sep1",sep:true,l:isEN?"MY MONEY":"MI DINERO"},{id:"inv",i:"",l:isEN?"Assets & Liabilities":"Patrimonio"},{id:"ing",i:"",l:isEN?"Income":"Ingresos"},{id:"gas",i:"",l:isEN?"Expenses":"Gastos"},{id:"deu",i:"",l:isEN?"Debts":"Deudas"},{id:"tax",i:"",l:isEN?"Tax Planning":"Impuestos",hasChildren:true},{id:"taxopt",i:"",l:"Tax Review",parent:"tax",hidden:!isUS},{id:"famtax",i:"",l:isEN?"Family Tax View":"Vista familiar",parent:"tax",hidden:true},{id:"prevtax",i:"",l:isEN?"Past returns":"Declaraciones pasadas",parent:"tax",hidden:isUS},{id:"taxcalc",i:"",l:isEN?"Next return":"Próxima declaración",parent:"tax",hidden:isUS},{id:"taxinf",i:"",l:"Informe para el contador",parent:"tax",hidden:isUS},{id:"contclientes",i:"",l:isEN?"Clients sharing with me":"Clientes que me comparten",hidden:!clientesContador.length},{id:"_sep2",sep:true,l:isEN?"COMPASS":"BRÚJULA"},      // 21-oct-2026: Tu Norte y Metas salen del menú (no se borran: rutas y
+  const nvs=[{id:"dash",i:"",l:isEN?"Overview":"Resumen"},{id:"_sep1",sep:true,l:isEN?"MY MONEY":"MI DINERO"},{id:"inv",i:"",l:isEN?"Assets & Liabilities":"Patrimonio"},{id:"ing",i:"",l:isEN?"Income":"Ingresos"},{id:"gas",i:"",l:isEN?"Expenses":"Gastos"},{id:"deu",i:"",l:isEN?"Debts":"Deudas"},{id:"eco",i:"",l:isEN?"Ecosystem":"Ecosistema",hidden:isUS},{id:"tax",i:"",l:isEN?"Tax Planning":"Impuestos",hasChildren:true},{id:"taxopt",i:"",l:"Tax Review",parent:"tax",hidden:!isUS},{id:"famtax",i:"",l:isEN?"Family Tax View":"Vista familiar",parent:"tax",hidden:true},{id:"prevtax",i:"",l:isEN?"Past returns":"Declaraciones pasadas",parent:"tax",hidden:isUS},{id:"taxcalc",i:"",l:isEN?"Next return":"Próxima declaración",parent:"tax",hidden:isUS},{id:"taxinf",i:"",l:"Informe para el contador",parent:"tax",hidden:isUS},{id:"contclientes",i:"",l:isEN?"Clients sharing with me":"Clientes que me comparten",hidden:!clientesContador.length},{id:"_sep2",sep:true,l:isEN?"COMPASS":"BRÚJULA"},      // 21-oct-2026: Tu Norte y Metas salen del menú (no se borran: rutas y
       // datos siguen vivos) y los absorbe Mi plan. Flujo Anual (el desempeño
       // del año completo) y el Simulador del año siguiente se quedan: son el
       // corto plazo y complementan a Mi plan (10 años). Santiago: "me quitó el
@@ -2472,7 +2478,7 @@ export default function FinPath(){
       // Glosario abajo, con la ayuda. Ninguna ruta cambia.
       {id:"_sep3",sep:true,l:isEN?"TOOLS":"HERRAMIENTAS"},{id:"calc",i:"",l:isEN?"Calculators":"Calculadoras",hasChildren:true,goesTo:"pen"},{id:"pen",i:"",l:isEN?"Retirement":"Pensiones",parent:"calc"},{id:"btc",i:"₿",l:isEN?(isUS?"Bitcoin vs 401(k)":"Bitcoin savings"):(isUS?"Bitcoin vs 401(k)":"Ahorro en BTC"),parent:"calc"},{id:"buyvsinvest",i:"",l:isEN?"Buy vs Invest":(isUS?"Comprar o invertir":"Comprar o arrendar"),parent:"calc"},{id:"gocasional",i:"",l:"Ganancia ocasional",parent:"calc",hidden:isUS},{id:"aportes",i:"",l:"Aportes",parent:"calc",hidden:isUS},{id:"asesor",i:"",l:isEN?"AI Advisor":"Asesor IA"},{id:"coach",i:"",l:isEN?"Advisory team":"Equipo de asesores"},{id:"_sep4",sep:true},{id:"price",i:"",l:isEN?"Plans":"Planes"},{id:"cuenta",i:"",l:isEN?"My Account":"Mi cuenta"},{id:"glosario",i:"",l:isEN?"Glossary":"Glosario",hidden:isUS},{id:"metrics",i:"",l:isEN?"Business metrics":"Cómo va el negocio",hidden:!isAdmin}];
 
-  const secNames={dash:"Resumen",inv:"Patrimonio",ing:"Ingresos",gas:"Gastos",deu:"Deudas",trd:"Trading",sim:"Ajusta este año",met:"Metas",pen:"Pensiones",tax:"Planeación Tributaria",btc:"Ahorro BTC",coach:"Coaches IA",asesor:"Asesor IA",price:"Planes",cuenta:"Mi cuenta"};
+  const secNames={dash:"Resumen",inv:"Patrimonio",ing:"Ingresos",gas:"Gastos",deu:"Deudas",eco:"Ecosistema",trd:"Trading",sim:"Ajusta este año",met:"Metas",pen:"Pensiones",tax:"Planeación Tributaria",btc:"Ahorro BTC",coach:"Coaches IA",asesor:"Asesor IA",price:"Planes",cuenta:"Mi cuenta"};
   if(typeof document!=="undefined")document.title="FINPATHIA"+(secNames[pg]?" — "+secNames[pg]:"");
   const rp=()=>{if(!u)return null;switch(pg){
     case"dash":{
@@ -3668,6 +3674,12 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
                 </div>}
               </div></div><div style={{display:"flex",gap:12,justifyContent:"flex-end"}}><Bt v="s" onClick={()=>setMd(null)}>Cancelar</Bt><Bt onClick={()=>{upd("ibk",[...((u&&u.ibk)||[]),{id:"ibk_"+Date.now(),tk:f.tk||"",n:f.n||"",sh:+f.sh||0,cb:+f.cb||0,pr:+f.pr||0,tg:+f.tg||0,mult:+f.mult||1}]) /* 14-dic-2026: «add» no existía; agregar una posición fallaba */;setMd(null);sF({})}}>Agregar</Bt></div></Md></div>);
         case"gas":return isUS?<ExpensesModuleUS gastos={(u&&u.gas)||{}} onUpdate={v=>upd("gas",v)} agi={t.ti*12}/>:<GastosModule monedaVista={cur} trm={trm} owners={u?.owners||[]} ingresos={u?.ingresos||[]} gastos={(u&&u.gas)||{}} onUpdate={v=>upd("gas",v)} fmt={fm} onImport={()=>setShowImport(true)} plan={plan} onUpgrade={()=>setPg("price")} user={u} authUser={authUser} onIrAPatrimonio={()=>setPg("inv")}/>;
+        // 15-dic-2026 (Santiago: «una sección que se llame ecosistema de conexiones… cada activo con sus ingresos, gastos y
+        // deudas… lo que no tenga conexiones queda solo, pero desde ahí se puede conectar»). Solo Colombia por ahora.
+        case"eco":return isUS?null:<Suspense fallback={null}><Ecosistema user={{...u,trm:trmPais}} fm={fm}
+          onAplicar={(cambios)=>{if(modoConsulta){setPaywall(true);return false}showToast("Guardando…");setU(p=>p?{...p,...cambios}:p);}}
+          onAbrirActivo={(id)=>{try{if(id)sessionStorage.setItem("fp3_abrir_activo",id)}catch{}setPg("inv")}}
+          onGuardarVara={(v)=>upd("ecosistema",{...((u&&u.ecosistema)||{}),vara:v})}/></Suspense>;
         case"deu":return<DeudasModule trm={trmPais} owners={u?.owners||[]} deudas={(u&&u.deu)||[]} inversiones={(u&&u.inv)||[]} onUpdate={v=>upd("deu",v)} fmt={isUS?plataRegion:fm} onImport={()=>setShowImport(true)} user={u} plan={plan} onUpgrade={()=>setPg("price")} authUser={authUser} cashFlow={t.cf} onExtraADeudasChange={setExtraADeudas} onIrAPatrimonio={()=>setPg("inv")}/>;
     case"met":return isUS
       ?<GoalsModuleUS
@@ -3751,12 +3763,12 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
       // estimar cuánto voy a pagar"). Impuestos abre «Lo que viene»: parte de la
       // última declaración de cada titular y solo pregunta qué cambió. El borrador
       // detallado desde cero sigue en "taxdet" para quien lo necesite.
-      return gated("tax","Pro",<><NotaTrmDeclaracion u={u} ano={DEFAULT_AG}/><EstimadoRenta u={u} onGuardar={(est)=>upd("estimadoRenta",est)} onGuardarVersiones={(l)=>upd("versionesRenta",l)} onNavigate={setPg} onCambiarMes={(id,m)=>upd("owners",(u?.owners||[]).map(o=>o.id===id?{...o,mesDeclaracion:m}:o))}/>
+      return gated("tax","Pro",<><NotaTrmDeclaracion u={u} ano={DEFAULT_AG}/><EstimadoRenta u={u} onGuardar={(est)=>upd("estimadoRenta",est)} onGuardarVersiones={(l)=>upd("versionesRenta",l)} onNavigate={setPg} onCambiarMes={(id,m)=>upd("owners",(u?.owners||[]).map(o=>o.id===id?{...o,mesDeclaracion:m}:o))} onActualizarTitular={modoConsulta?null:(id,p)=>upd("owners",(u?.owners||[]).map(o=>o.id===id?{...o,...p}:o))} onMarcarGasto={modoConsulta?null:(key,on,de)=>upd("gas",marcarEnGastos((u&&u.gas)||{},key,on,de))}/>
         <button type="button" onClick={()=>setPg("taxdet")} style={{marginTop:12,background:"none",border:"none",color:T.tx3,cursor:"pointer",fontSize:12,textDecoration:"underline"}}>¿Prefieres el borrador detallado, renglón por renglón? Ábrelo aquí</button></>);
     }
     case"taxinf":return gated("tax","Pro",<InformeContador u={u} onNavigate={setPg}/>);
     case"contclientes":return <VistaContador supabase={supabase} clientes={clientesContador}/>;
-    case"taxcalc":return gated("tax","Pro",<><NotaTrmDeclaracion u={u} ano={DEFAULT_AG}/><EstimadoRenta u={u} onGuardar={(est)=>upd("estimadoRenta",est)} onGuardarVersiones={(l)=>upd("versionesRenta",l)} onNavigate={setPg} onCambiarMes={(id,m)=>upd("owners",(u?.owners||[]).map(o=>o.id===id?{...o,mesDeclaracion:m}:o))}/></>);
+    case"taxcalc":return gated("tax","Pro",<><NotaTrmDeclaracion u={u} ano={DEFAULT_AG}/><EstimadoRenta u={u} onGuardar={(est)=>upd("estimadoRenta",est)} onGuardarVersiones={(l)=>upd("versionesRenta",l)} onNavigate={setPg} onCambiarMes={(id,m)=>upd("owners",(u?.owners||[]).map(o=>o.id===id?{...o,mesDeclaracion:m}:o))} onActualizarTitular={modoConsulta?null:(id,p)=>upd("owners",(u?.owners||[]).map(o=>o.id===id?{...o,...p}:o))} onMarcarGasto={modoConsulta?null:(key,on,de)=>upd("gas",marcarEnGastos((u&&u.gas)||{},key,on,de))}/></>);
     case"taxdet":return isUS?null:gated("tax","Pro",<><NotaTrmDeclaracion u={u} ano={DEFAULT_AG}/><DeclaracionFlow
         user={u}
         estimacion={estimarImpuesto(u)}

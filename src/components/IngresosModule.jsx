@@ -18,6 +18,7 @@ import PageHeader from "./PageHeader";
 import { exportIngresosExcel } from "../lib/excelExport.js";
 import { exportIngresosPDF } from "../lib/pdfSectionExport.js";
 import FrecuenciaSelector, { labelMontoSegunFrecuencia } from "./FrecuenciaSelector";
+import { aplicarModoMonto, cambiarModoGuardado, esNeto, netoEscrito, puedeSerNeto, tasaParaNeto, factorBruto, esSalario, desgloseSalario, brutoDeNeto } from "../lib/ingresoNeto.js";
 import { detectarTemplate, TEMPLATES } from "./TemplateSelector";
 import TablaMensual from "./TablaMensual";
 import FiltroListado from "./FiltroListado";
@@ -290,6 +291,41 @@ const In = ({ l, value, onChange, type, placeholder, options }) => (
           : <input type={type || "text"} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} style={{ width: "100%", background: T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, padding: "10px 12px", color: T.txt, fontSize: 14, outline: "none" }} />}
     </div>
   );
+
+/** 14-dic-2026: revisión rápida, una sola vez: ¿cada ingreso está escrito como lo que gano o como lo que me llega? */
+function RevisarBrutoNeto({ items, owners, fm, onUpdate, puedeEditar }) {
+  const lista = (items || []).filter((i) => puedeSerNeto(i) && i.sim !== false && !i.soloExtras && !/^Cesant[ií]as/i.test(String(i.nombre || "")) && i.categoria !== "Cesantías");
+  const [abierta, setAbierta] = useState(() => { try { return localStorage.getItem("fp_revision_bruto_neto") !== "vista"; } catch { return true; } });
+  if (!lista.length) return null;
+  const tipoDe = (i) => ((owners || []).find((o) => o.id === i.owner)?.type) || "natural";
+  const cerrar = () => { setAbierta(false); try { localStorage.setItem("fp_revision_bruto_neto", "vista"); } catch { /* noop */ } };
+  const cambiar = (i, modo) => { if (!puedeEditar()) return; onUpdate(items.map((x) => (x.id === i.id ? cambiarModoGuardado(x, modo, tipoDe(x)) : x))); };
+  const seg = (on) => ({ minHeight: 30, padding: "0 10px", borderRadius: 999, border: "none", background: on ? "var(--fp-txt)" : "transparent", color: on ? "var(--fp-bg)" : "var(--fp-txt2)", fontWeight: 600, fontSize: 12, cursor: "pointer" });
+  if (!abierta) return <button type="button" onClick={() => setAbierta(true)} style={{ background: "none", border: "none", padding: 0, margin: "4px 0 12px", color: "var(--fp-txt2)", textDecoration: "underline", cursor: "pointer", fontSize: 13 }}>Revisar si escribiste lo que ganas o lo que te llega</button>;
+  return (
+    <div data-testid="revisar-bruto-neto" style={{ border: "1px solid var(--fp-border, #333)", borderRadius: 12, padding: "14px 16px", margin: "4px 0 16px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline" }}>
+        <div style={{ fontSize: 16, fontWeight: 700 }}>Revisa cómo escribiste tus ingresos</div>
+        <button type="button" onClick={cerrar} style={{ background: "none", border: "none", color: "var(--fp-txt2)", cursor: "pointer", fontSize: 13, textDecoration: "underline" }}>Listo</button>
+      </div>
+      <div style={{ fontSize: 13, color: "var(--fp-txt2)", lineHeight: 1.5, margin: "4px 0 8px" }}>Marca cada uno. Si escribiste lo que te llega a la cuenta, la app calcula lo que ganas para el impuesto y no vuelve a restar la retención en tu flujo. Los que no toques quedan como «lo que gano».</div>
+      {lista.map((i) => {
+        const neto = esNeto(i), escrito = neto ? netoEscrito(i) : Number(i.mensual) || 0;
+        return (
+          <div key={i.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", padding: "8px 0", borderTop: "1px solid var(--fp-border, #222)" }}>
+            <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+              <div style={{ fontSize: 14, fontWeight: 600 }}>{i.nombre}</div>
+              <div style={{ fontSize: 12, color: "var(--fp-txt2)" }}>{fm(escrito)} al mes escrito{neto ? ` · ganas ${fm(brutoDeNeto(i))}` : ""}</div>
+            </div>
+            <div style={{ display: "flex", gap: 2, padding: 2, border: "1px solid var(--fp-border, #333)", borderRadius: 999 }}>
+              <button type="button" aria-pressed={!neto} onClick={() => cambiar(i, "bruto")} style={seg(!neto)}>Lo que gano</button>
+              <button type="button" aria-pressed={neto} onClick={() => cambiar(i, "neto")} style={seg(neto)}>Lo que me llega</button>
+            </div>
+          </div>);
+      })}
+    </div>
+  );
+}
 
 export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, onImport, user, authUser, plan, onUpgrade, onIrAPatrimonio, monedaVista = "COP" }) {
   const [verRevisar, setVerRevisar] = useState(false);
@@ -573,6 +609,10 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
     // Limpiar campos del form que no se persisten como top-level
     delete item.retencionAplica;
     delete item.retencionTasaCustom;
+    // 14-dic-2026: «lo que me llega a la cuenta» → se guarda el bruto (lo que usa la app) y el factor para volver a mostrarlo.
+    Object.assign(item, aplicarModoMonto(item, form.montoEs, ((owners || []).find((o) => o.id === item.owner)?.type) || "natural"));
+    if (form.montoEs !== "neto") { delete item.montoEs; delete item.brutoFactor; delete item.tasaNeto; delete item.factorImpuesto; }
+
 
     let updated;
     if (editId) {
@@ -679,7 +719,8 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
       nombre: item.nombre,
       categoria: item.categoria,
       fiscalCode: item.fiscalCode || DEFAULT_FISCAL_CODE[item.categoria] || "NOL_OTROS",
-      mensual: item.mensual,
+      mensual: esNeto(item) ? netoEscrito(item) : item.mensual,
+      montoEs: esNeto(item) ? "neto" : "bruto",
       tipo: item.tipo,
       fuente: item.fuente || "",
       capital: item.capital || "",
@@ -712,7 +753,7 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
       vigenciaModo: item.vigenciaModo,
       desdeAnio: item.desdeAnio ? String(item.desdeAnio) : "", finAnio: item.finAnio ? String(item.finAnio) : "", finMes: item.finMes ? String(item.finMes) : "",
       // Fase Variable (18-jul-2026 noche): preservar array de montos mensuales
-      montosMensuales: getMontosMensuales(item),
+      montosMensuales: esNeto(item) ? getMontosMensuales(item).map((v) => Math.round(v / (Number(item.brutoFactor) || 1))) : getMontosMensuales(item),
     });
     setEditId(item.id); setShowForm(true);
     // UX iter 4 (18-jul-2026 noche): detectar el template correcto según el
@@ -784,6 +825,7 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
         </>}
       />
       <ConfirmarIngresos ingresos={items} fmt={fm} onMarcar={(idx, v) => onUpdate(items.map((x, n) => (n === idx ? { ...x, rentaPasiva: v } : x)))} />
+      <RevisarBrutoNeto items={items} owners={owners} fm={fm} onUpdate={onUpdate} puedeEditar={() => guardEdit(role)} />
 
       {/* Banner contextual: warnings fiscales de esta sección con lista navegable */}
       {fiscalWarnings.length > 0 && (
@@ -1414,6 +1456,45 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
                 return "¿Monto del pago único?";
               })()} />
               )}
+              {puedeSerNeto(form) && (() => {
+                const neto = form.montoEs === "neto", ret = form.retencionAplica !== false;
+                const ownerType = ((owners || []).find((o) => o.id === form.owner)?.type) || "natural";
+                const m = Number(form.mensual) || 0;
+                const seg = (on) => ({ flex: 1, minHeight: 36, borderRadius: 999, border: "none", background: on ? "var(--fp-txt)" : "transparent", color: on ? "var(--fp-bg)" : "var(--fp-txt2)", fontWeight: 600, fontSize: 13, cursor: "pointer" });
+                const pct = (t) => (t * 100).toLocaleString("es-CO", { maximumFractionDigits: 2 }) + " %";
+                const fila = (k, v, fuerte) => <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontWeight: fuerte ? 700 : 400 }}><span>{k}</span><span style={{ fontVariantNumeric: "tabular-nums" }}>{v}</span></div>;
+                let cuenta = null;
+                if (m > 0 && esSalario(form)) {
+                  const d = desgloseSalario(neto ? { neto: m, retiene: ret } : { bruto: m, retiene: ret });
+                  cuenta = (<>{fila("Salario (lo que ganas)", fm(d.bruto), !neto)}{fila("− Salud", fm(d.salud))}{fila("− Pensión" + (d.pension > d.salud + 1 ? " y solidaridad" : ""), fm(d.pension))}{fila(`− Retención${d.tasaRet ? ` (${pct(d.tasaRet)})` : ""}`, fm(d.retencion))}{fila("= Te consignan", fm(d.neto), neto)}</>);
+                } else if (m > 0) {
+                  const t = ret ? tasaParaNeto(form, ownerType, m) : 0, bruto = neto ? m * factorBruto(t) : m;
+                  cuenta = (<>{fila("Lo que ganas", fm(bruto), !neto)}{fila(`− Retención${t ? ` (${pct(t)})` : ""}`, fm(bruto * t))}{fila("= Te llega", fm(bruto * (1 - t)), neto)}</>);
+                }
+                return (
+                  <div data-testid="ing-monto-es" style={{ gridColumn: "1/-1", display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+                      <div style={{ flex: "2 1 300px", display: "flex", flexDirection: "column", gap: 6 }}>
+                        <div style={{ fontSize: 12, fontWeight: 600, color: "var(--fp-txt2)" }}>Este valor es</div>
+                        <div style={{ display: "flex", gap: 3, padding: 3, border: "1px solid var(--fp-border, #333)", borderRadius: 999 }}>
+                          <button type="button" aria-pressed={!neto} onClick={() => setForm((p) => ({ ...p, montoEs: "bruto" }))} style={seg(!neto)}>Lo que gano</button>
+                          <button type="button" aria-pressed={neto} onClick={() => setForm((p) => ({ ...p, montoEs: "neto" }))} style={seg(neto)}>Lo que me llega a la cuenta</button>
+                        </div>
+                      </div>
+                      <div style={{ flex: "1 1 180px", display: "flex", flexDirection: "column", gap: 6 }}>
+                        <div style={{ fontSize: 12, fontWeight: 600, color: "var(--fp-txt2)" }}>¿Te retienen?</div>
+                        <div style={{ display: "flex", gap: 3, padding: 3, border: "1px solid var(--fp-border, #333)", borderRadius: 999 }}>
+                          <button type="button" aria-pressed={ret} onClick={() => setForm((p) => ({ ...p, retencionAplica: true }))} style={seg(ret)}>Sí</button>
+                          <button type="button" aria-pressed={!ret} onClick={() => setForm((p) => ({ ...p, retencionAplica: false }))} style={seg(!ret)}>No</button>
+                        </div>
+                      </div>
+                    </div>
+                    {cuenta && <div data-testid="ing-desglose" style={{ fontSize: 13, color: "var(--fp-txt)", lineHeight: 1.6, padding: "10px 12px", borderRadius: 10, background: "var(--fp-bg3, rgba(255,255,255,0.04))" }}>
+                      {cuenta}
+                      <div style={{ fontSize: 12, color: "var(--fp-txt2)", marginTop: 4 }}>Compáralo con tu desprendible o tu extracto: si «te llega» coincide con el banco, vas bien. Valores aproximados; tu certificado manda.</div>
+                    </div>}
+                  </div>);
+              })()}
               {form.categoria === "Prima/Bono" && (
                 <div data-testid="ayuda-prima-bono" style={{ gridColumn: "1/-1", width: "100%", display: "block", fontSize: 12, color: "var(--fp-txt2)", marginTop: 4, lineHeight: 1.4 }}>{ayudaPrimaBono(form.mensual, fm)}</div>
               )}

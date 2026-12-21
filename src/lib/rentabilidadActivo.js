@@ -6,6 +6,31 @@
 // dice así (estado "sin_dato") en vez de inventarlo.
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const esUSD = (m) => String(m || "COP").toUpperCase() === "USD";
+
+/**
+ * % al año que representa un ingreso fijo al mes sobre lo que vale el activo, con los dos en la misma moneda.
+ * 15-dic-2026 (Santiago vio en Patrimonio «Renta bruta al mes $71.044.940.793» y una casa con «renta 43.238,4 % anual»):
+ * la tasa se sacaba dividiendo el arriendo, escrito en pesos, entre el valor, escrito en dólares, sin convertir.
+ * Si las monedas son distintas y no hay una tasa de cambio real, no se inventa: devuelve null.
+ */
+export function tasaDesdeRenta({ rentaMensual, rentaMoneda = "COP", valor, valorMoneda = "COP", trm } = {}) {
+  const r = num(rentaMensual), v = num(valor);
+  if (!(r > 0) || !(v > 0)) return null;
+  if (esUSD(rentaMoneda) === esUSD(valorMoneda)) return ((r * 12) / v) * 100;
+  const t = num(trm);
+  if (!(t > 0)) return null;
+  return (((esUSD(rentaMoneda) ? r * t : r) * 12) / (esUSD(valorMoneda) ? v * t : v)) * 100;
+}
+
+/**
+ * Renta bruta de un activo al año, en pesos. Una sola regla para toda la app: lo que tiene conectado en Ingresos;
+ * si no tiene nada conectado, la tasa de su ficha sobre lo que vale.
+ */
+export const rentaBrutaAnual = (activo, valorPesos, conectadaAnual = 0) => (num(conectadaAnual) > 0 ? num(conectadaAnual) : num(valorPesos) * (num(activo?.tasa) / 100));
+
+/** La misma renta, en % al año sobre lo que vale el activo (0 si no vale nada o no renta). */
+export const rentaBrutaPct = (activo, valorPesos, conectadaAnual = 0) => (num(valorPesos) > 0 ? (rentaBrutaAnual(activo, valorPesos, conectadaAnual) / num(valorPesos)) * 100 : 0);
 
 /**
  * @param {Array} activos  items de patrimonio (ya filtrados: sim !== false)
@@ -18,9 +43,8 @@ const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 export function rentabilidadActivos(activos, { valor, rentaAnual = {}, gastoAnual = {}, inflacion = 5 }) {
   const filas = (activos || []).map((i) => {
     const va = num(valor(i));
-    const vinculada = num(rentaAnual[i.id]);
-    // Sin ingresos vinculados, la tasa de renta escrita en el activo (si la hay).
-    const renta = vinculada > 0 ? vinculada : va * (num(i.tasa) / 100);
+    // Lo conectado en Ingresos; sin nada conectado, la tasa de renta escrita en el activo (si la hay).
+    const renta = rentaBrutaAnual(i, va, rentaAnual[i.id]);
     const gastos = num(gastoAnual[i.id]);
     const rentaNeta = renta - gastos;
     const valPct = num(i.valorizacionPct);
