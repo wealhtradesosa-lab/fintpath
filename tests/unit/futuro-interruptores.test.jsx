@@ -37,7 +37,7 @@ describe("año futuro: interruptores por escenario", () => {
     const html = renderToString(createElement(SimuladorFuturo, { user, escenarios: [esc], onUpdate: () => {}, pasoInicial: "ajustar" }));
     expect(html).toContain("Mayordomos");
     expect(html).toContain("apagado en el simulador de hoy");
-    expect(html).toContain("cosa nueva");          // Administración Óscar no estaba al crear el escenario
+    expect(html).toContain("Sumar a 2027"); expect(html).toContain("Dejar por fuera"); // Administración Óscar no estaba al crear el escenario
     expect(html).toContain("Administración Óscar");
     expect(html).toContain("El interruptor dice si cuenta");
   });
