@@ -1,0 +1,57 @@
+// 25-dic-2026 (Santiago: «le puse a los impuestos de Lagoon unos gastos como de 650 MM pero no lo aplica a la
+// proyección de 2027… poniendo esos gastos me ahorro como 227 MM en impuestos… y no se ve aplicado»).
+import { describe, it, expect } from "vitest";
+import { listaVigente, opcionesCostos, estimarDesdeDeclaracion, gastosGeneralesSociedad } from "../../src/lib/rentaDesdeDeclaracion.js";
+import { calibracionReferente } from "../../src/lib/impuestoReferente.js";
+
+const lagoon = { id: "L", name: "Inversiones Lagoon", type: "juridica",
+  declaraciones: [{ tipo: "F110", anoGravable: 2025, renglones: { ingresosBrutos: 92_900_000, costosDeducciones: 92_489_000, rentaLiquidaGravable: 411_000, impuestoCalculado: 144_000, impuestoNeto: 144_000, saldoPagar: 198_000 } }] };
+const u = {
+  trm: 4000, owners: [lagoon],
+  inv: [{ id: "lh", n: "Lake House", owner: "L" }],
+  ingresos: [
+    { id: "rf", nombre: "FONDO RAPICREDIT", owner: "L", m: 39_900_000, frecuencia: "mensual", categoria: "Intereses", sim: true },
+    { id: "ar", nombre: "RENTA LAKE HOUSE", owner: "L", activoId: "lh", m: 54_600_000, frecuencia: "mensual", categoria: "Arriendo", sim: true },
+  ],
+  gastos: {},
+};
+const calcular = (resp) => {
+  const r = { ...resp }; const l = listaVigente(u, lagoon, r); if (l) r.lista2026 = l;
+  return estimarDesdeDeclaracion(lagoon, r, opcionesCostos(u, r, lagoon));
+};
+
+describe("Lagoon: gastos escritos en la calculadora", () => {
+  const base = listaVigente(u, lagoon, {});
+  const idAr = base.find((x) => x.desde === "ar").id;
+
+  it("650 MM escritos en «Gastos de este ingreso» se conservan y bajan el impuesto ~227 MM", () => {
+    const sin = calcular({});
+    const con = calcular({ lista2026: base.map((x) => (x.id === idAr ? { ...x, costos: 650_000_000 } : x)) });
+    expect(con.renta).toBeLessThan(sin.renta);
+    expect(sin.renta - con.renta).toBeCloseTo(650_000_000 * 0.35, -5); // 227,5 MM
+  });
+
+  it("en una sociedad, lo que un renglón gasta de más resta de los otros ingresos", () => {
+    const idRf = base.find((x) => x.desde === "rf").id;
+    const sin = calcular({});
+    // 800 MM de gastos en el arriendo (que renta 655 MM): los 145 MM de más restan de los intereses.
+    const con = calcular({ lista2026: base.map((x) => (x.id === idAr ? { ...x, costos: 800_000_000 } : x)) });
+    expect(sin.base - con.base).toBeCloseTo(800_000_000, -3);
+    expect(idRf).toBeTruthy();
+  });
+
+  it("la proyección del año siguiente (simuladores) usa los mismos gastos", () => {
+    const sinCal = calibracionReferente({ ...u, estimadoRenta: {} }, { modo: "estimado" })["Inversiones Lagoon"];
+    const est = { L: { lista2026: base.map((x) => (x.id === idAr ? { ...x, costos: 650_000_000 } : x)) } };
+    const conCal = calibracionReferente({ ...u, estimadoRenta: est }, { modo: "estimado" })["Inversiones Lagoon"];
+    expect(sinCal.renta - conCal.renta).toBeCloseTo(650_000_000 * 0.35, -5);
+  });
+
+  it("un gasto de la sociedad en Gastos sin código fiscal ya no se esconde: se lista y decide la regla", () => {
+    const u2 = { ...u, gastos: { Honorarios: [{ c: "Asesoría", owner: "L", m: 10_000_000, frecuencia: "mensual" }], Familia: [{ c: "Colegio", owner: "L", m: 5_000_000, frecuencia: "mensual" }] } };
+    const g = gastosGeneralesSociedad(u2, lagoon, new Set(), {});
+    expect(g.items.map((x) => x.nombre).sort()).toEqual(["Asesoría", "Colegio"]);
+    // Sin generalesOn (llamada vieja) se mantiene como antes: solo lo que el código deja restar.
+    expect(gastosGeneralesSociedad(u2, lagoon, new Set(), null).items).toEqual([]);
+  });
+});
