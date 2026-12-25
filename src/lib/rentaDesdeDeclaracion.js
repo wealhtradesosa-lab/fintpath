@@ -143,7 +143,10 @@ export function gastosGeneralesSociedad(u, owner, activosYaUsados = new Set(), g
     if (!f && !generalesOn) return;
     const anual = Math.round((Number(totalAnualItem(g)) || 0) * (g.moneda === "USD" ? trm : 1) * (f || 1));
     const key = claveGastoMD(cat, g);
-    const d = generalesOn ? deducibleDe(g, cat, { legacy: { generalesOn }, modo: "general", titular: owner }) : { deducible: true, origen: "codigo" };
+    let d = generalesOn ? deducibleDe(g, cat, { legacy: { generalesOn }, modo: "general", titular: owner }) : { deducible: true, origen: "codigo" };
+    // Un código fiscal que no deja restar (p. ej. GAS_NAT_PERSONAL, IMP_VEHICULAR_PERSONAL) queda apagado aunque la
+    // categoría sea operativa: solo se prende si lo confirmas (en el gasto o aquí en la calculadora). Revisión Codex #243.
+    if (generalesOn && g.fiscalCode && !f && d.deducible && d.origen !== "gasto" && d.origen !== "calculadora") d = { deducible: false, origen: "codigo" };
     if (anual > 0) items.push({ key, cat, nombre: g.c || g.n || g.nombre || cat, anual, parcial: f > 0 && f < 1, on: d.deducible === true, origen: d.origen });
   }));
   return { total: items.reduce((t, x) => t + (x.on ? x.anual : 0), 0), items };

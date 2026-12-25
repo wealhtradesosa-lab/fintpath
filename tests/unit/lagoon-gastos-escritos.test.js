@@ -51,6 +51,13 @@ describe("Lagoon: gastos escritos en la calculadora", () => {
     const u2 = { ...u, gastos: { Honorarios: [{ c: "Asesoría", owner: "L", m: 10_000_000, frecuencia: "mensual" }], Familia: [{ c: "Colegio", owner: "L", m: 5_000_000, frecuencia: "mensual" }] } };
     const g = gastosGeneralesSociedad(u2, lagoon, new Set(), {});
     expect(g.items.map((x) => x.nombre).sort()).toEqual(["Asesoría", "Colegio"]);
+    // Un código que no deja restar (personal) se lista apagado aunque la categoría sea operativa; se prende a mano.
+    const u3 = { ...u, gastos: { Impuesto: [{ c: "Predial casa", owner: "L", m: 1_000_000, frecuencia: "mensual", fiscalCode: "IMP_VEHICULAR_PERSONAL" }, { c: "Predial bodega", owner: "L", m: 2_000_000, frecuencia: "mensual" }] } };
+    const g3 = gastosGeneralesSociedad(u3, lagoon, new Set(), {});
+    expect(g3.items.find((x) => x.nombre === "Predial casa").on).toBe(false);
+    expect(g3.items.find((x) => x.nombre === "Predial bodega").on).toBe(true);
+    expect(g3.total).toBe(24_000_000);
+    expect(gastosGeneralesSociedad(u3, lagoon, new Set(), { "Impuesto::Predial casa": true }).total).toBe(36_000_000);
     // Sin generalesOn (llamada vieja) se mantiene como antes: solo lo que el código deja restar.
     expect(gastosGeneralesSociedad(u2, lagoon, new Set(), null).items).toEqual([]);
   });
