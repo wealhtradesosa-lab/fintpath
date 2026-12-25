@@ -62,3 +62,21 @@ describe("Lagoon: gastos escritos en la calculadora", () => {
     expect(gastosGeneralesSociedad(u2, lagoon, new Set(), null).items).toEqual([]);
   });
 });
+
+describe("Lagoon: el pago de la declaración en el año entrante lleva los gastos de sus activos", () => {
+  it("con una lista guardada vieja (sin unir a sus ingresos), las cuotas de mayo y julio igual restan los gastos del activo", async () => {
+    const { pagosDeclaracion } = await import("../../src/lib/impuestoReferente.js");
+    const conGastos = { ...u, gastos: { "Inmueble arrendado": [{ c: "Remodelación y mantenimiento", owner: "L", activoId: "lh", m: 650_000_000 / 12, frecuencia: "mensual", fiscalCode: "GAS_INMUEBLE_MANT", sim: true }] } };
+    // Lo que quedó guardado de una versión anterior de la calculadora: renglones escritos sin «desde».
+    const vieja = { L: { lista2026: [{ id: "a", nombre: "FONDO RAPICREDIT", tipo: "capital", monto: 478_800_000 }, { id: "b", nombre: "RENTA LAKE HOUSE", tipo: "arriendo", monto: 655_200_000 }] } };
+    const sin = calibracionReferente({ ...u, estimadoRenta: vieja }, { modo: "estimado" })["Inversiones Lagoon"];
+    const con = calibracionReferente({ ...conGastos, estimadoRenta: vieja }, { modo: "estimado" })["Inversiones Lagoon"];
+    // Lo que muestra la Calculadora (misma lista rearmada desde Mi dinero).
+    const r = { ...vieja.L }; r.lista2026 = listaVigente(conGastos, lagoon, r);
+    const calc = estimarDesdeDeclaracion(lagoon, r, opcionesCostos(conGastos, r, lagoon));
+    expect(con.totalAlDeclarar).toBeCloseTo(calc.totalAlDeclarar, -3);
+    expect(sin.totalAlDeclarar - con.totalAlDeclarar).toBeGreaterThan(200_000_000);
+    const pago = pagosDeclaracion([lagoon], { "Inversiones Lagoon": con }, [], 2026);
+    expect(pago.porMes[4] + pago.porMes[6]).toBeCloseTo(calc.totalAlDeclarar, -3); // mayo + julio
+  });
+});

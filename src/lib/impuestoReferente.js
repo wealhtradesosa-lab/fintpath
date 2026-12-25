@@ -62,8 +62,12 @@ export function calibracionReferente(u, { modo = "actual", hoy = new Date() } = 
     if (!e) continue;
     // El pago al declarar sí lleva la ganancia ocasional (se paga en la misma declaración):
     // mismo número que «Te toca pagar» de la Calculadora.
+    // 25-dic-2026 (Santiago, Lagoon: «la proyección del 2027 sigue considerando el impuesto sin los ahorros de gastos»).
+    // Antes se usaba la lista GUARDADA tal cual: si era de antes de armarla desde Mi dinero (renglones sin su ingreso ni su
+    // activo), los gastos unidos a cada activo no restaban y las cuotas de mayo y julio salían sin ese ahorro, aunque la
+    // Calculadora sí lo mostraba. Ahora se rearma igual que la Calculadora; la única diferencia es la ganancia ocasional.
     const respTodo = { ...(u?.estimadoRenta?.[o.id] || {}) };
-    if (respTodo.lista2026 == null && resp.lista2026) respTodo.lista2026 = resp.lista2026;
+    { const l = listaVigente(u, o, respTodo); if (l) respTodo.lista2026 = l; }
     let eTodo = e; try { eTodo = estimarDesdeDeclaracion(o, respTodo, { ...gos, ...opcionesCostos(u, respTodo, o) }) || e; } catch { /* sin GO */ }
     // Si el motor casi no ve ingresos de este titular, no sirve como base de escala: valor absoluto.
     cal[o.name] = {
