@@ -19,7 +19,7 @@
 import { estimarImpuesto } from "./taxCO.js";
 import { esUS } from "./region.js";
 import { estimarImpuestoUS } from "./impuestoUS.js";
-import { ultimaDeclaracion, declaracionesOrdenadas, estimarDesdeDeclaracion, calculosGODelTitular, impuestoDeclarado, retencionDeclarada, lista2026DesdeIngresos, listaVigente, saldoDeclarado, opcionesCostos } from "./rentaDesdeDeclaracion.js";
+import { ultimaDeclaracion, declaracionesOrdenadas, estimarDesdeDeclaracion, calculosGODelTitular, impuestoDeclarado, retencionDeclarada, lista2026DesdeIngresos, listaVigente, saldoDeclarado, opcionesCostos, aplicarEstrategias } from "./rentaDesdeDeclaracion.js";
 
 const num = (v) => Number(v) || 0;
 const bruto = (d) => (d?.impBruto != null ? num(d.impBruto) : num(d?.impuesto));
@@ -69,12 +69,17 @@ export function calibracionReferente(u, { modo = "actual", hoy = new Date() } = 
     const respTodo = { ...(u?.estimadoRenta?.[o.id] || {}) };
     { const l = listaVigente(u, o, respTodo); if (l) respTodo.lista2026 = l; }
     let eTodo = e; try { eTodo = estimarDesdeDeclaracion(o, respTodo, { ...gos, ...opcionesCostos(u, respTodo, o) }) || e; } catch { /* sin GO */ }
+    // 25-dic-2026: las estrategias marcadas «Lo voy a hacer» en la Calculadora (sección «Oportunidades para pagar menos»)
+    // bajan el impuesto, las cuotas de la declaración y el anticipo en el Año entrante y el flujo de caja.
+    let ce = e, ceTodo = eTodo;
+    try { ce = aplicarEstrategias(o, e, resp.estr); ceTodo = aplicarEstrategias(o, eTodo, respTodo.estr); } catch { /* sin estrategias */ }
     // Si el motor casi no ve ingresos de este titular, no sirve como base de escala: valor absoluto.
     cal[o.name] = {
-      ownerId: o.id, type: o.type || (e.nat ? "natural" : "juridica"), renta: e.renta, ret: e.ret, ano: e.anoEst,
+      ownerId: o.id, type: o.type || (e.nat ? "natural" : "juridica"), renta: ce.renta, ret: e.ret, ano: e.anoEst,
       // Lo que se paga al presentar la declaración de e.anoEst (en e.anoEst + 1): saldo + anticipo del año siguiente.
-      saldo: eTodo.saldo, anticipoSiguiente: eTodo.anticipoSiguiente, totalAlDeclarar: eTodo.totalAlDeclarar, anoDeclaracion: e.anoEst,
-      fImp: mb > e.renta * 0.05 ? e.renta / mb : null,
+      saldo: ceTodo.saldo, anticipoSiguiente: ceTodo.anticipoSiguiente, totalAlDeclarar: ceTodo.totalAlDeclarar, anoDeclaracion: e.anoEst,
+      ahorroEstrategias: ce.ahorroEstrategias || 0, totalSinEstrategias: eTodo.totalAlDeclarar,
+      fImp: mb > ce.renta * 0.05 ? ce.renta / mb : null,
       // 14-dic-2026 (Santiago: «10 MM al mes de impuestos… yo no pago cada mes»). La retención del año que viene sale del
       // motor, ingreso por ingreso (salario por franjas, arriendo 3,5 %, intereses 7 % o la tasa del ingreso). Escalarla con
       // la de la calculadora arrastraba la proporción de la última declaración (un salario de 2025 mucho más alto).

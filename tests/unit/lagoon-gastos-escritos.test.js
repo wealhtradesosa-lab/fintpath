@@ -80,3 +80,32 @@ describe("Lagoon: el pago de la declaración en el año entrante lleva los gasto
     expect(pago.porMes[4] + pago.porMes[6]).toBeCloseTo(calc.totalAlDeclarar, -3); // mayo + julio
   });
 });
+
+describe("Lagoon: estrategias marcadas «Lo voy a hacer» (Oportunidades para pagar menos)", () => {
+  it("650 MM en «Gastos e inversiones causados antes del 31 de diciembre» bajan el impuesto, el anticipo y las cuotas del año entrante", async () => {
+    const { oportunidades, aplicarEstrategias } = await import("../../src/lib/rentaDesdeDeclaracion.js");
+    const r = {}; r.lista2026 = listaVigente(u, lagoon, r);
+    const e = estimarDesdeDeclaracion(lagoon, r, opcionesCostos(u, r, lagoon));
+    const op = oportunidades(lagoon, e).find((o) => !o.info && /31 de diciembre/i.test(o.titulo));
+    expect(op).toBeTruthy();
+    const estr = { [op.id]: { on: true, v: 650_000_000 } };
+    const eV = aplicarEstrategias(lagoon, e, estr);
+    expect(eV.ahorroEstrategias).toBeCloseTo(650_000_000 * 0.35, -3);
+    expect(e.renta - eV.renta).toBeCloseTo(650_000_000 * 0.35, -3);
+    expect(eV.anticipoSiguiente).toBeLessThan(e.anticipoSiguiente); // el anticipo también baja (Art. 807)
+    expect(eV.totalAlDeclarar).toBeLessThan(e.totalAlDeclarar - 227_000_000);
+    // El año entrante usa lo mismo
+    const est = { L: { estr } };
+    const sin = calibracionReferente({ ...u, estimadoRenta: {} }, { modo: "estimado" })["Inversiones Lagoon"];
+    const con = calibracionReferente({ ...u, estimadoRenta: est }, { modo: "estimado" })["Inversiones Lagoon"];
+    expect(con.totalAlDeclarar).toBeCloseTo(eV.totalAlDeclarar, -3);
+    expect(sin.totalAlDeclarar - con.totalAlDeclarar).toBeGreaterThan(227_000_000);
+    expect(con.ahorroEstrategias).toBeCloseTo(650_000_000 * 0.35, -3);
+  });
+  it("sin estrategias marcadas, nada cambia", async () => {
+    const { aplicarEstrategias } = await import("../../src/lib/rentaDesdeDeclaracion.js");
+    const r = {}; r.lista2026 = listaVigente(u, lagoon, r);
+    const e = estimarDesdeDeclaracion(lagoon, r, opcionesCostos(u, r, lagoon));
+    expect(aplicarEstrategias(lagoon, e, {})).toBe(e);
+  });
+});

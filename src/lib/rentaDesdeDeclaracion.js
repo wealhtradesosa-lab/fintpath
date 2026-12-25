@@ -585,6 +585,36 @@ export function ahorroMarcado(ops, estr = {}) {
   return ops.reduce((a, op) => a + (!op.info && estr[op.id]?.on ? op.ahorro(estr[op.id].v) : 0), 0);
 }
 
+/**
+ * 25-dic-2026 (Santiago, Lagoon: «si metí 650 MM en gastos me dice que ahorro 227 MM… no lo veo reflejado, sigo viendo el
+ * cobro full de los impuestos»). Lo que queda al declarar con las estrategias marcadas «Lo voy a hacer». Antes la
+ * calculadora restaba el ahorro del total a pagar sin tocar el anticipo, y el Año entrante y el flujo de caja no lo
+ * usaban. Aquí se recalcula todo: impuesto − ahorro → saldo → anticipo del año siguiente (Art. 807) → total al declarar.
+ */
+export function conEstrategias(e, ahorro) {
+  if (!e) return null;
+  const a = Math.min(Math.max(0, num(ahorro)), num(e.renta));
+  if (!a) return { ahorro: 0, renta: e.renta, total: e.total, saldo: e.saldo, anticipoSiguiente: e.anticipoSiguiente, totalAlDeclarar: e.totalAlDeclarar };
+  const renta = num(e.renta) - a, total = renta + num(e.go);
+  const saldo = total - num(e.ret) - num(e.antPagado);
+  const anticipoSiguiente = anticipoArt807(renta, e.impBase, e.ret, e.pctA);
+  return { ahorro: a, renta, total, saldo, anticipoSiguiente, totalAlDeclarar: Math.max(0, saldo + anticipoSiguiente) };
+}
+
+/**
+ * El resultado de la calculadora con las estrategias marcadas ya aplicadas (lo que se muestra, va a la ficha del contador,
+ * a las versiones y al Año entrante). Conserva el cálculo sin estrategias en `sinEstrategias` y el ahorro en
+ * `ahorroEstrategias`. Si no hay estrategias marcadas devuelve el mismo objeto.
+ */
+export function aplicarEstrategias(owner, e, estr) {
+  if (!e) return e;
+  const ahorro = ahorroMarcado(oportunidades(owner, e), estr || {});
+  if (!(ahorro > 0)) return e;
+  const c = conEstrategias(e, ahorro);
+  return { ...e, renta: c.renta, total: c.total, saldo: c.saldo, anticipoSiguiente: c.anticipoSiguiente, totalAlDeclarar: c.totalAlDeclarar,
+    rango: [c.total * 0.9, c.total * 1.1], ahorroEstrategias: c.ahorro, sinEstrategias: e };
+}
+
 // ─── Impuesto al patrimonio (personas) ────────────────────────────────────
 /** Impuesto en UVT para una base en UVT. Tramo del 1,5% solo hasta 2026; desde 2027 es 1%. */
 export function impuestoPatrimonioUVT(baseUvt, ano) {

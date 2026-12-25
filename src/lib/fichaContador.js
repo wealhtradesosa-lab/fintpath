@@ -68,6 +68,7 @@ export function armarFicha(owner, rr, e, { ops, pat } = {}) {
     cuenta: {
       impuesto: e.total, retenido: e.ret, anticipoPagado: e.antPagado, saldo: e.saldo,
       anticipoSiguiente: e.anticipoSiguiente, totalAlDeclarar: e.totalAlDeclarar, rango: e.rango,
+      sinEstrategias: e.sinEstrategias ? e.sinEstrategias.totalAlDeclarar : null,
     },
     cambios: cambiosDelAnio(rr, e),
     estrategias,
