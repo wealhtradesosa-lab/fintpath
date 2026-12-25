@@ -138,10 +138,15 @@ export function gastosGeneralesSociedad(u, owner, activosYaUsados = new Set(), g
     // Sin generalesOn (llamadas viejas) cuenta todo lo que su código fiscal deja restar, como antes.
     // Con él (armado desde Mi dinero) manda la regla única (reglasDeducible.js); lo marcado «no deducible» en el gasto se
     // lista apagado, para poder prenderlo desde aquí.
-    if (!f && !(generalesOn && g.fiscalCode === NO_DED)) return;
+    // 25-dic-2026: armado desde Mi dinero, un gasto de la sociedad sin código fiscal (o con uno que no resta) ya no se
+    // esconde: se lista y decide la regla única (operativo → prendido; personal o por confirmar → apagado, se prende aquí).
+    if (!f && !generalesOn) return;
     const anual = Math.round((Number(totalAnualItem(g)) || 0) * (g.moneda === "USD" ? trm : 1) * (f || 1));
     const key = claveGastoMD(cat, g);
-    const d = generalesOn ? deducibleDe(g, cat, { legacy: { generalesOn }, modo: "general", titular: owner }) : { deducible: true, origen: "codigo" };
+    let d = generalesOn ? deducibleDe(g, cat, { legacy: { generalesOn }, modo: "general", titular: owner }) : { deducible: true, origen: "codigo" };
+    // Un código fiscal que no deja restar (p. ej. GAS_NAT_PERSONAL, IMP_VEHICULAR_PERSONAL) queda apagado aunque la
+    // categoría sea operativa: solo se prende si lo confirmas (en el gasto o aquí en la calculadora). Revisión Codex #243.
+    if (generalesOn && g.fiscalCode && !f && d.deducible && d.origen !== "gasto" && d.origen !== "calculadora") d = { deducible: false, origen: "codigo" };
     if (anual > 0) items.push({ key, cat, nombre: g.c || g.n || g.nombre || cat, anual, parcial: f > 0 && f < 1, on: d.deducible === true, origen: d.origen });
   }));
   return { total: items.reduce((t, x) => t + (x.on ? x.anual : 0), 0), items };
@@ -233,10 +238,12 @@ export function listaVigente(u, owner, resp = {}) {
       const y = { ...x };
       if (p.retencion != null && p.retencion !== "") y.retencion = p.retencion;
       if (p.pagador) y.pagador = p.pagador;
+      // 25-dic-2026 (Santiago: «le puse a los impuestos de Lagoon unos gastos como de 650 MM… no se ve aplicado»). Los
+      // gastos escritos en «Gastos de este ingreso» se borraban al rearmar la lista: el campo se veía pero no restaba, y
+      // la proyección 2027 tampoco los tomaba. Se conservan: se ven en el campo, con «Usar esos» para volver a los de Gastos.
+      if (p.costos != null && p.costos !== "") { y.costos = p.costos; if (p.perCostos) y.perCostos = p.perCostos; }
       return y;
     });
-    // Solo se conserva la retención (se ve y se edita en la tarjeta). Los costos escritos a mano en la lista vieja no:
-    // aquí los costos salen de Gastos, y un número que no se ve no puede seguir restando.
   }
   return guardada || (desdeIngresos.length ? desdeIngresos : null);
 }
@@ -409,8 +416,10 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     for (const it of lista) {
       if (off["l_" + it.id] || it.tipo === "noRenta") continue; // un préstamo o reembolso no es renta
       const m = num(it.monto); if (!m) continue;
-      if (nat && it.tipo === "dividendos") div += m; else ord += Math.max(0, m - costosDeFila(it, opt.costosAuto));
+      // En una sociedad la renta líquida es una sola: lo que un renglón gasta de más resta de los demás (25-dic-2026).
+      if (nat && it.tipo === "dividendos") div += m; else ord += nat ? Math.max(0, m - costosDeFila(it, opt.costosAuto)) : m - costosDeFila(it, opt.costosAuto);
     }
+    if (!nat) ord = Math.max(0, ord);
     ingresosLista = lista.reduce((a, it) => a + (off["l_" + it.id] || it.tipo === "noRenta" ? 0 : num(it.monto)), 0);
     noRentaLista = lista.reduce((a, it) => a + (it.tipo === "noRenta" && !off["l_" + it.id] ? num(it.monto) : 0), 0);
     ordLista = ord;
@@ -438,7 +447,7 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     // Cuánto pesa cada ingreso en el impuesto: se quita uno a la vez.
     for (const it of lista) {
       const m = num(it.monto); if (!m || off["l_" + it.id] || it.tipo === "noRenta") { aportesLista.push({ id: it.id, impuesto: 0 }); continue; }
-      const sinB = it.tipo === "dividendos" && nat ? nb - m : baseOrd(ord - Math.max(0, m - costosDeFila(it, opt.costosAuto))) + div;
+      const sinB = it.tipo === "dividendos" && nat ? nb - m : baseOrd(Math.max(0, ord - (nat ? Math.max(0, m - costosDeFila(it, opt.costosAuto)) : m - costosDeFila(it, opt.costosAuto)))) + div;
       aportesLista.push({ id: it.id, impuesto: Math.max(0, tax(nb) - tax(Math.max(0, sinB))) });
     }
   }
