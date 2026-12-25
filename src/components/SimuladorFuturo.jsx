@@ -1403,13 +1403,13 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           {nuevosHoy.length > 0 && (
             <div style={{ margin: "4px 0 14px", padding: "10px 12px", borderRadius: R.md, background: Cα.accent08, border: `1px solid ${C.border}` }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <div style={F.h3}>{tx(`${nuevosHoy.length} ${nuevosHoy.length === 1 ? "cosa nueva" : "cosas nuevas"} en tus datos de hoy · ¿${nuevosHoy.length === 1 ? "cuenta" : "cuentan"} en ${año}?`, `${nuevosHoy.length} new ${nuevosHoy.length === 1 ? "item" : "items"} in your data today · ${nuevosHoy.length === 1 ? "does it" : "do they"} count in ${año}?`)}</div>
+                <div style={F.h3}>{tx(`¿Sumamos ${nuevosHoy.length === 1 ? "esto" : `estas ${nuevosHoy.length} cosas`} a tu ${año}?`, `Add ${nuevosHoy.length === 1 ? "this" : `these ${nuevosHoy.length} items`} to your ${año}?`)}</div>
                 <div style={{ display: "flex", gap: 6 }}>
-                  <button style={{ ...btn(true), padding: "5px 12px", fontSize: 12 }} onClick={() => setActivo(nuevosHoy.map((b) => b.key), true)}>{tx("Contar todas", "Count all")}</button>
-                  <button style={{ ...btn(false), padding: "5px 12px", fontSize: 12 }} onClick={() => setActivo(nuevosHoy.map((b) => b.key), false)}>{tx("Ninguna", "None")}</button>
+                  <button style={{ ...btn(true), padding: "5px 12px", fontSize: 12 }} onClick={() => setActivo(nuevosHoy.map((b) => b.key), true)}>{tx("Sumar todas", "Add all")}</button>
+                  <button style={{ ...btn(false), padding: "5px 12px", fontSize: 12 }} onClick={() => setActivo(nuevosHoy.map((b) => b.key), false)}>{tx("Dejar todas por fuera", "Leave all out")}</button>
                 </div>
               </div>
-              <div style={{ ...F.caption, margin: "4px 0 6px" }}>{tx("Las registraste después de crear este escenario. No se suman solas: tú decides.", "You added them after creating this scenario. They aren't added automatically: you decide.")}</div>
+              <div style={{ ...F.caption, margin: "4px 0 6px" }}>{tx(`Las registraste en Mi dinero después de armar tu ${año}, así que todavía no están en estas cuentas. «Sumar» las mete en la proyección de ${año}; «Dejar por fuera» no las cuenta en ${año} (en Mi dinero siguen igual).`, `You added them in My money after building your ${año}, so they aren't in these numbers yet. "Add" puts them in the ${año} projection; "Leave out" doesn't count them in ${año} (they stay the same in My money).`)}</div>
               {nuevosHoy.map((f) => (
                 <div key={f.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderTop: `1px solid ${C.border}`, flexWrap: "wrap" }}>
                   <span style={{ ...F.label, color: colorK[f.kind], minWidth: 56 }}>{kindL[f.kind]}</span>
@@ -1417,8 +1417,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                     <div style={{ ...F.body, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.nombre} <span style={F.caption}>· {catTxt(f.cat)}</span></div>
                     <div style={F.caption}>{fm(f.montoTipico)}{tx("/mes", "/mo")}</div>
                   </div>
-                  <button style={{ ...btn(true), padding: "3px 10px", fontSize: 12 }} onClick={() => setActivo([f.key], true)}>{tx("Contar", "Count")}</button>
-                  <button style={{ ...btn(false), padding: "3px 10px", fontSize: 12 }} onClick={() => setActivo([f.key], false)}>No</button>
+                  <button style={{ ...btn(true), padding: "3px 10px", fontSize: 12 }} onClick={() => setActivo([f.key], true)}>{tx(`Sumar a ${año}`, `Add to ${año}`)}</button>
+                  <button style={{ ...btn(false), padding: "3px 10px", fontSize: 12 }} onClick={() => setActivo([f.key], false)}>{tx("Dejar por fuera", "Leave out")}</button>
                 </div>
               ))}
             </div>
