@@ -4,7 +4,7 @@ import PageHeader from "./PageHeader";
 import { C, Cα, F, R } from "../lib/designTokens";
 import { totalAnualItem } from "../lib/flowHelpers.js";
 import {
-  RESPUESTAS_DEFAULT, ultimaDeclaracion, estimarDesdeDeclaracion, oportunidades, ahorroMarcado, patrimonioInfo,
+  RESPUESTAS_DEFAULT, ultimaDeclaracion, estimarDesdeDeclaracion, oportunidades, ahorroMarcado, aplicarEstrategias, patrimonioInfo,
   impuestoDividendos, calculosGODelTitular, revisarTitular, pct, mm, impuestoDeclarado, retencionDeclarada, saldoDeclarado,
 } from "../lib/rentaDesdeDeclaracion.js";
 import { TIPOS_INGRESO, tipoDeCategoria } from "../lib/rentaDesdeDeclaracion.js";
@@ -86,6 +86,9 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
   const e = owner ? estimarDesdeDeclaracion(owner, r, { calculosGO: gos, ...opcionesCostos(u, r, owner) }) : null;
   const ops = e ? oportunidades(owner, e) : [];
   const ahorro = ahorroMarcado(ops, r?.estr);
+  // 25-dic-2026 (Santiago: «si esta opción se usa, debe alterarse el resultado de los impuestos»). Lo marcado «Lo voy a
+  // hacer» ya va en el impuesto, el saldo, el anticipo y lo que se paga al declarar (y así pasa al Año entrante).
+  const eV = e ? aplicarEstrategias(owner, e, r?.estr) : null;
   const patDicho = (rr) => patrimonioDicho(owner, rr);
   const pat = owner ? patrimonioInfo(owner, r?.casa, patDicho(r)) : null;
   const tit = e ? revisarTitular(ingApp[owner.id], e) : null;
@@ -97,7 +100,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
   const calcular = (rr) => {
     const ee = estimarDesdeDeclaracion(owner, rr, { calculosGO: gos, ...opcionesCostos(u, rr, owner) });
     const oo = ee ? oportunidades(owner, ee) : [];
-    return { r: rr, e: ee, ops: oo, ahorro: ahorroMarcado(oo, rr?.estr), pat: patrimonioInfo(owner, rr?.casa, patDicho(rr)) };
+    return { r: rr, e: ee ? aplicarEstrategias(owner, ee, rr?.estr) : ee, ops: oo, ahorro: ahorroMarcado(oo, rr?.estr), pat: patrimonioInfo(owner, rr?.casa, patDicho(rr)) };
   };
   const cambiosTexto = (rr, ee) => cambiosDelAnio(rr, ee);
   const [envio, setEnvio] = useState("");
@@ -122,7 +125,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
     const escrito = (nombreV || "").trim();
     // «Guardar como versión nueva» con el mismo nombre de la abierta → sugerir el siguiente (v2, v3…)
     const nombre = !escrito || (nueva && escrito === nombreAbierta) ? sugerirNombre() : escrito;
-    const resumen = { total: Math.round(e.total), totalAlDeclarar: Math.round(e.totalAlDeclarar), ahorro: Math.round(ahorro), go: Math.round(e.go), anoEst: e.anoEst };
+    const resumen = { total: Math.round(eV.total), totalAlDeclarar: Math.round(eV.totalAlDeclarar), ahorro: Math.round(ahorro), go: Math.round(eV.go), anoEst: eV.anoEst };
     const todas = u?.versionesRenta || [];
     if (!nueva && abierta && todas.some((v) => v.id === abierta)) {
       onGuardarVersiones(todas.map((v) => (v.id === abierta ? { ...v, nombre, fecha: new Date().toISOString(), resp: r, resumen } : v)));
@@ -136,7 +139,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
   const abrirVersion = (v) => { setEstado((s0) => ({ ...s0, [owner.id]: { ...RESPUESTAS_DEFAULT, ...v.resp } })); setAbierta(v.id); setNombreV(v.nombre); };
   const borrarVersion = (v) => { onGuardarVersiones?.((u?.versionesRenta || []).filter((x) => x.id !== v.id)); if (abierta === v.id) { setAbierta(null); setNombreV(""); } };
 
-  const ficha = e ? armarFicha(owner, r, e, { ops, pat }) : null;
+  const ficha = eV ? armarFicha(owner, r, eV, { ops, pat }) : null;
   const vAbierta = versiones.find((v) => v.id === abierta);
   const hora = guardadoEn ? guardadoEn.toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" }) : null;
   const estadoGuardado = vAbierta
@@ -262,8 +265,8 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
 
         <div id="tu-cuenta" />
         <Panel titulo={`4. Tu cuenta: cuánto te toca pagar en ${e.anoEst + 1}`} sub={`Renta del año ${e.anoEst}, que se declara y paga en ${e.anoEst + 1}. Así se llega al número, renglón por renglón.`}>
-          <Cuenta e={e} ahorro={ahorro} />
-          <FechaPago owner={owner} ano={e.anoEst + 1} valor={e.totalAlDeclarar} onCambiarMes={onCambiarMes} onNavigate={onNavigate} />
+          <Cuenta e={eV} ahorro={ahorro} />
+          <FechaPago owner={owner} ano={e.anoEst + 1} valor={eV.totalAlDeclarar} onCambiarMes={onCambiarMes} onNavigate={onNavigate} />
           <div style={{ ...F.h3, marginTop: 14 }}>¿Por qué cambia?</div>
           <div style={{ ...F.caption, marginTop: 2 }}>Prende o apaga cada cambio para ver cómo queda el impuesto con o sin él.</div>
           <ul style={{ listStyle: "none", margin: "8px 0 0", padding: 0, display: "grid", gap: 6 }}>
@@ -291,7 +294,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
           accion={<button type="button" onClick={() => descargarPDF(r, abierta ? nombreV : undefined, true)} style={{ padding: "10px 14px", borderRadius: R.md, border: `1px solid ${C.ok}`, background: C.ok, color: "#000", fontWeight: 700, fontSize: 14, cursor: "pointer", whiteSpace: "nowrap" }}>Enviar a mi contador</button>}>
           {envio && <div style={{ ...F.caption, marginTop: 8, color: C.ok }}>{envio}</div>}
           <Versiones nombre={nombreV} setNombre={setNombreV} sugerido={sugerirNombre()} abierta={abierta} versiones={versiones}
-            puedeGuardar={!!onGuardarVersiones} actual={{ total: e.total, totalAlDeclarar: e.totalAlDeclarar, ahorro }}
+            puedeGuardar={!!onGuardarVersiones} actual={{ total: eV.total, totalAlDeclarar: eV.totalAlDeclarar, ahorro }}
             onGuardar={guardarVersion} onAbrir={abrirVersion} onBorrar={borrarVersion} onPDF={(v) => descargarPDF({ ...RESPUESTAS_DEFAULT, ...v.resp }, v.nombre)}
             onDescargar={() => descargarPDF(r, abierta ? nombreV : undefined)}
             onNueva={() => { setEstado((s0) => { const n = { ...s0 }; delete n[owner.id]; return n; }); setAbierta(null); setNombreV(""); }} />
@@ -305,7 +308,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
         <Panel titulo="6. Oportunidades para pagar menos" sub="Detectadas con su declaración y lo que tiene en FINPATHIA. Marca las que vas a hacer y mira cómo cambia el impuesto.">
           <div style={{ ...card, background: Cα.ok08, borderColor: Cα.ok25, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))", gap: 12 }}>
             <div><div style={F.label}>Hoy va para</div><div style={F.monoXl}>{mm(e.total)}</div></div>
-            <div><div style={F.label}>Con lo que marcaste</div><div style={F.monoXl}>{mm(Math.max(0, e.total - ahorro))}</div></div>
+            <div><div style={F.label}>Con lo que marcaste</div><div style={F.monoXl}>{mm(eV.total)}</div></div>
             <div><div style={F.label}>Ahorro estimado</div><div style={{ ...F.monoXl, color: C.ok }}>{mm(ahorro)}</div><div style={F.caption}>{ahorro ? "Valídalo con tu contador" : "Marca una estrategia"}</div></div>
           </div>
           <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
@@ -316,7 +319,7 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
 
         <Panel titulo="7. Antes del 31 de diciembre">
           <ul style={{ ...F.body, margin: 0, paddingLeft: 18, display: "grid", gap: 6 }}>
-            {e.totalAlDeclarar > 0 && <li><Calendario e={e} /></li>}
+            {eV.totalAlDeclarar > 0 && <li><Calendario e={eV} /></li>}
             <li><b style={{ color: C.text }}>Ejecuta las estrategias que marcaste:</b> cuentan solo si quedan hechas y soportadas dentro de este año.</li>
             <li><b style={{ color: C.text }}>Lleva esto a tu contador:</b> ingresos nuevos, ventas, certificados de retención y el resumen en PDF. Él hace la declaración real.</li>
           </ul>
@@ -327,14 +330,14 @@ export default function EstimadoRenta({ u, onGuardar, onGuardarVersiones, onNavi
         <div style={{ position: "sticky", bottom: 0, zIndex: 5, ...card, padding: typeof window !== "undefined" && window.innerWidth < 640 ? "8px 12px" : "12px 16px", borderColor: Cα.accent25, background: C.surface, boxShadow: "0 -8px 24px rgba(0,0,0,0.35)", display: "flex", flexWrap: "wrap", gap: "8px 24px", alignItems: "center", justifyContent: "space-between" }}>
           <div>
             <div style={F.label}>{owner.name} · te toca pagar {textoFechaPago(owner)} de {e.anoEst + 1}</div>
-            <div style={{ ...F.monoXl, color: C.warn }}>{mm(e.totalAlDeclarar)}</div>
+            <div style={{ ...F.monoXl, color: C.warn }}>{mm(eV.totalAlDeclarar)}</div>
             <div style={{ ...F.caption, color: estadoGuardado.tono === "warn" ? C.warn : C.ok }}>{estadoGuardado.corto}</div>
           </div>
           {/* 30-oct-2026 (Santiago: "no están bien diseñadas para mobile"): en el celular la barra
               fija queda en una línea; el desglose está arriba, en «Tu cuenta». */}
           {!(typeof window !== "undefined" && window.innerWidth < 640) && <div style={{ ...F.caption, display: "grid", gap: 2, textAlign: "right" }}>
-            <span>Impuesto {mm(e.total)} − ya retenido y anticipado {mm(e.ret + e.antPagado)} + anticipo {e.anoEst + 1} {mm(e.anticipoSiguiente)}</span>
-            {ahorro > 0 && <span style={{ color: C.ok, fontWeight: 600 }}>Con las estrategias que marcaste: {mm(Math.max(0, e.totalAlDeclarar - ahorro))}</span>}
+            <span>Impuesto {mm(eV.total)} − ya retenido y anticipado {mm(eV.ret + eV.antPagado)} + anticipo {eV.anoEst + 1} {mm(eV.anticipoSiguiente)}</span>
+            {eV.ahorroEstrategias > 0 && <span style={{ color: C.ok, fontWeight: 600 }}>Incluye {mm(eV.ahorroEstrategias)} de ahorro de las estrategias que marcaste · sin ellas: {mm(e.totalAlDeclarar)}</span>}
           </div>}
         </div>
       )}
@@ -567,7 +570,7 @@ function activoDeFilaLista(u) {
 }
 
 function Grupo({ owners, respDe, calculosGO, u }) {
-  const filas = owners.map((o) => ({ o, e: estimarDesdeDeclaracion(o, respDe(o), { calculosGO: calculosGODelTitular(calculosGO, o), ...opcionesCostos(u, respDe(o), o) }) }));
+  const filas = owners.map((o) => { const rr = respDe(o); const e0 = estimarDesdeDeclaracion(o, rr, { calculosGO: calculosGODelTitular(calculosGO, o), ...opcionesCostos(u, rr, o) }); return { o, e: e0 ? aplicarEstrategias(o, e0, rr.estr) : e0 }; });
   const con = filas.filter((f) => f.e);
   const T = con.reduce((a, { e }) => ({ a: a.a + e.impBase, b: a.b + e.total, c: a.c + e.totalAlDeclarar }), { a: 0, b: 0, c: 0 });
   const socs = con.filter((f) => !f.e.nat), pers = con.filter((f) => f.e.nat);
@@ -939,7 +942,8 @@ function Cuenta({ e, ahorro }) {
         </div>}
         {fila(e.nat ? "Lo que no paga renta: aportes, exentas, deducciones y costos" : "Costos y deducciones", noPaga, { signo: "− ", sub: e.costosModo === "mi-dinero" ? "Gastos de cada activo y gastos generales de la sociedad, de Mi dinero" : e.costosModo === "fijos-registrados" ? "Tus gastos generales deducibles registrados, más los gastos de cada ingreso" : e.costosModo === "fijos" ? `Los de tu declaración ${e.ano} en pesos, más los gastos de cada ingreso` : `Proporción de tu declaración ${e.ano}` })}
         {fila("Lo que sí paga renta (base gravable)", e.base, { signo: "= ", fuerte: true, linea: true })}
-        {fila(e.nat ? "Impuesto de renta según la tabla (Art. 241)" : "Impuesto de renta (35%)", e.renta, { sub: e.nat ? `Tu tarifa más alta es ${Math.round(e.marginal * 100)}%` : undefined })}
+        {fila(e.nat ? "Impuesto de renta según la tabla (Art. 241)" : "Impuesto de renta (35%)", e.sinEstrategias ? e.sinEstrategias.renta : e.renta, { sub: e.nat ? `Tu tarifa más alta es ${Math.round(e.marginal * 100)}%` : undefined })}
+        {e.ahorroEstrategias > 0 && fila("Estrategias que marcaste «Lo voy a hacer»", e.ahorroEstrategias, { signo: "− ", color: C.ok, sub: "Sección 6 · cuentan solo si quedan hechas y soportadas antes del 31 de diciembre" })}
         {e.go > 0 && fila("Ganancia ocasional de la venta (15%)", e.go, { signo: "+ " })}
         {fila(`Impuesto total del año ${e.anoEst}`, e.total, { signo: "= ", fuerte: true, linea: true, sub: `Rango probable ${mm(e.rango[0])} – ${mm(e.rango[1])} · en ${e.ano} fue ${mm(e.impBase)}` })}
       </div>
@@ -954,10 +958,10 @@ function Cuenta({ e, ahorro }) {
           <div style={{ ...F.h2 }}>Te toca pagar al declarar</div>
           <div style={{ ...F.monoXl, color: C.warn }}>{mm(e.totalAlDeclarar)}</div>
         </div>
-        {ahorro > 0 && (
-          <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 2px 0", ...F.body }}>
-            <span style={{ color: C.ok, fontWeight: 600 }}>Con las estrategias que marcaste (−{mm(ahorro)})</span>
-            <span style={{ ...F.mono, color: C.ok }}>{mm(Math.max(0, e.totalAlDeclarar - ahorro))}</span>
+        {e.sinEstrategias && (
+          <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 2px 0", ...F.caption }}>
+            <span>Sin las estrategias que marcaste pagarías</span>
+            <span style={F.mono}>{mm(e.sinEstrategias.totalAlDeclarar)}</span>
           </div>
         )}
       </div>
