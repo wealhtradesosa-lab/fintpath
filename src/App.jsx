@@ -682,7 +682,11 @@ export default function FinPath(){
   const[showImport,setShowImport]=useState(false);
   // 10-dic-2026: el botón «Importar Excel» solo en las secciones con datos que se importan, y abre ya en su tipo.
   const IMPORT_DE={inv:"inversiones",ing:"ingresos",gas:"gastos",deu:"deudas"};
-  const[dashMas,setDashMas]=useState(false); // 31-oct-2026: análisis detallado del Dashboard, plegado por defecto
+  // 31-oct-2026: el análisis detallado del Dashboard quedó plegado por defecto. 28-dic-2026 (Santiago: «el dashboard dejó de
+  // mostrar muchas cosas… el comparativo de lo que uno puede generar con el patrimonio vs S&P 500 o un CDT… rescatemos lo que
+  // desapareció»): vuelve a abrir por defecto; si lo ocultas, se recuerda en este navegador.
+  const[dashMas,setDashMasRaw]=useState(()=>{try{const v=localStorage.getItem("fp3_dash_mas");return v==null?true:v==="1"}catch{return true}});
+  const setDashMas=(f)=>setDashMasRaw(prev=>{const n=typeof f==="function"?f(prev):f;try{localStorage.setItem("fp3_dash_mas",n?"1":"0")}catch{}return n});
   const[pmDetalle,setPmDetalle]=useState(false); // primer minuto: eligió cargar sección por sección
   const[cur,setCur]=useState(()=>localStorage.getItem("fp3_cur")||"COP");
   const[showAuth,setShowAuth]=useState(false);
