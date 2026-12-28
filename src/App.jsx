@@ -137,6 +137,7 @@ import MapaPatrimonio from "./components/infografia/MapaPatrimonio";
 import RentasMesAMes from "./components/infografia/RentasMesAMes";
 import IndicadoresSalud from "./components/infografia/IndicadoresSalud";
 import FireNumero from "./components/infografia/FireNumero";
+import BenchmarkPatrimonio from "./components/infografia/BenchmarkPatrimonio";
 import CaminoIndependencia from "./components/infografia/CaminoIndependencia";
 import LineaDeudas from "./components/infografia/LineaDeudas";
 import { rentasPorMes, nombreCategoria } from "./lib/infografia.js";
@@ -682,10 +683,10 @@ export default function FinPath(){
   const[showImport,setShowImport]=useState(false);
   // 10-dic-2026: el botón «Importar Excel» solo en las secciones con datos que se importan, y abre ya en su tipo.
   const IMPORT_DE={inv:"inversiones",ing:"ingresos",gas:"gastos",deu:"deudas"};
-  // 31-oct-2026: el análisis detallado del Dashboard quedó plegado por defecto. 28-dic-2026 (Santiago: «el dashboard dejó de
-  // mostrar muchas cosas… el comparativo de lo que uno puede generar con el patrimonio vs S&P 500 o un CDT… rescatemos lo que
-  // desapareció»): vuelve a abrir por defecto; si lo ocultas, se recuerda en este navegador.
-  const[dashMas,setDashMasRaw]=useState(()=>{try{const v=localStorage.getItem("fp3_dash_mas");return v==null?true:v==="1"}catch{return true}});
+  // 31-oct-2026: el análisis detallado del Dashboard, plegado por defecto. 28-dic-2026 (Santiago): estuvo abierto por
+  // defecto unas horas y «se ve muy pesado»; escogió «lo esencial arriba» (número FIRE y comparativo vs S&P 500/CDT a la
+  // vista) y el resto plegado. Si lo abres u ocultas, se recuerda en este navegador.
+  const[dashMas,setDashMasRaw]=useState(()=>{try{return localStorage.getItem("fp3_dash_mas")==="1"}catch{return false}});
   const setDashMas=(f)=>setDashMasRaw(prev=>{const n=typeof f==="function"?f(prev):f;try{localStorage.setItem("fp3_dash_mas",n?"1":"0")}catch{}return n});
   const[pmDetalle,setPmDetalle]=useState(false); // primer minuto: eligió cargar sección por sección
   const[cur,setCur]=useState(()=>localStorage.getItem("fp3_cur")||"COP");
@@ -2440,7 +2441,7 @@ export default function FinPath(){
   const lang=u?.lang||(isUS?"en":"es");
   const isEN=lang==="en";
   const añoMenu=new Date().getFullYear();
-  const nvs=[{id:"dash",i:"",l:isEN?"Overview":"Resumen"},{id:"_sep1",sep:true,l:isEN?"MY MONEY":"MI DINERO"},{id:"inv",i:"",l:isEN?"Assets & Liabilities":"Patrimonio"},{id:"ing",i:"",l:isEN?"Income":"Ingresos"},{id:"gas",i:"",l:isEN?"Expenses":"Gastos"},{id:"deu",i:"",l:isEN?"Debts":"Deudas"},{id:"eco",i:"",l:isEN?"Ecosystem":"Ecosistema",hidden:isUS},{id:"tax",i:"",l:isEN?"Tax Planning":"Impuestos",hasChildren:true},{id:"taxopt",i:"",l:"Tax Review",parent:"tax",hidden:!isUS},{id:"famtax",i:"",l:isEN?"Family Tax View":"Vista familiar",parent:"tax",hidden:true},{id:"prevtax",i:"",l:isEN?"Past returns":"Declaraciones pasadas",parent:"tax",hidden:isUS},{id:"taxcalc",i:"",l:isEN?"Next return":"Próxima declaración",parent:"tax",hidden:isUS},{id:"taxinf",i:"",l:"Informe para el contador",parent:"tax",hidden:isUS},{id:"contclientes",i:"",l:isEN?"Clients sharing with me":"Clientes que me comparten",hidden:!clientesContador.length},{id:"_sep2",sep:true,l:isEN?"COMPASS":"BRÚJULA"},      // 21-oct-2026: Tu Norte y Metas salen del menú (no se borran: rutas y
+  const nvs=[{id:"dash",i:"",l:isEN?"Dashboard":"Dashboard"},{id:"_sep1",sep:true,l:isEN?"MY MONEY":"MI DINERO"},{id:"inv",i:"",l:isEN?"Assets & Liabilities":"Patrimonio"},{id:"ing",i:"",l:isEN?"Income":"Ingresos"},{id:"gas",i:"",l:isEN?"Expenses":"Gastos"},{id:"deu",i:"",l:isEN?"Debts":"Deudas"},{id:"eco",i:"",l:isEN?"Ecosystem":"Ecosistema",hidden:isUS},{id:"tax",i:"",l:isEN?"Tax Planning":"Impuestos",hasChildren:true},{id:"taxopt",i:"",l:"Tax Review",parent:"tax",hidden:!isUS},{id:"famtax",i:"",l:isEN?"Family Tax View":"Vista familiar",parent:"tax",hidden:true},{id:"prevtax",i:"",l:isEN?"Past returns":"Declaraciones pasadas",parent:"tax",hidden:isUS},{id:"taxcalc",i:"",l:isEN?"Next return":"Próxima declaración",parent:"tax",hidden:isUS},{id:"taxinf",i:"",l:"Informe para el contador",parent:"tax",hidden:isUS},{id:"contclientes",i:"",l:isEN?"Clients sharing with me":"Clientes que me comparten",hidden:!clientesContador.length},{id:"_sep2",sep:true,l:isEN?"COMPASS":"BRÚJULA"},      // 21-oct-2026: Tu Norte y Metas salen del menú (no se borran: rutas y
       // datos siguen vivos) y los absorbe Mi plan. Flujo Anual (el desempeño
       // del año completo) y el Simulador del año siguiente se quedan: son el
       // corto plazo y complementan a Mi plan (10 años). Santiago: "me quitó el
@@ -2482,7 +2483,7 @@ export default function FinPath(){
       // Glosario abajo, con la ayuda. Ninguna ruta cambia.
       {id:"_sep3",sep:true,l:isEN?"TOOLS":"HERRAMIENTAS"},{id:"calc",i:"",l:isEN?"Calculators":"Calculadoras",hasChildren:true,goesTo:"pen"},{id:"pen",i:"",l:isEN?"Retirement":"Pensiones",parent:"calc"},{id:"btc",i:"₿",l:isEN?(isUS?"Bitcoin vs 401(k)":"Bitcoin savings"):(isUS?"Bitcoin vs 401(k)":"Ahorro en BTC"),parent:"calc"},{id:"buyvsinvest",i:"",l:isEN?"Buy vs Invest":(isUS?"Comprar o invertir":"Comprar o arrendar"),parent:"calc"},{id:"gocasional",i:"",l:"Ganancia ocasional",parent:"calc",hidden:isUS},{id:"aportes",i:"",l:"Aportes",parent:"calc",hidden:isUS},{id:"asesor",i:"",l:isEN?"AI Advisor":"Asesor IA"},{id:"coach",i:"",l:isEN?"Advisory team":"Equipo de asesores"},{id:"_sep4",sep:true},{id:"price",i:"",l:isEN?"Plans":"Planes"},{id:"cuenta",i:"",l:isEN?"My Account":"Mi cuenta"},{id:"glosario",i:"",l:isEN?"Glossary":"Glosario",hidden:isUS},{id:"metrics",i:"",l:isEN?"Business metrics":"Cómo va el negocio",hidden:!isAdmin}];
 
-  const secNames={dash:"Resumen",inv:"Patrimonio",ing:"Ingresos",gas:"Gastos",deu:"Deudas",eco:"Ecosistema",trd:"Trading",sim:"Ajusta este año",met:"Metas",pen:"Pensiones",tax:"Planeación Tributaria",btc:"Ahorro BTC",coach:"Coaches IA",asesor:"Asesor IA",price:"Planes",cuenta:"Mi cuenta"};
+  const secNames={dash:"Dashboard",inv:"Patrimonio",ing:"Ingresos",gas:"Gastos",deu:"Deudas",eco:"Ecosistema",trd:"Trading",sim:"Ajusta este año",met:"Metas",pen:"Pensiones",tax:"Planeación Tributaria",btc:"Ahorro BTC",coach:"Coaches IA",asesor:"Asesor IA",price:"Planes",cuenta:"Mi cuenta"};
   if(typeof document!=="undefined")document.title="FINPATHIA"+(secNames[pg]?" — "+secNames[pg]:"");
   const rp=()=>{if(!u)return null;switch(pg){
     case"dash":{
@@ -2763,11 +2764,32 @@ export default function FinPath(){
         partes={t.metMes?partesObligacion(t.metMes):null} caja={t.metMes?lecturaCaja(t.metMes):null} fin={t.metMes?finDeudas(t.metMes,(u?.deu)||[]):null}
         extra={<>
           {(t.ind||0)<100&&<div style={{fontSize:12,color:CHART.txt3}}>{tx("Para cubrirlo con rentas necesitarías unos ","To cover it with passive income you'd need about ")}<b style={{color:CHART.txt}}>{fm(Math.abs((t.ingresoPasivo||0)-(t.ob||0))*12/RETORNO_SUPUESTO)}</b>{tx(" más invertidos al "," more invested at ")}{pctR(RETORNO_SUPUESTO*100,0)}{tx(" anual."," a year.")}</div>}
-          {(t.gfm||0)>0&&<div style={{fontSize:13,color:CHART.txt2}}>{tx("Tu número FIRE: ","Your FIRE number: ")}<b style={{color:CHART.txt}}>{fm(t.gfm*12*25)}</b>{tx(" · llevas el "," · you're at ")}<b style={{color:CHART.txt}}>{pctR(Math.max(0,t.nw/(t.gfm*12*25)*100),0)}</b></div>}
+          {/* 28-dic-2026: el número FIRE va en «Lo esencial» (debajo), no repetido aquí. */}
         </>}/>}
 
       {/* 2-nov-2026 — Después del primer minuto: primero ve su número (arriba), luego el camino para volverlo exacto. */}
       {!esDemo(u)&&tieneEstimados(u)&&!u?.p?.afinaCerrada&&<AfinaTuNumero u={u} T={T} mb={mb} fm={fm} c={{nw:t.nw,cf:t.cf,ing:t.ti,gas:t.te,pasivo:t.ingresoPasivo,deuda:t.td}} irA={(id)=>{track("afina_clic",{id});setPg(id)}} onCerrar={()=>setU(p=>p?{...p,p:{...p.p,afinaCerrada:true}}:p)}/>}
+
+      {/* 28-dic-2026 (Santiago: «no se ve el FIRE number, tampoco el comparativo de lo que uno puede generar con el patrimonio
+          vs S&P 500 o un CDT»; «muy pesado gráficamente» → escogió «lo esencial arriba»). Lo esencial, a la vista y compacto:
+          número FIRE y rendimiento del patrimonio contra alternativas. El resto del análisis sigue plegado más abajo. */}
+      {(()=>{
+        const fireN=(t.gfm||0)*12*25;
+        const invA=((u&&u.inv)||[]).filter(i=>i.sim!==false);
+        const costo=invA.reduce((s,i)=>s+vcCOP(i,trmPais),0), valor=invA.reduce((s,i)=>s+vaCOP(i,trmPais),0);
+        const valoriz=costo>0?((valor/costo)-1)*100:0, renta=t.rentaYield?.yield||0;
+        const filas=valor>0?[
+          {nombre:tx("Tu patrimonio (valorización + renta)","Your net worth (appreciation + income)"),pct:valoriz+renta,tuyo:true},
+          {nombre:tx("S&P 500 (promedio 10 años)","S&P 500 (10-year average)"),pct:12.5},
+          ...(isUS?[{nombre:tx("T-bills / ahorro de alto rendimiento","T-bills / high-yield savings"),pct:4.3}]:[{nombre:"CDT Colombia (promedio)",pct:10.5}]),
+          {nombre:tx("Inflación que usa la app","Inflation the app uses"),pct:inflacionGlobal(u&&u.inflacionPct),color:"var(--fp-txt3)"},
+          {nombre:tx("Cuenta de ahorros","Savings account"),pct:isUS?0.4:1.5,color:"var(--fp-txt3)"},
+        ]:[];
+        return <div style={{display:"grid",gridTemplateColumns:mb?"1fr":"minmax(0,1.15fr) minmax(0,1fr)",gap:mb?0:20,alignItems:"start"}}>
+          <FireNumero fireNumber={fireN} nw={t.nw} fm={fm} ahorroMes={Math.max(0,t.cf||0)} anios={fireN>0?añosParaMeta(t.nw,fireN,Math.max(0,t.cf||0),0.05):null} onIrGastos={()=>setPg("gas")}/>
+          <BenchmarkPatrimonio filas={filas} base={valor} fm={fm} nota={tx("S&P 500 y CDT son promedios de referencia, no una promesa. ","S&P 500 and savings rates are reference averages, not a promise. ")} onVerMas={()=>{setDashMas(true);setTimeout(()=>{try{document.getElementById("dash-benchmark")?.scrollIntoView({behavior:"smooth",block:"start"})}catch{}},120)}}/>
+        </div>;
+      })()}
       {/* Ubicación (25-jul-2026, Santiago): "mejor el slot del patrimonio neto
           de primero y debajo lo que ve el family office". Correcto — primero
           el número, después la lectura del número. Antes iba sobre el
@@ -3081,8 +3103,7 @@ export default function FinPath(){
             {l:tx(t.rentaYield.etiqueta,t.rentaYield.sobreValorActual?"Rental yield (on current value)":"Yield on cost"),valor:t.rentaYield.yield==null?null:yieldOnCost,texto:t.rentaYield.yield==null?"—":pc(yieldOnCost),max:16,ideal:[8,1e9],cerca:[4,8],tip:tx("Renta neta al año ÷ "+(t.rentaYield.sobreValorActual?"valor actual":"lo que costaron")+" los activos que rentan.","Net annual income ÷ "+(t.rentaYield.sobreValorActual?"current value":"what they cost")+" of income-producing assets.")},
             {l:tx("Concentración","Concentration"),valor:concRisk,texto:pc(concRisk),max:100,ideal:[0,30],cerca:[30,50],tip:concRisk>30?tx(maxAsset.n+" es el "+pc(concRisk)+" de tu patrimonio.",maxAsset.n+" is "+pc(concRisk)+" of your net worth."):tx("Ningún activo pasa del 30 %.","No single asset is over 30%.")},
           ]}/>
-          <FireNumero fireNumber={fireNumber} nw={t.nw} fm={fm} ahorroMes={Math.max(0,t.cf||0)}
-            anios={añosParaMeta(t.nw,fireNumber,Math.max(0,t.cf||0),0.05)}/>
+          {/* 28-dic-2026: FireNumero subió a «Lo esencial», arriba. */}
           {(()=>{
             const liquidA=((u&&u.inv)||[]).filter(i=>i.sim!==false).filter(i=>["Investment","Fondo de Inversión","CDT","Cash","Renta Fija"].includes(i.tp||i.tipo)).reduce((s,i)=>s+vaCOP(i,trmPais),0);
             const totalD=((u&&u.deu)||[]).filter(d=>d.sim!==false).reduce((s,d)=>s+(d.mt||0),0);
@@ -3186,7 +3207,7 @@ export default function FinPath(){
             </div>
 
             {/* BENCHMARK: ¿Cómo rinde tu patrimonio? */}
-            <div style={{marginTop:20,background:T.bg3,borderRadius:12,padding:"14px 20px"}}>
+            <div id="dash-benchmark" style={{marginTop:20,background:T.bg3,borderRadius:12,padding:"14px 20px"}}>
               <div style={{fontSize:12,color:T.tx3,fontWeight:600,marginBottom:20}}>{tx("BENCHMARK — ¿Cómo rinde tu patrimonio vs alternativas?","BENCHMARK — How your net worth performs vs. alternatives")}</div>
               {(() => {
                 const totalInvested = ((u&&u.inv)||[]).filter(i=>i.sim!==false).reduce((s,i) => s + vcCOP(i,trmPais), 0);

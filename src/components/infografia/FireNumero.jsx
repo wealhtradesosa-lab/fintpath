@@ -13,8 +13,16 @@ import { tx, esUS } from "../../lib/region.js";
 const aniosEn = (a) => String(Math.round(a * 10) / 10);
 const pctTxt = (n) => Math.round(n) + (esUS() ? "%" : " %");
 
-export default function FireNumero({ fireNumber, nw, anios, ahorroMes, fm }) {
-  if (!(fireNumber > 0)) return null;
+export default function FireNumero({ fireNumber, nw, anios, ahorroMes, fm, onIrGastos = null }) {
+  // 28-dic-2026 (Santiago: «no veo el FIRE number»): sin gastos de vida la tarjeta desaparecía sin decir nada. Ahora dice
+  // por qué no hay número y lleva a Gastos.
+  if (!(fireNumber > 0)) return (
+    <section aria-label={tx("Número FIRE", "FIRE number")} style={{ ...tarjeta, marginTop: 20, display: "flex", flexDirection: "column", gap: 10 }}>
+      <h3 style={titulo}>{tx("Tu número FIRE: ¿cuánto necesitas para no trabajar más?", "Your FIRE number: how much do you need to stop working?")}</h3>
+      <div style={{ ...subtitulo, marginTop: 0 }}>{tx("Tu número FIRE sale de tus gastos de vida de un año × 25. No vemos gastos de vida en tus datos: están apagados, sin monto o fuera de su vigencia este año. Prende o registra tus gastos en Gastos y aquí aparece tu número.", "Your FIRE number is one year of living expenses × 25. We don't see living expenses in your data: they're turned off, have no amount or aren't active this year. Turn on or add your expenses and your number shows up here.")}</div>
+      {onIrGastos && <button type="button" onClick={onIrGastos} style={{ alignSelf: "flex-start", background: "none", border: `1px solid ${C.linea}`, borderRadius: 10, padding: "8px 14px", color: C.txt, cursor: "pointer", fontSize: 13, fontWeight: 600 }}>{tx("Ir a Gastos →", "Go to Expenses →")}</button>}
+    </section>
+  );
   const pct = Math.max(0, (nw / fireNumber) * 100);
   const listo = pct >= 100;
   const ancho = Math.min(100, pct);
@@ -25,7 +33,7 @@ export default function FireNumero({ fireNumber, nw, anios, ahorroMes, fm }) {
       <style>{CSS_INFOGRAFIA}</style>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 16, alignItems: "flex-end" }}>
         <div>
-          <h3 style={titulo}>{tx("¿Cuánto necesitas para no trabajar más?", "How much do you need to stop working?")}</h3>
+          <h3 style={titulo}>{tx("Tu número FIRE: ¿cuánto necesitas para no trabajar más?", "Your FIRE number: how much do you need to stop working?")}</h3>
           <div style={subtitulo}>{tx("Tu número FIRE: tus gastos de vida de un año × 25 (la regla del 4 %). No incluye las cuotas ni los intereses de tus deudas, porque se terminan.", "Your FIRE number: one year of living expenses × 25 (the 4% rule). It leaves out debt payments and interest, because they end.")}</div>
         </div>
         <div style={{ textAlign: "right" }}>
@@ -57,7 +65,7 @@ export default function FireNumero({ fireNumber, nw, anios, ahorroMes, fm }) {
         {listo
           ? tx("Tu patrimonio ya cubre 25 años de tus gastos: vivir de él es una opción.", "Your net worth already covers 25 years of expenses: living off it is an option.")
           : anios != null
-            ? tx(`En ${anios < 1 ? "menos de 1" : fmtAniosEs(anios)} años, ${ahorroMes > 0 ? `ahorrando ${fm(ahorroMes)} al mes` : "solo con tu patrimonio de hoy"} y un rendimiento real del 5 % anual.`, `In ${anios < 1 ? "less than 1" : aniosEn(anios)} years, ${ahorroMes > 0 ? `saving ${fm(ahorroMes)} a month` : "with only today's net worth"} and a 5% real annual return.`)
+            ? tx(`En ${anios < 1 ? "menos de un año" : `${fmtAniosEs(anios)} años`}, ${ahorroMes > 0 ? `ahorrando ${fm(ahorroMes)} al mes` : "solo con tu patrimonio de hoy"} y un rendimiento real del 5 % anual.`, `In ${anios < 1 ? "less than a year" : `${aniosEn(anios)} years`}, ${ahorroMes > 0 ? `saving ${fm(ahorroMes)} a month` : "with only today's net worth"} and a 5% real annual return.`)
             : tx("Con tu ahorro de hoy no se proyecta una fecha: el primer paso es que cada mes sobre algo.", "At today's savings there's no projected date: the first step is having something left over each month.")}
       </div>
     </section>
