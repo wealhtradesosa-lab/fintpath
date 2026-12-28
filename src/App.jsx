@@ -3141,7 +3141,7 @@ export default function FinPath(){
                 (lo dice «Tu family office analizó tus números») y FONDO DE EDUCACIÓN. Los impuestos son los de la
                 Calculadora de renta (la misma cifra que el Año entrante), con el detalle en Impuestos. */}
             <div style={{display:"grid",gridTemplateColumns:mb?"1fr":"minmax(0,1fr) minmax(0,1fr)",gap:16,marginTop:4,marginBottom:16,alignItems:"stretch"}}>
-              <ConcentracionPatrimonio fm={plataRegion} activos={((u&&u.inv)||[]).filter(i=>i.sim!==false).map(i=>({name:i.n||i.nombre||"",value:vaCOP(i,trmPais)})).concat(ib.tv>0?[{name:"Trading",value:ib.tv*trmPais}]:[])}/>
+              <ConcentracionPatrimonio fm={fm} activos={((u&&u.inv)||[]).filter(i=>i.sim!==false).map(i=>({name:i.n||i.nombre||"",value:vaCOP(i,trmPais)})).concat(ib.tv>0?[{name:"Trading",value:ib.tv*trmPais}]:[])}/>
               {(()=>{
                 const filasImp=Object.entries(calRefFuturo||{}).filter(([,c])=>c&&c.totalAlDeclarar!=null);
                 if(!filasImp.length||isUS)return null;
@@ -3152,9 +3152,9 @@ export default function FinPath(){
                     <h3 style={{margin:0,fontSize:17,fontWeight:600,color:"var(--fp-txt)"}}>{`Tu declaración de renta ${anoD}`}</h3>
                     <div style={{fontSize:13,color:"var(--fp-txt2)",marginTop:4,lineHeight:1.45}}>{`Lo que pagas al declarar en ${anoD+1}, según la Calculadora de renta (saldo más anticipo).`}</div>
                   </div>
-                  <div style={{fontSize:28,fontWeight:600,color:"var(--fp-txt)",fontVariantNumeric:"tabular-nums"}}>{plataRegion(totalImp)}</div>
+                  <div style={{fontSize:28,fontWeight:600,color:"var(--fp-txt)",fontVariantNumeric:"tabular-nums"}}>{fm(totalImp)}</div>
                   <div style={{display:"grid",gap:6}}>
-                    {filasImp.map(([n,c])=><div key={n} style={{display:"flex",justifyContent:"space-between",gap:10,fontSize:13,color:"var(--fp-txt2)"}}><span style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{n}</span><span style={{color:"var(--fp-txt)",fontVariantNumeric:"tabular-nums"}}>{plataRegion(Math.max(0,Number(c.totalAlDeclarar)||0))}</span></div>)}
+                    {filasImp.map(([n,c])=><div key={n} style={{display:"flex",justifyContent:"space-between",gap:10,fontSize:13,color:"var(--fp-txt2)"}}><span style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{n}</span><span style={{color:"var(--fp-txt)",fontVariantNumeric:"tabular-nums"}}>{fm(Math.max(0,Number(c.totalAlDeclarar)||0))}</span></div>)}
                   </div>
                   <button type="button" onClick={()=>setPg("taxcalc")} style={{alignSelf:"flex-start",background:"none",border:"1px solid rgba(var(--fp-ink),0.12)",borderRadius:10,padding:"8px 14px",color:"var(--fp-txt)",cursor:"pointer",fontSize:13,fontWeight:600}}>Ver en Impuestos →</button>
                 </section>;
@@ -3192,7 +3192,7 @@ export default function FinPath(){
                     <div key={key} style={{marginBottom:20}}>
                       <div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:3}}>
                         <span style={{color:T.tx2}}>{cat.icon} {cat.label}</span>
-                        <span style={{fontWeight:600,color:T.tx,fontVariantNumeric:"tabular-nums"}}>{plataRegion(val)} <span style={{fontWeight:400,fontSize:12,color:T.tx3}}>({pctR(pct, 0)})</span></span>
+                        <span style={{fontWeight:600,color:T.tx,fontVariantNumeric:"tabular-nums"}}>{fm(val)} <span style={{fontWeight:400,fontSize:12,color:T.tx3}}>({pctR(pct, 0)})</span></span>
                       </div>
                       <div style={{height:8,background:T.bg3,borderRadius:3,overflow:"hidden"}}>
                         <div style={{height:"100%",width:pct+"%",background:cat.color,borderRadius:3}}/>
