@@ -74,7 +74,8 @@ describe("impuesto al patrimonio", () => {
     expect(impuestoPatrimonioUVT(100000, 2026)).toBeCloseTo(140);
     expect(impuestoPatrimonioUVT(200000, 2026)).toBeCloseTo(1030);
     expect(impuestoPatrimonioUVT(300000, 2026)).toBeCloseTo(61000 * 0.015 + 1420);
-    expect(impuestoPatrimonioUVT(300000, 2027)).toBeCloseTo(61000 * 0.01 + 1420);
+    // 28-dic-2026: la Ley 2646 de 2026 derogó el impuesto al patrimonio de personas desde 2027.
+    expect(impuestoPatrimonioUVT(300000, 2027)).toBe(0);
   });
   it("persona por encima del umbral; la casa de habitación se excluye hasta 12.000 UVT", () => {
     const p = patrimonioInfo(persona);

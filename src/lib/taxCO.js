@@ -41,7 +41,7 @@ import {
   // El personal NO necesita import porque cae automaticamente como no-deducible
   IMP_VEHICULAR_PROFESIONAL,
 } from "./fiscalCodes.js";
-import { TABLA_ART_241, calcImpRenta as calcImpRentaCore } from "./tablaArt241.js";
+import { TABLA_ART_241, calcImpRenta as calcImpRentaCore, AG_DESDE_LEY_2646 } from "./tablaArt241.js";
 import { GRUPOS_SIMPLE as SIMPLE_GRUPOS, calcularImpuestoSimple as calcularImpSimple } from "./regimenSimple.js";
 import { calcularRetencionOwner } from "./retencionesTax.js";
 import { trmUsable } from "./trm.js";
@@ -91,6 +91,23 @@ export const UVT = uvtForYear(DEFAULT_AG);
 export const TOPE_EXENTA25_UVT = 790;
 /** Art. 336 ET — tope absoluto de rentas exentas + deducciones en UVT (además del 40%). */
 export const TOPE_ART336_UVT = 1340;
+// 28-dic-2026 — Ley 2646 de 2026 (Ley de Rescate Económico, sancionada el
+// 24-dic-2026): desde el año gravable 2027 la renta exenta del 25 % (Art. 206
+// num. 10) queda topada en 630 UVT al año y el tope conjunto del Art. 336 en
+// 1.180 UVT (sigue el 40 %). Las constantes de arriba son las de hasta AG 2026.
+export const TOPE_EXENTA25_UVT_LEY_2646 = 630;
+export const TOPE_ART336_UVT_LEY_2646 = 1180;
+/** Tope anual de la renta exenta del 25 % (UVT) para un año gravable. */
+export const topeExenta25UVT = (ag) => (Number(ag) >= AG_DESDE_LEY_2646 ? TOPE_EXENTA25_UVT_LEY_2646 : TOPE_EXENTA25_UVT);
+/** Tope absoluto del Art. 336 (UVT) para un año gravable. */
+export const topeArt336UVT = (ag) => (Number(ag) >= AG_DESDE_LEY_2646 ? TOPE_ART336_UVT_LEY_2646 : TOPE_ART336_UVT);
+/**
+ * Dividendos de persona natural residente (Art. 242). Hasta AG 2026 el motor
+ * usa una aproximación: 300 UVT sin impuesto y 15 % sobre el exceso. Desde AG
+ * 2027 (Ley 2646 de 2026) van en cédula aparte: 0 % hasta 300 UVT y 10 % sobre
+ * el exceso, y se deroga el descuento del Art. 254-1.
+ */
+export const tarifaDividendosPN = (ag) => (Number(ag) >= AG_DESDE_LEY_2646 ? 0.10 : 0.15);
 
 // ─── ART. 206 #4 ET: CESANTÍAS Y INTERESES SOBRE CESANTÍAS EXENTOS ────────
 // Las cesantías y sus intereses son RENTA EXENTA con tope variable según el
@@ -127,13 +144,13 @@ export function cesantiasExentasArt206_4(cesantiasAnual, salarioMensualPromedio,
 // Re-exports para compatibilidad con consumidores existentes.
 // La fuente única de verdad está ahora en src/lib/tablaArt241.js.
 export const TABLA_IMP = TABLA_ART_241;
-export const calcImpRenta = (uvtBase) => calcImpRentaCore(uvtBase, UVT);
+export const calcImpRenta = (uvtBase) => calcImpRentaCore(uvtBase, UVT, DEFAULT_AG);
 
 export const estimarImpuesto = (u, options = {}) => {
   if (!u) return { total: 0, mes: 0, detalle: [], sinClasificar: 0 };
   const ag = options.añoGravable ?? options.ag ?? DEFAULT_AG;
   const uvt = uvtForYear(ag);
-  const calcImpRentaAg = (uvtBase) => calcImpRentaCore(uvtBase, uvt);
+  const calcImpRentaAg = (uvtBase) => calcImpRentaCore(uvtBase, uvt, ag);
   // Sesión 1-may-2026 (feedback Santiago): el Plan de Optimización es un
   // OVERLAY temporal — sus datos viven en owner.fiscalProfile.planOptimizacion.*
   // y NO deben contaminar el simulador, vista familiar, recomendaciones, etc.
@@ -794,7 +811,7 @@ export const estimarImpuesto = (u, options = {}) => {
       // options.omitirExenta25: solo para tests de regresión (F3).
       const exenta25De = (pvAfc) => options.omitirExenta25 ? 0 : Math.min(
         Math.max(0, netoLaboral - totalDeducciones - pvAfc - cesantiasExentas) * 0.25,
-        TOPE_EXENTA25_UVT * uvt);
+        topeExenta25UVT(ag) * uvt);
       const exenta25 = exenta25De(pvManualAnual);
 
       // Art. 336 ET: rentas exentas + deducciones ≤ min(40 %, 1340 UVT). El 40 %
@@ -816,7 +833,7 @@ export const estimarImpuesto = (u, options = {}) => {
       const baseNoLaboral336 = Math.max(0, ingNoLaboral);
       const baseArt336 = Math.max(0, netoLaboral) + baseCapital336 + baseNoLaboral336;
       const lim40Pct = baseArt336 * 0.40;
-      const lim1340 = TOPE_ART336_UVT * uvt;
+      const lim1340 = topeArt336UVT(ag) * uvt;
       const lim40 = Math.min(lim40Pct, lim1340);
       // Art. 336: el bag (exenta 25% + deducciones + PV/AFC + cesantías Art.206 #4)
       // no puede superar lim40 = min(40% neto, 1340 UVT). Nunca sumar sin tope.
@@ -875,7 +892,7 @@ export const estimarImpuesto = (u, options = {}) => {
       const divAnualGravable = Math.max(0, divAnual - divNoGravadosArt49);
       const divExentos = Math.min(divAnualGravable, 300 * uvt);
       const divGravados = Math.max(0, divAnualGravable - divExentos);
-      const impDiv = divGravados * 0.15;
+      const impDiv = divGravados * tarifaDividendosPN(ag);
 
       // ── 5.5. PENSIONES (Bug #8, Art. 337 ET) ──
       // La mesada pensional tiene exencion de 1.000 uvt/mes = 12.000 uvt/año.
@@ -1096,8 +1113,8 @@ export const estimarImpuesto = (u, options = {}) => {
         pagosPrevios,
         lim40, lim40Pct, lim1340, baseArt336,
         tope336: lim40,
-        topeExenta25UVT: TOPE_EXENTA25_UVT,
-        topeArt336UVT: TOPE_ART336_UVT,
+        topeExenta25UVT: topeExenta25UVT(ag),
+        topeArt336UVT: topeArt336UVT(ag),
         benefLaboralSinTope,
         benAplic: benefLaboral,
         baseGravable: rentaLiqGeneral,

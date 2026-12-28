@@ -3,7 +3,7 @@ import { useState, useMemo } from "react";
 import { fmtNumEs, fmtPctEs, fmtPlataEs } from "../lib/formato.js";
 import NumberInput from "./NumberInput";
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from "recharts";
-import { estimarImpuesto, UVT } from "../lib/taxCO.js";
+import { estimarImpuesto, UVT, DEFAULT_AG } from "../lib/taxCO.js";
 import { textoSugerenciaPvAfc, textoTopePvAfc } from "../lib/sugerenciaPvAfc.js";
 import { adapterOwnerPlan, ahorroPvAfc, saldoResumen, etiquetaAG } from "../lib/ownerPlanAdapter.js";
 import { getFiscalWarnings } from "../lib/normalize.js";
@@ -20,7 +20,7 @@ const fm = (v) => fmtPlataEs(v);
 // Tabla Art. 241 y cálculo centralizado en src/lib/tablaArt241.js.
 // calcImp se usa solo para estimar el impact textual en 2 recomendaciones
 // (Pensión Voluntaria y AFC). No afecta los números del motor.
-const calcImp = (uvtBase) => calcImpRentaCore(uvtBase, UVT);
+const calcImp = (uvtBase) => calcImpRentaCore(uvtBase, UVT, DEFAULT_AG);
 
 const DEDUC_JUR = { "Nómina": 1, "Honorarios": 1, "Vivienda": 1, "Servicios": 1, "Mantenimiento": 1, "Seguros": 1, "Transporte": 1, "Arrendamiento": 1, "Impuesto": 1, "Predial": 1, "Representación": 1, "Tecnología": 1, "Educación": 1, "Seguridad Social": 1, "Depreciación": 1 };
 const NO_DEDUC = ["Alimentación","Entretenimiento","Personal","Vestimenta","Mascotas","Deporte","Ahorro"];

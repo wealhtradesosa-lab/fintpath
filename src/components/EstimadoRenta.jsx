@@ -580,7 +580,7 @@ function Grupo({ owners, respDe, calculosGO, u }) {
   const sugerido = s0 ? Math.max(0, (Number(s0.d.renglones.rentaLiquidaGravable) || 0) - s0.impBase) / 2 : 0;
   const [div, setDiv] = useState(Math.round(sugerido / 1e7) * 1e7);
   const p0 = pers.find((f) => f.o.id === per)?.e;
-  const dv = p0 && div ? impuestoDividendos(p0.base, div, p0.uvt) : null;
+  const dv = p0 && div ? impuestoDividendos(p0.base, div, p0.uvt, p0.anoEst) : null;
   const td = { padding: "8px 6px", borderBottom: `1px solid ${C.border}`, textAlign: "right", fontFamily: "ui-monospace, Menlo, monospace" };
   return (<>
     <Panel titulo="2. Todo el grupo familiar" sub="Cada titular se calcula por separado, con su propia declaración y lo que respondiste para él. Entra a cada uno para ajustar sus cambios.">
