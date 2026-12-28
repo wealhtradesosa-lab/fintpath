@@ -3258,7 +3258,17 @@ export default function FinPath(){
         </Cd>
       </div>
       </>}
-      <div style={{marginTop:16,marginBottom:24}}><button type="button" onClick={()=>setDashMas(v=>!v)} style={{width:"100%",marginTop:4,background:"transparent",border:`1px dashed ${T.border}`,borderRadius:12,padding:"12px 14px",color:T.tx2,cursor:"pointer",fontSize:13,fontWeight:600}}>{dashMas?tx("▾ Ocultar el análisis detallado","▾ Hide detailed analysis"):tx("▸ Ver más: concentración, impuestos, liquidez y costo de vida","▸ See more: concentration, taxes, liquidity and cost of living")}</button></div>
+      {/* 28-dic-2026 (Santiago: «casi no se ve de dónde desplegar el detalle»): antes era un renglón gris con borde punteado.
+          Ahora una barra con el estilo de las tarjetas: título, qué trae y una flecha visible. */}
+      <div style={{marginTop:16,marginBottom:24}}><button type="button" aria-expanded={dashMas} onClick={()=>setDashMas(v=>!v)} className="fp-ver-mas" style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",gap:16,textAlign:"left",background:"var(--fp-card)",border:"1px solid rgba(var(--fp-ink),0.14)",borderRadius:16,padding:"18px 24px",color:"var(--fp-txt)",cursor:"pointer"}}>
+        <span style={{minWidth:0}}>
+          <span style={{display:"block",fontSize:16,fontWeight:600}}>{dashMas?tx("Ocultar el análisis detallado","Hide detailed analysis"):tx("Ver el análisis detallado","See detailed analysis")}</span>
+          <span style={{display:"block",fontSize:13,color:"var(--fp-txt2)",marginTop:2}}>{tx("Concentración de tu patrimonio, tu declaración de renta, liquidez real y costo de vida","Net worth concentration, your tax return, real liquidity and cost of living")}</span>
+        </span>
+        <span aria-hidden="true" style={{flex:"none",width:36,height:36,borderRadius:"50%",border:"1px solid rgba(var(--fp-ink),0.18)",display:"flex",alignItems:"center",justifyContent:"center",transition:"transform .2s",transform:dashMas?"rotate(180deg)":"none"}}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </span>
+      </button><style>{`.fp-ver-mas:hover{border-color:rgba(var(--fp-ink),0.32)!important}`}</style></div>
 
       {/* Cómo evolucionó en el tiempo — 31-oct-2026: sale de los datos de la
           cuenta (servidor), un punto por mes, con los dólares a la TRM.
