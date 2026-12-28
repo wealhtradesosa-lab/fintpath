@@ -108,3 +108,38 @@ describe("Dividendos y patrimonio — Ley 2646 de 2026", () => {
     expect(impuestoPatrimonioUVT(500000, 2028)).toBe(0);
   });
 });
+
+// Codex #252: estimado 2027 a partir de una declaración AG 2026.
+import { estimarDesdeDeclaracion } from "../../src/lib/rentaDesdeDeclaracion.js";
+describe("Estimado 2027 desde la declaración 2026 (Ley 2646)", () => {
+  const uvt26 = uvtForYear(2026);
+  const persona = (renglones) => ({ id: "p", name: "P", type: "natural", declaraciones: [{ tipo: "F210", anoGravable: 2026, renglones }] });
+
+  it("los beneficios declarados se vuelven a topar (630 y 1.180 UVT) y el paso lo explica", () => {
+    // Base 4.210 UVT con 790 UVT de exenta del 25 %: en 2027 la exenta solo resta 630.
+    const base = 4210 * uvt26;
+    const p = persona({ ingresosBrutos: 5000 * uvt26, rentaExenta25: 790 * uvt26, impuestoCalculado: impuesto241(base, uvt26, 2026) });
+    const e = estimarDesdeDeclaracion(p, { g: 0 });
+    expect(e.anoEst).toBe(2027);
+    expect(e.ajusteLey2646 / uvt26).toBeCloseTo(160, 0);
+    expect(e.pasos.map((x) => x.clave)).toEqual(["uvt", "ley2646"]);
+    expect(e.impBase + e.pasos.reduce((a, x) => a + x.delta, 0)).toBeCloseTo(e.total, 0);
+  });
+
+  it("sin beneficios topados no hay ajuste", () => {
+    const p = persona({ ingresosBrutos: 3000 * uvt26, rentaExenta25: 300 * uvt26, impuestoCalculado: impuesto241(2000 * uvt26, uvt26, 2026) });
+    const e = estimarDesdeDeclaracion(p, { g: 0 });
+    expect(e.ajusteLey2646).toBe(0);
+    expect(e.pasos.map((x) => x.clave)).toEqual(["uvt"]);
+  });
+
+  it("dividendos aparte: no suben la tarifa marginal ni se restan de lo ordinario", () => {
+    const uvt27 = uvtForYear(2027);
+    const p = persona({ ingresosBrutos: 6000 * uvt26, impuestoCalculado: impuesto241(5000 * uvt26, uvt26, 2026) });
+    const lista = [{ id: "s", tipo: "laboral", monto: 0 }, { id: "d", tipo: "dividendos", monto: 5000 * uvt27 }];
+    const e = estimarDesdeDeclaracion(p, { lista2026: lista });
+    expect(e.marginal).toBe(0); // no hay renta ordinaria: los dividendos no usan la tabla
+    const fila = e.aportesLista.find((x) => x.id === "d");
+    expect(fila.impuesto).toBeCloseTo(0.10 * 4700 * uvt27, -2);
+  });
+});

@@ -355,8 +355,23 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
   // «Lo de siempre»: si escribió cuánto va a recibir (r.sigue), manda eso; si no, el % (r.g).
   const g = r.sigue != null && r.sigue !== "" ? Math.max(-1, num(r.sigue) / brutos - 1) : num(r.g);
   const impBase = impuestoDeclarado(d);
-  const base0 = nat ? baseDesdeImpuesto241(num(R.impuestoCalculado), uvtBase, ano)
+  let base0 = nat ? baseDesdeImpuesto241(num(R.impuestoCalculado), uvtBase, ano)
     : (num(R.rentaLiquidaGravable) || num(R.impuestoCalculado) / TARIFA_SOCIEDADES);
+  // Al cruzar a la Ley 2646 (declaración ≤ 2026 → estimado ≥ 2027) los beneficios que
+  // ya restaron en la declaración se vuelven a topar: exenta del 25 % en 630 UVT y tope
+  // conjunto del Art. 336 en 1.180 UVT. Lo que deja de restar vuelve a la base (en
+  // pesos del año declarado, como base0). Codex #252.
+  const CLAVES_336 = ["rentaExenta25", "deducIntereses", "deducMedicina", "deducDependientes", "pvAFC"];
+  const usadoDecl = nat ? CLAVES_336.reduce((a, k) => a + num(R[k]), 0) : 0;
+  let usadoAjustado = usadoDecl, ajusteLey2646 = 0;
+  if (nat && ano < AG_DESDE_LEY_2646 && anoEst >= AG_DESDE_LEY_2646 && usadoDecl > 0) {
+    const neto336 = Math.max(0, num(R.ingresosBrutos) - num(R.ingresosNoConstitutivos)) * 0.4;
+    const aplicadoAntes = Math.min(usadoDecl, neto336, topeArt336UVT(ano) * uvtBase);
+    const recorte25 = Math.max(0, num(R.rentaExenta25) - topeExenta25UVT(anoEst) * uvtBase);
+    usadoAjustado = Math.min(usadoDecl - recorte25, neto336, topeArt336UVT(anoEst) * uvtBase);
+    ajusteLey2646 = Math.max(0, aplicadoAntes - usadoAjustado);
+    base0 += ajusteLey2646;
+  }
   const descuentos = nat ? 0 : Math.max(0, num(R.impuestoCalculado) - impBase);
   const pct = base0 / brutos; // qué parte de cada peso facturado terminó gravado
   let descDiv = 0; // descuento del 19% de dividendos (Art. 254-1) que se va acumulando
@@ -366,20 +381,25 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
   // cuánto de la base son dividendos para liquidarlos por fuera de la tabla.
   const ley2646 = anoEst >= AG_DESDE_LEY_2646;
   let divSep = 0;
-  const tax = (b) => {
+  // `dvEnBase`: dividendos dentro de `b` (por defecto los acumulados en divSep).
+  const tax = (b, dvEnBase = divSep) => {
     if (!nat) return Math.max(0, Math.max(0, b) * TARIFA_SOCIEDADES - descuentos);
-    if (ley2646) { const dv = Math.min(divSep, Math.max(0, b)); return impuesto241(b - dv, uvt, anoEst) + 0.10 * Math.max(0, dv - 300 * uvt); }
+    if (ley2646) { const dv = Math.min(Math.max(0, dvEnBase), Math.max(0, b)); return impuesto241(b - dv, uvt, anoEst) + 0.10 * Math.max(0, dv - 300 * uvt); }
     return Math.max(0, impuesto241(b, uvt, anoEst) - descDiv);
   };
 
-  const pasos = []; let b = base0, prev = impBase;
+  const pasos = []; let b = base0 - ajusteLey2646, prev = impBase;
   // Cada cambio se puede apagar (r.off[clave]) para simular sin él: queda en la lista, sin efecto.
   const off = r.off || {};
   const paso = (clave, texto, nb) => {
     if (off[clave]) { pasos.push({ clave, texto, delta: 0, off: true }); return; }
     b = Math.max(0, nb); const t = tax(b); pasos.push({ clave, texto, delta: t - prev }); prev = t;
   };
-  if (nat) paso("uvt", `UVT nueva (${uvt.toLocaleString("es-CO")}): la tabla sube con la inflación`, b);
+  const cruzaLey2646 = nat && ano < AG_DESDE_LEY_2646 && ley2646;
+  if (nat) paso("uvt", cruzaLey2646
+    ? `UVT nueva (${uvt.toLocaleString("es-CO")}) y tabla de la Ley 2646 de 2026 (nuevo tramo del 9 % entre 720 y 1.090 UVT)`
+    : `UVT nueva (${uvt.toLocaleString("es-CO")}): la tabla sube con la inflación`, b);
+  if (cruzaLey2646 && ajusteLey2646 > 0) paso("ley2646", `Ley 2646: la exenta del 25 % baja a 630 UVT y el tope del Art. 336 a 1.180 UVT; ${mm(ajusteLey2646)} de beneficios dejan de restar`, b + ajusteLey2646);
   // Tabla de ingresos (29-oct-2026): cada línea del año pasado dice si sigue, cambia o ya no; más las nuevas.
   // Se traduce a «perdidos» (lo que baja) y «nuevos» (lo que sube o llega, con su tipo).
   const lista = Array.isArray(r.lista2026) ? r.lista2026 : null;
@@ -457,7 +477,9 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     for (const it of lista) {
       const m = num(it.monto); if (!m || off["l_" + it.id] || it.tipo === "noRenta") { aportesLista.push({ id: it.id, impuesto: 0 }); continue; }
       const sinB = it.tipo === "dividendos" && nat ? nb - m : baseOrd(Math.max(0, ord - (nat ? Math.max(0, m - costosDeFila(it, opt.costosAuto)) : m - costosDeFila(it, opt.costosAuto)))) + div;
-      aportesLista.push({ id: it.id, impuesto: Math.max(0, tax(nb) - tax(Math.max(0, sinB))) });
+      // Sin un dividendo también sale de los dividendos aparte (Ley 2646), no de lo ordinario.
+      const dvSin = it.tipo === "dividendos" && nat ? Math.max(0, divSep - m) : divSep;
+      aportesLista.push({ id: it.id, impuesto: Math.max(0, tax(nb) - tax(Math.max(0, sinB), dvSin)) });
     }
   }
   if (lista) { /* ya se armó arriba */ }
@@ -468,7 +490,7 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     : `Ingresos de siempre ${g > 0 ? "suben" : "bajan"} ~${Math.round(Math.abs(g) * 100)}%`, b + brutos * g * pct);
   if (num(r.nuevo)) paso("nuevo", "Ingreso nuevo" + (num(r.nuevoGastos) ? " menos sus costos" : ""), b + Math.max(0, num(r.nuevo) - num(r.nuevoGastos)));
   // Ingresos nuevos, uno por uno, según su tipo
-  const usado = ["rentaExenta25", "deducIntereses", "deducMedicina", "deducDependientes", "pvAFC"].reduce((a, k) => a + num(R[k]), 0);
+  const usado = usadoAjustado; // con los topes de la Ley 2646 si el estimado ya es 2027+
   let espacio = Math.max(0, Math.min(0.4 * (brutos - num(R.ingresosNoConstitutivos)), topeArt336UVT(anoEst) * uvt) - usado * (uvt / uvtBase));
   for (const n of nuevosL) {
     const m = num(n.monto); if (!m) continue;
@@ -528,7 +550,7 @@ export function estimarDesdeDeclaracion(owner, resp = {}, opt = {}) {
     rango: [total * 0.9, total * 1.1], perdidoTotal, ingNuevos, ingresosEst,
     // Piso de comparación: con la tabla, lo que el usuario repartió (más lo declarado sin repartir).
     ingresosAntes: filas ? sumAntesFilas + restoBase : brutos, aportesLista, modoLista: !!lista, noRentaLista, ret, antPagado, antLeido: r.ant == null && ap.leido, saldo,
-    pctA, anticipoSiguiente, totalAlDeclarar, pasos, costosAuto: opt.costosAuto || {}, desdeMiDinero: !!opt.desdeMiDinero, gastosGenerales: opt.gastosGenerales || { total: 0, items: [] }, retLista, retCtx, autorretencion: !nat ? (opt.autorretencion || null) : null, retTasas: opt.retTasas || {}, costosModo, costosFijos, crecimiento, marginal: nat ? tarifaMarginal241(b, uvt, anoEst) : TARIFA_SOCIEDADES,
+    pctA, anticipoSiguiente, totalAlDeclarar, pasos, costosAuto: opt.costosAuto || {}, desdeMiDinero: !!opt.desdeMiDinero, gastosGenerales: opt.gastosGenerales || { total: 0, items: [] }, retLista, retCtx, autorretencion: !nat ? (opt.autorretencion || null) : null, retTasas: opt.retTasas || {}, costosModo, costosFijos, crecimiento, marginal: nat ? tarifaMarginal241(Math.max(0, b - (ley2646 ? Math.min(divSep, b) : 0)), uvt, anoEst) : TARIFA_SOCIEDADES, ajusteLey2646, usadoAjustado,
   };
 }
 
@@ -546,7 +568,7 @@ export function oportunidades(owner, e) {
   if (!e) return [];
   const R = e.d.renglones, ops = [], t = e.marginal, uvt = e.uvt;
   if (e.nat) {
-    const usado = ["rentaExenta25", "deducIntereses", "deducMedicina", "deducDependientes", "pvAFC"].reduce((a, k) => a + num(R[k]), 0);
+    const usado = e.usadoAjustado != null ? e.usadoAjustado : ["rentaExenta25", "deducIntereses", "deducMedicina", "deducDependientes", "pvAFC"].reduce((a, k) => a + num(R[k]), 0);
     const tope = Math.min(0.4 * (num(R.ingresosBrutos) - num(R.ingresosNoConstitutivos)), topeArt336UVT(e.anoEst) * uvt);
     const espacio = Math.max(0, tope - usado * (uvt / e.uvtBase));
     if (espacio > 3e6) ops.push({ id: "afc", titulo: "Aportes voluntarios a pensión o cuenta AFC", campo: "Cuánto aportarías antes del 31 de diciembre",
