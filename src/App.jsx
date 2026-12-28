@@ -2777,9 +2777,12 @@ export default function FinPath(){
         const fireN=(t.gfm||0)*12*25;
         const invA=((u&&u.inv)||[]).filter(i=>i.sim!==false);
         const costo=invA.reduce((s,i)=>s+vcCOP(i,trmPais),0), valor=invA.reduce((s,i)=>s+vaCOP(i,trmPais),0);
-        const valoriz=costo>0?((valor/costo)-1)*100:0, renta=t.rentaYield?.yield||0;
+        // Revisión Codex #248: la valorización es acumulada desde la compra (no anual) y el yield de rentaYYield va sobre el
+        // costo de lo que renta; sumarlas y aplicarlas al valor de todo inflaba «/año». Tu fila: renta neta de un año ÷ lo que
+        // valen hoy tus activos (misma base que S&P 500 y CDT). La valorización acumulada va aparte, en la nota.
+        const valoriz=costo>0?((valor/costo)-1)*100:0, rentaAnual=Math.max(0,t.rentaYield?.rentaAnual||0);
         const filas=valor>0?[
-          {nombre:tx("Tu patrimonio (valorización + renta)","Your net worth (appreciation + income)"),pct:valoriz+renta,tuyo:true},
+          {nombre:tx("Tus activos: renta neta de un año","Your assets: one year of net income"),pct:rentaAnual/valor*100,monto:rentaAnual,tuyo:true},
           {nombre:tx("S&P 500 (promedio 10 años)","S&P 500 (10-year average)"),pct:12.5},
           ...(isUS?[{nombre:tx("T-bills / ahorro de alto rendimiento","T-bills / high-yield savings"),pct:4.3}]:[{nombre:"CDT Colombia (promedio)",pct:10.5}]),
           {nombre:tx("Inflación que usa la app","Inflation the app uses"),pct:inflacionGlobal(u&&u.inflacionPct),color:"var(--fp-txt3)"},
@@ -2787,7 +2790,7 @@ export default function FinPath(){
         ]:[];
         return <div style={{display:"grid",gridTemplateColumns:mb?"1fr":"minmax(0,1.15fr) minmax(0,1fr)",gap:mb?0:20,alignItems:"start"}}>
           <FireNumero fireNumber={fireN} nw={t.nw} fm={fm} ahorroMes={Math.max(0,t.cf||0)} anios={fireN>0?añosParaMeta(t.nw,fireN,Math.max(0,t.cf||0),0.05):null} onIrGastos={()=>setPg("gas")}/>
-          <BenchmarkPatrimonio filas={filas} base={valor} fm={fm} nota={tx("S&P 500 y CDT son promedios de referencia, no una promesa. ","S&P 500 and savings rates are reference averages, not a promise. ")} onVerMas={()=>{setDashMas(true);setTimeout(()=>{try{document.getElementById("dash-benchmark")?.scrollIntoView({behavior:"smooth",block:"start"})}catch{}},120)}}/>
+          <BenchmarkPatrimonio filas={filas} base={valor} fm={fm} nota={tx(`Sin contar valorización: desde la compra tus activos ${valoriz>=0?"suben":"bajan"} ${pctR(Math.abs(valoriz))} en total (acumulado, no por año). S&P 500 y CDT son promedios de referencia, no una promesa. `,`Not counting appreciation: since purchase your assets are ${valoriz>=0?"up":"down"} ${pctR(Math.abs(valoriz))} in total (cumulative, not per year). S&P 500 and savings rates are reference averages, not a promise. `)} onVerMas={()=>{setDashMas(true);setTimeout(()=>{try{document.getElementById("dash-benchmark")?.scrollIntoView({behavior:"smooth",block:"start"})}catch{}},120)}}/>
         </div>;
       })()}
       {/* Ubicación (25-jul-2026, Santiago): "mejor el slot del patrimonio neto

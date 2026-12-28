@@ -46,7 +46,7 @@ export default function BenchmarkPatrimonio({ filas = [], base = 0, fm, nota = n
                 <span style={{ color: f.tuyo ? C.txt : C.txt2, fontWeight: f.tuyo ? 600 : 400, minWidth: 0 }}>{f.nombre}</span>
                 <span style={{ whiteSpace: "nowrap", ...cifra }}>
                   <b style={{ color: f.tuyo ? color : C.txt }}>{pctTxt(p)}</b>
-                  {base > 0 && <span style={{ color: C.txt3 }}> · {fm(base * p / 100)}{tx("/año", "/yr")}</span>}
+                  {(f.monto != null || base > 0) && <span style={{ color: C.txt3 }}> · {fm(f.monto != null ? f.monto : base * p / 100)}{tx("/año", "/yr")}</span>}
                 </span>
               </div>
               <div style={{ height: 8, borderRadius: 4, background: C.pista, overflow: "hidden" }}>
