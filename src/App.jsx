@@ -3141,7 +3141,7 @@ export default function FinPath(){
                 (lo dice «Tu family office analizó tus números») y FONDO DE EDUCACIÓN. Los impuestos son los de la
                 Calculadora de renta (la misma cifra que el Año entrante), con el detalle en Impuestos. */}
             <div style={{display:"grid",gridTemplateColumns:mb?"1fr":"minmax(0,1fr) minmax(0,1fr)",gap:16,marginTop:4,marginBottom:16,alignItems:"stretch"}}>
-              <ConcentracionPatrimonio fm={plataRegion} activos={((u&&u.inv)||[]).filter(i=>i.sim!==false).map(i=>({name:i.n||i.nombre||"",value:vaCOP(i,trmPais)})).concat(ib.tv>0?[{name:"Trading",value:ib.tv*trmPais}]:[])}/>
+              <ConcentracionPatrimonio fm={fm} activos={((u&&u.inv)||[]).filter(i=>i.sim!==false).map(i=>({name:i.n||i.nombre||"",value:vaCOP(i,trmPais)})).concat(ib.tv>0?[{name:"Trading",value:ib.tv*trmPais}]:[])}/>
               {(()=>{
                 const filasImp=Object.entries(calRefFuturo||{}).filter(([,c])=>c&&c.totalAlDeclarar!=null);
                 if(!filasImp.length||isUS)return null;
@@ -3152,9 +3152,9 @@ export default function FinPath(){
                     <h3 style={{margin:0,fontSize:17,fontWeight:600,color:"var(--fp-txt)"}}>{`Tu declaración de renta ${anoD}`}</h3>
                     <div style={{fontSize:13,color:"var(--fp-txt2)",marginTop:4,lineHeight:1.45}}>{`Lo que pagas al declarar en ${anoD+1}, según la Calculadora de renta (saldo más anticipo).`}</div>
                   </div>
-                  <div style={{fontSize:28,fontWeight:600,color:"var(--fp-txt)",fontVariantNumeric:"tabular-nums"}}>{plataRegion(totalImp)}</div>
+                  <div style={{fontSize:28,fontWeight:600,color:"var(--fp-txt)",fontVariantNumeric:"tabular-nums"}}>{fm(totalImp)}</div>
                   <div style={{display:"grid",gap:6}}>
-                    {filasImp.map(([n,c])=><div key={n} style={{display:"flex",justifyContent:"space-between",gap:10,fontSize:13,color:"var(--fp-txt2)"}}><span style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{n}</span><span style={{color:"var(--fp-txt)",fontVariantNumeric:"tabular-nums"}}>{plataRegion(Math.max(0,Number(c.totalAlDeclarar)||0))}</span></div>)}
+                    {filasImp.map(([n,c])=><div key={n} style={{display:"flex",justifyContent:"space-between",gap:10,fontSize:13,color:"var(--fp-txt2)"}}><span style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{n}</span><span style={{color:"var(--fp-txt)",fontVariantNumeric:"tabular-nums"}}>{fm(Math.max(0,Number(c.totalAlDeclarar)||0))}</span></div>)}
                   </div>
                   <button type="button" onClick={()=>setPg("taxcalc")} style={{alignSelf:"flex-start",background:"none",border:"1px solid rgba(var(--fp-ink),0.12)",borderRadius:10,padding:"8px 14px",color:"var(--fp-txt)",cursor:"pointer",fontSize:13,fontWeight:600}}>Ver en Impuestos →</button>
                 </section>;
@@ -3192,7 +3192,7 @@ export default function FinPath(){
                     <div key={key} style={{marginBottom:20}}>
                       <div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:3}}>
                         <span style={{color:T.tx2}}>{cat.icon} {cat.label}</span>
-                        <span style={{fontWeight:600,color:T.tx,fontVariantNumeric:"tabular-nums"}}>{plataRegion(val)} <span style={{fontWeight:400,fontSize:12,color:T.tx3}}>({pctR(pct, 0)})</span></span>
+                        <span style={{fontWeight:600,color:T.tx,fontVariantNumeric:"tabular-nums"}}>{fm(val)} <span style={{fontWeight:400,fontSize:12,color:T.tx3}}>({pctR(pct, 0)})</span></span>
                       </div>
                       <div style={{height:8,background:T.bg3,borderRadius:3,overflow:"hidden"}}>
                         <div style={{height:"100%",width:pct+"%",background:cat.color,borderRadius:3}}/>
@@ -3258,7 +3258,17 @@ export default function FinPath(){
         </Cd>
       </div>
       </>}
-      <div style={{marginTop:16,marginBottom:24}}><button type="button" onClick={()=>setDashMas(v=>!v)} style={{width:"100%",marginTop:4,background:"transparent",border:`1px dashed ${T.border}`,borderRadius:12,padding:"12px 14px",color:T.tx2,cursor:"pointer",fontSize:13,fontWeight:600}}>{dashMas?tx("▾ Ocultar el análisis detallado","▾ Hide detailed analysis"):tx("▸ Ver más: concentración, impuestos, liquidez y costo de vida","▸ See more: concentration, taxes, liquidity and cost of living")}</button></div>
+      {/* 28-dic-2026 (Santiago: «casi no se ve de dónde desplegar el detalle»): antes era un renglón gris con borde punteado.
+          Ahora una barra con el estilo de las tarjetas: título, qué trae y una flecha visible. */}
+      <div style={{marginTop:16,marginBottom:24}}><button type="button" aria-expanded={dashMas} onClick={()=>setDashMas(v=>!v)} className="fp-ver-mas" style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",gap:16,textAlign:"left",background:"var(--fp-card)",border:"1px solid rgba(var(--fp-ink),0.14)",borderRadius:16,padding:"18px 24px",color:"var(--fp-txt)",cursor:"pointer"}}>
+        <span style={{minWidth:0}}>
+          <span style={{display:"block",fontSize:16,fontWeight:600}}>{dashMas?tx("Ocultar el análisis detallado","Hide detailed analysis"):tx("Ver el análisis detallado","See detailed analysis")}</span>
+          <span style={{display:"block",fontSize:13,color:"var(--fp-txt2)",marginTop:2}}>{tx("Concentración de tu patrimonio, tu declaración de renta, liquidez real y costo de vida","Net worth concentration, your tax return, real liquidity and cost of living")}</span>
+        </span>
+        <span aria-hidden="true" style={{flex:"none",width:36,height:36,borderRadius:"50%",border:"1px solid rgba(var(--fp-ink),0.18)",display:"flex",alignItems:"center",justifyContent:"center",transition:"transform .2s",transform:dashMas?"rotate(180deg)":"none"}}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </span>
+      </button><style>{`.fp-ver-mas:hover{border-color:rgba(var(--fp-ink),0.32)!important}`}</style></div>
 
       {/* Cómo evolucionó en el tiempo — 31-oct-2026: sale de los datos de la
           cuenta (servidor), un punto por mes, con los dólares a la TRM.
