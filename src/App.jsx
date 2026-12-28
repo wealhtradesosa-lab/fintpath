@@ -138,6 +138,7 @@ import RentasMesAMes from "./components/infografia/RentasMesAMes";
 import IndicadoresSalud from "./components/infografia/IndicadoresSalud";
 import FireNumero from "./components/infografia/FireNumero";
 import BenchmarkPatrimonio from "./components/infografia/BenchmarkPatrimonio";
+import ConcentracionPatrimonio from "./components/infografia/ConcentracionPatrimonio";
 import CaminoIndependencia from "./components/infografia/CaminoIndependencia";
 import LineaDeudas from "./components/infografia/LineaDeudas";
 import { rentasPorMes, nombreCategoria } from "./lib/infografia.js";
@@ -2790,7 +2791,7 @@ export default function FinPath(){
         ]:[];
         return <div style={{display:"grid",gridTemplateColumns:mb?"1fr":"minmax(0,1.15fr) minmax(0,1fr)",gap:mb?0:20,alignItems:"start"}}>
           <FireNumero fireNumber={fireN} nw={t.nw} fm={fm} ahorroMes={Math.max(0,t.cf||0)} anios={fireN>0?añosParaMeta(t.nw,fireN,Math.max(0,t.cf||0),0.05):null} onIrGastos={()=>setPg("gas")}/>
-          <BenchmarkPatrimonio filas={filas} base={valor} fm={fm} nota={tx(`Sin contar valorización: desde la compra tus activos ${valoriz>=0?"suben":"bajan"} ${pctR(Math.abs(valoriz))} en total (acumulado, no por año). S&P 500 y CDT son promedios de referencia, no una promesa. `,`Not counting appreciation: since purchase your assets are ${valoriz>=0?"up":"down"} ${pctR(Math.abs(valoriz))} in total (cumulative, not per year). S&P 500 and savings rates are reference averages, not a promise. `)} onVerMas={()=>{setDashMas(true);setTimeout(()=>{try{document.getElementById("dash-benchmark")?.scrollIntoView({behavior:"smooth",block:"start"})}catch{}},120)}}/>
+          <BenchmarkPatrimonio filas={filas} base={valor} fm={fm} nota={tx(`Sin contar valorización: desde la compra tus activos ${valoriz>=0?"suben":"bajan"} ${pctR(Math.abs(valoriz))} en total (acumulado, no por año). S&P 500 y CDT son promedios de referencia, no una promesa. La inflación se ajusta en Mi cuenta. `,`Not counting appreciation: since purchase your assets are ${valoriz>=0?"up":"down"} ${pctR(Math.abs(valoriz))} in total (cumulative, not per year). S&P 500 and savings rates are reference averages, not a promise. `)} />
         </div>;
       })()}
       {/* Ubicación (25-jul-2026, Santiago): "mejor el slot del patrimonio neto
@@ -3119,7 +3120,7 @@ export default function FinPath(){
             ]}/>;
           })()}
           {t.td>0&&<LineaDeudas deudas={(u&&u.deu)||[]} trm={trmPais} fm={fm}/>}
-          <Cd s={dashMas?{padding:20,marginTop:20}:{padding:0,marginTop:20,background:"transparent",border:"none"}}>
+          <Cd s={{padding:0,marginTop:20,background:"transparent",border:"none"}}>
             {/* Dos columnas (25-jul-2026, Santiago: "¿se podrá diagramar mejor
                 esta parte? tal vez aprovechando un diseño a dos columnas, no
                 tiene que quedar unas gráficas tan alargadas de líneas tan
@@ -3135,291 +3136,39 @@ export default function FinPath(){
               .fp-fo-ancho { column-span: all; }
             `}</style>
             {dashMas&&<>
-            <div className="fp-fo2" style={{columnCount:mb?1:2,columnGap:12}}>
-            {/* 1-nov-2026 — Número FIRE, fecha libre de deuda y camino a la
-                independencia salieron de aquí: ahora van a la vista arriba
-                (FireNumero, LineaDeudas, CaminoIndependencia). */}
-            {/* CONCENTRACIÓN DE RIESGO */}
-            <div style={{marginTop:20,background:T.bg3,borderRadius:12,padding:"14px 20px"}}>
-              <div style={{fontSize:12,color:T.tx3,fontWeight:600,marginBottom:20}}>{tx("CONCENTRACIÓN DE RIESGO — ¿Qué tan diversificado estás?","CONCENTRATION RISK — How diversified are you?")}</div>
-              {(() => {
-                const assets = ((u&&u.inv)||[]).filter(i=>i.sim!==false).filter(i => vaCOP(i,trmPais) > 0).map(i => ({name:i.n||i.nombre||"",value:vaCOP(i,trmPais),type:i.tp||i.tipo||"Otro"})).concat(ib.tv>0?[{name:"Trading",value:ib.tv,type:"Acciones"}]:[]);
-                const totalA = assets.reduce((s,a) => s + a.value, 0);
-                if (totalA === 0) return <div style={{fontSize:12,color:T.tx3}}>{tx("Agrega activos en Patrimonio para ver el análisis.","Add assets to see this analysis.")}</div>;
-                const sorted = [...assets].sort((a,b) => b.value - a.value);
-                const top3 = sorted.slice(0,5);
-                // Herfindahl index (0-10000, lower = more diversified)
-                const hhi = assets.reduce((s,a) => s + Math.pow((a.value/totalA)*100, 2), 0);
-                const hhiLabel = hhi < 1500 ? tx("Bien diversificado","Well diversified") : hhi < 2500 ? tx("Moderadamente concentrado","Moderately concentrated") : tx("Muy concentrado","Highly concentrated");
-                const hhiColor = hhi < 1500 ? T.gn : hhi < 2500 ? "#f59e0b" : T.rd;
-                // By type
-                const byType = {};
-                assets.forEach(a => { byType[a.type] = (byType[a.type]||0) + a.value; });
-                const typeArr = Object.entries(byType).sort((a,b) => b[1] - a[1]);
-
-                return (
-                  <>
-                    <div style={{display:"grid",gridTemplateColumns:mb?"1fr":"1fr 1fr",gap:12}}>
-                      <div>
-                        <div style={{fontSize:12,fontWeight:700,color:T.tx2,marginBottom:8}}>{tx("Top 5 activos por valor","Top 5 assets by value")}</div>
-                        {top3.map((a,i) => {
-                          const pct = (a.value / totalA * 100);
-                          const risk = pct > 40;
-                          return (
-                            <div key={i} style={{marginBottom:8}}>
-                              <div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:8}}>
-                                <span style={{color:risk?T.rd:T.tx2}}>{risk?"":""}{a.name}</span>
-                                <span style={{color:risk?T.rd:T.tx3,fontWeight:600}}>{pctR(pct)} — {fm(a.value)}</span>
-                              </div>
-                              <div style={{height:6,background:"rgba(var(--fp-ink),0.05)",borderRadius:3,overflow:"hidden"}}>
-                                <div style={{height:"100%",width:pct+"%",background:pct>40?T.rd:pct>25?"#f59e0b":T.gn,borderRadius:3}}/>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                      <div>
-                        <div style={{fontSize:12,fontWeight:700,color:T.tx2,marginBottom:8}}>{tx("Diversificación por tipo","Diversification by type")}</div>
-                        {typeArr.map(([type,val],i) => {
-                          const pct = (val / totalA * 100);
-                          return (
-                            <div key={type} style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"4px 0",borderBottom:"1px solid rgba(var(--fp-ink),0.04)"}}>
-                              <div style={{display:"flex",alignItems:"center",gap:6}}>
-                                <div style={{width:8,height:8,borderRadius:3,background:T.ch[i%T.ch.length]}}/>
-                                <span style={{color:T.tx2}}>{type}</span>
-                              </div>
-                              <span style={{color:T.tx3,fontFamily:"monospace"}}>{pctR(pct)} ({fm(val)})</span>
-                            </div>
-                          );
-                        })}
-                        <div style={{marginTop:8,fontSize:12,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                          <span style={{color:T.tx3}}>{tx("Índice Herfindahl:","Herfindahl index:")}</span>
-                          <span style={{fontWeight:700,color:hhiColor}}>{Math.round(hhi)} — {hhiLabel}</span>
-                        </div>
-                        <div style={{fontSize:11,color:T.tx3,marginTop:2}}>{tx("<1500 diversificado · 1500-2500 moderado · >2500 concentrado","<1,500 diversified · 1,500–2,500 moderate · >2,500 concentrated")}</div>
-                      </div>
-                    </div>
-                    {sorted.filter(a => (a.value/totalA*100) > 30).length > 0 && (
-                      <div style={{marginTop:10,background:"rgba(255,80,0,0.06)",border:"1px solid rgba(255,80,0,0.15)",borderRadius:8,padding:10,fontSize:12,color:T.rd}}>
-                        <strong>{tx("Alerta de concentración:","Concentration alert:")}</strong> {sorted.filter(a => (a.value/totalA*100) > 30).map(a => a.name + " (" + pctR((a.value/totalA*100), 0)+")").join(", ")}{tx(" representan más del 30% de tu patrimonio. Un family office recomendaría diversificar para reducir riesgo."," make up more than 30% of your net worth. A family office would recommend diversifying to reduce risk.")}
-                      </div>
-                    )}
-                  </>
-                );
+            {/* 28-dic-2026 (Santiago: «es muy pesada y apretada»): el análisis detallado queda en tarjetas limpias. Sale lo
+                repetido: BENCHMARK (está arriba, en «Lo esencial»; la inflación se ajusta en Mi cuenta), ACCIONES RECOMENDADAS
+                (lo dice «Tu family office analizó tus números») y FONDO DE EDUCACIÓN. Los impuestos son los de la
+                Calculadora de renta (la misma cifra que el Año entrante), con el detalle en Impuestos. */}
+            <div style={{display:"grid",gridTemplateColumns:mb?"1fr":"minmax(0,1fr) minmax(0,1fr)",gap:16,marginTop:4,marginBottom:16,alignItems:"stretch"}}>
+              <ConcentracionPatrimonio fm={plataRegion} activos={((u&&u.inv)||[]).filter(i=>i.sim!==false).map(i=>({name:i.n||i.nombre||"",value:vaCOP(i,trmPais)})).concat(ib.tv>0?[{name:"Trading",value:ib.tv*trmPais}]:[])}/>
+              {(()=>{
+                const filasImp=Object.entries(calRefFuturo||{}).filter(([,c])=>c&&c.totalAlDeclarar!=null);
+                if(!filasImp.length||isUS)return null;
+                const anoD=filasImp[0][1].anoDeclaracion||new Date().getFullYear();
+                const totalImp=filasImp.reduce((a,[,c])=>a+Math.max(0,Number(c.totalAlDeclarar)||0),0);
+                return<section aria-label="Impuestos" style={{height:"100%",boxSizing:"border-box",background:"var(--fp-card)",border:"1px solid rgba(var(--fp-ink),0.08)",borderRadius:16,padding:"clamp(20px, 3vw, 28px)",display:"flex",flexDirection:"column",gap:12,minWidth:0}}>
+                  <div>
+                    <h3 style={{margin:0,fontSize:17,fontWeight:600,color:"var(--fp-txt)"}}>{`Tu declaración de renta ${anoD}`}</h3>
+                    <div style={{fontSize:13,color:"var(--fp-txt2)",marginTop:4,lineHeight:1.45}}>{`Lo que pagas al declarar en ${anoD+1}, según la Calculadora de renta (saldo más anticipo).`}</div>
+                  </div>
+                  <div style={{fontSize:28,fontWeight:600,color:"var(--fp-txt)",fontVariantNumeric:"tabular-nums"}}>{plataRegion(totalImp)}</div>
+                  <div style={{display:"grid",gap:6}}>
+                    {filasImp.map(([n,c])=><div key={n} style={{display:"flex",justifyContent:"space-between",gap:10,fontSize:13,color:"var(--fp-txt2)"}}><span style={{minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{n}</span><span style={{color:"var(--fp-txt)",fontVariantNumeric:"tabular-nums"}}>{plataRegion(Math.max(0,Number(c.totalAlDeclarar)||0))}</span></div>)}
+                  </div>
+                  <button type="button" onClick={()=>setPg("taxcalc")} style={{alignSelf:"flex-start",background:"none",border:"1px solid rgba(var(--fp-ink),0.12)",borderRadius:10,padding:"8px 14px",color:"var(--fp-txt)",cursor:"pointer",fontSize:13,fontWeight:600}}>Ver en Impuestos →</button>
+                </section>;
               })()}
-            </div>
-
-            {/* BENCHMARK: ¿Cómo rinde tu patrimonio? */}
-            <div id="dash-benchmark" style={{marginTop:20,background:T.bg3,borderRadius:12,padding:"14px 20px"}}>
-              <div style={{fontSize:12,color:T.tx3,fontWeight:600,marginBottom:20}}>{tx("BENCHMARK — ¿Cómo rinde tu patrimonio vs alternativas?","BENCHMARK — How your net worth performs vs. alternatives")}</div>
-              {(() => {
-                const totalInvested = ((u&&u.inv)||[]).filter(i=>i.sim!==false).reduce((s,i) => s + vcCOP(i,trmPais), 0);
-                const totalValue = ((u&&u.inv)||[]).filter(i=>i.sim!==false).reduce((s,i) => s + vaCOP(i,trmPais), 0);
-                const gain = totalValue - totalInvested;
-                const gainPct = totalInvested > 0 ? ((totalValue / totalInvested) - 1) * 100 : 0;
-                const incomeYield = t.rentaYield.yield || 0;
-                const totalReturn = gainPct + incomeYield;
-                
-                const benchmarks = [
-                  {name:tx("Tu portafolio (valoriz.)","Your portfolio (appreciation)"),pct:gainPct,color:gainPct>=0?T.gn:T.rd},
-                  {name:tx("Tu portafolio (total: valoriz. + renta)","Your portfolio (total: appreciation + income)"),pct:totalReturn,color:totalReturn>=0?T.gn:T.rd},
-                  {name:tx("S&P 500 (promedio 10 años)","S&P 500 (10-year average)"),pct:12.5,color:"#3b82f6"},
-                  // 3-nov-2026: referencias de Colombia solo en Colombia; en EE. UU., T-bills y CPI.
-                  ...(isUS?[
-                  {name:tx("T-bills / cuenta de alto rendimiento (aprox.)","T-bills / high-yield savings (approx.)"),pct:4.3,color:"#3b82f6"},
-                  {name:tx("Inflación usada en tus cálculos","Inflation used in your projections"),pct:inflacionGlobal(u&&u.inflacionPct),color:"#f59e0b"},
-                  {name:tx("Inflación EE. UU. 2024 (CPI, solo referencia)","US inflation 2024 (CPI, reference only)"),pct:2.9,color:"#a16207"},
-                  ]:[
-                  {name:"CDT Colombia (promedio)",pct:10.5,color:"#3b82f6"},
-                  {name:"Inflación usada en tus cálculos",pct:inflacionGlobal(u&&u.inflacionPct),color:"#f59e0b"},
-                  {name:"Inflación Colombia 2024 (solo referencia)",pct:5.2,color:"#a16207"},
-                  ]),
-                  {name:tx("Colchón (cuenta de ahorros)","Cushion (savings account)"),pct:isUS?0.4:1.5,color:T.tx3},
-                ];
-                const maxPct = Math.max(...benchmarks.map(b => Math.abs(b.pct)), 1);
-                
-                return (
-                  <>
-                    {benchmarks.map((b,i) => (
-                      <div key={i} style={{marginBottom:8}}>
-                        <div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:8}}>
-                          <span style={{color:i<2?T.tx:T.tx2,fontWeight:i<2?700:400}}>{b.name}</span>
-                          <span style={{color:b.color,fontWeight:700}}>{b.pct>=0?"+":""}{pctR(b.pct)}</span>
-                        </div>
-                        <div style={{height:8,background:"rgba(var(--fp-ink),0.05)",borderRadius:3,overflow:"hidden"}}>
-                          <div style={{height:"100%",width:Math.max((Math.abs(b.pct)/maxPct)*100,2)+"%",background:b.color,borderRadius:3,opacity:i<2?1:0.6}}/>
-                        </div>
-                      </div>
-                    ))}
-                    <div style={{marginTop:8,fontSize:11,color:T.tx3,lineHeight:1.5}}>
-                      {t.inflacion
-                        ? <span style={{color:t.inflacion.leGana?T.gn:T.rd}}>{t.inflacion.leGana?"":""} {tx(t.inflacion.mensaje,(()=>{const r=t.inflacion.real||0,x=Math.abs(r).toFixed(1);return{gana:`Your portfolio beats inflation (+${x}% real per year)`,gana_poco:`Your portfolio barely beats inflation (+${x}% real per year)`,no_gana_poco:`Your portfolio is just short of beating inflation (${r<0?"−":""}${x}% real)`,no_gana:`Not beating inflation (−${x}% real)`}[t.inflacion.clase]||t.inflacion.mensaje})())} · nominal {pctR(t.inflacion.nominal)}{tx(" vs inflación usada "," vs. inflation used ")}{pctR(t.inflacion.inflacion)}</span>
-                        : <span style={{color:T.tx3}}>{tx("Carga activos para comparar contra la inflación.","Add assets to compare against inflation.")}</span>
-                      }
-                      <div style={{display:"flex",alignItems:"center",gap:8,marginTop:8}}>
-                        <label style={{fontSize:11,color:T.tx3}} htmlFor="inflacion-global">{tx("Inflación que usa la app (% anual):","Inflation the app uses (% per year):")}</label>
-                        <InputDecimalEs id="inflacion-global" value={(u&&u.inflacionPct)!=null?u.inflacionPct:(isUS?3:4)} onChange={v=>upd("inflacionPct",v)} style={{width:64,background:T.bg3,color:T.tx,border:"1px solid rgba(var(--fp-ink),0.1)",borderRadius:6,padding:"3px 6px",fontSize:12}}/>
-                        <span style={{fontSize:11,color:T.tx3}}>{tx("Alimenta también la proyección de patrimonio.","Also drives the net worth projection.")}</span>
-                      </div>
-                      <br/>{tx("Valorización: ","Appreciation: ")}{fm(gain)} ({gainPct>=0?"+":""}{pctR(gainPct)}){tx(" · Renta neta anual: "," · Net annual income: ")}{fm(t.rentaYield.rentaAnual)} ({pctR(incomeYield)} · {tx(t.rentaYield.etiqueta,t.rentaYield.sobreValorActual?"rental yield on current value":"yield on cost")})
-                    </div>
-                  </>
-                );
-              })()}
-            </div>
-
-            {/* PLANIFICACIÓN TRIBUTARIA — Usa estimarImpuesto() con propietarios + DIAN */}
-            {(()=>{const txD=impRef;if(txD.total<=0)return null;return<div style={{marginTop:20,background:T.bg3,borderRadius:12,padding:"14px 20px"}}>
-              <div style={{fontSize:12,color:T.tx3,fontWeight:600,marginBottom:6}}>{isUS?tx("IMPUESTOS ESTIMADOS — Estados Unidos · federal + estatal + FICA","ESTIMATED TAXES — United States · federal + state + FICA"):`IMPUESTOS ESTIMADOS — Colombia · UVT $${UVT.toLocaleString("es-CO")} (AG ${DEFAULT_AG})`}</div>
-              <div style={{fontSize:11,color:T.tx3,marginBottom:20,lineHeight:1.5}}>{isUS?tx("Estimación orientativa con las cifras del IRS del año en curso. No es tu declaración ni asesoría tributaria.","A rough estimate using this year's IRS figures. Not your tax return and not tax advice."):`Estimación orientativa (borrador). No es la liquidación oficial ni asesoría tributaria. Año gravable ${DEFAULT_AG} (UVT $${UVT.toLocaleString("es-CO")}).`}</div>
-              {txD.sinClasificar>0&&<div style={{background:"rgba(245,158,11,0.06)",border:"1px solid rgba(245,158,11,0.15)",borderRadius:8,padding:"10px 14px",marginBottom:20,fontSize:12,color:T.orange}}>{txD.sinClasificar} ingreso(s) sin clasificación fiscal. Ve a <strong>Ingresos</strong> y asigna propietario + clasificación DIAN para un cálculo más preciso.</div>}
-              <div style={{display:"grid",gridTemplateColumns:mb?"1fr":"1fr 1fr",gap:12}}>
-                <div>
-                  <div style={{fontSize:12,fontWeight:700,color:T.rd,marginBottom:8}}>{tx("Impuesto estimado a cargo por propietario","Estimated tax by owner")}</div>
-                  {txD.detalle.map((d,i)=>{const aCargo=d.impuestoACargo??d.impBruto??d.impuesto??0;return<div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 0",borderBottom:"1px solid rgba(var(--fp-ink),0.04)"}}>
-                    <div>
-                      <div style={{fontSize:12,fontWeight:600,color:T.tx2}}>{d.type==="juridica"?"":""} {d.name}</div>
-                      <div style={{fontSize:11,color:T.tx3}}>{d.us?tx("Federal + estatal","Federal + state")+" ("+(d.us.estado||"")+") + FICA":(d.type==="juridica"?"Tarifa 35%":"Tabla Art. 241 ET")}{tx(" • Ingreso: "," • Income: ")}{fm(d.ingreso)}{tx("/año","/yr")}</div>
-                    </div>
-                    <div style={{textAlign:"right"}}>
-                      <div style={{fontSize:13,fontWeight:700,color:T.rd,fontFamily:"monospace"}}>{fm(aCargo)}</div>
-                      <div style={{fontSize:11,color:T.tx3}}>{tx("Tasa: ","Rate: ")}{pctR(d.tasa??d.tasaBruta??0)}</div>
-                    </div>
-                  </div>})}
-                  {(()=>{const aCargo=txD.detalle.reduce((s,d)=>s+(d.impuestoACargo??d.impBruto??0),0);const rete=txD.detalle.reduce((s,d)=>s+(d.reteN||0),0);const saldo=txD.detalle.reduce((s,d)=>s+(d.saldoAPagar??d.impuesto??0),0);return<>
-                  <div style={{display:"flex",justifyContent:"space-between",padding:"10px 0",fontWeight:700,fontSize:13,borderTop:"2px solid "+T.border,marginTop:4}}>
-                    <span style={{color:T.tx}}>{tx("Impuesto estimado a cargo","Estimated total tax")}</span>
-                    <span style={{color:T.rd}}>{fm(aCargo)}{tx("/año","/yr")}</span>
-                  </div>
-                  <div style={{fontSize:12,color:T.tx2,marginTop:4}}>{tx("Equivale a: ","That's about: ")}<strong style={{color:T.rd}}>{fm(aCargo/12)}{tx("/mes","/mo")}</strong></div>
-                    <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"6px 0",marginTop:4}}>
-                      <span style={{color:T.tx2}}>{isUS?tx("Retenido por tu empleador (estimado)","Withheld by your employer (estimate)"):"Retenciones estimadas"}</span>
-                      <span style={{fontFamily:"monospace",color:T.gn}}>{fm(rete)}{tx("/año","/yr")}</span>
-                    </div>
-                    <div style={{display:"flex",justifyContent:"space-between",fontSize:12,fontWeight:700,padding:"6px 0"}}>
-                      <span style={{color:T.tx}}>{isUS?tx("A pagar con pagos estimados (1040-ES)","Due via estimated payments (1040-ES)"):"Saldo estimado a pagar"}</span>
-                      <span style={{fontFamily:"monospace",color:T.pr}}>{fm(saldo)}{tx("/año","/yr")}</span>
-                    </div>
-                    <div style={{fontSize:11,color:T.tx3,marginTop:4,lineHeight:1.5}}>{isUS?tx("Impuesto total estimado antes de lo que retiene la nómina. Lo que no se retiene se paga en 4 pagos estimados (abril, junio, septiembre y enero).","Total estimated tax before payroll withholding. Whatever isn't withheld is paid in 4 estimated payments (April, June, September and January)."):"Impuesto estimado a cargo (antes de retenciones). Tu saldo a pagar suele ser menor — el motor ya resta retenciones/anticipos; no volver a restar del total post-rete."}</div>
-                  </>})()}
-                </div>
-                <div>
-                  <div style={{fontSize:12,fontWeight:700,color:T.pr,marginBottom:8}}>{tx("Resumen fiscal","Tax summary")}</div>
-                  <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"6px 0",borderBottom:"1px solid rgba(var(--fp-ink),0.04)"}}>
-                    <span style={{color:T.tx2}}>{tx("Ingreso bruto total","Total gross income")}</span>
-                    <span style={{fontFamily:"monospace",color:T.tx2}}>{fm(txD.detalle.reduce((s,d)=>s+d.ingreso,0))}{tx("/año","/yr")}</span>
-                  </div>
-                  <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"6px 0",borderBottom:"1px solid rgba(var(--fp-ink),0.04)"}}>
-                    <span style={{color:T.tx2}}>{isUS?tx("A pagar aparte de la nómina","Due beyond withholding"):"Impuesto estimado a cargo"}</span>
-                    <span style={{fontFamily:"monospace",color:T.rd}}>{fm(txD.total)}{tx("/año","/yr")}</span>
-                  </div>
-                  <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"6px 0",borderBottom:"1px solid rgba(var(--fp-ink),0.04)"}}>
-                    <span style={{color:T.tx2}}>{tx("Tasa efectiva global","Overall effective rate")}</span>
-                    <span style={{fontFamily:"monospace",color:T.rd}}>{pctR((txD.detalle.reduce((s,d)=>s+d.ingreso,0)>0?((isUS?(txD.totalConRetenciones||txD.total):txD.total)/txD.detalle.reduce((s,d)=>s+d.ingreso,0)*100):0), 1)}</span>
-                  </div>
-                  <div style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"6px 0",borderBottom:"1px solid rgba(var(--fp-ink),0.04)"}}>
-                    <span style={{color:T.tx2}}>{tx("Neto después de impuestos","Net after taxes")}</span>
-                    <span style={{fontFamily:"monospace",color:T.gn}}>{fm(txD.detalle.reduce((s,d)=>s+d.ingreso,0)-(isUS?(txD.totalConRetenciones||txD.total):txD.total))}{tx("/año","/yr")}</span>
-                  </div>
-                  <button onClick={()=>setPg("tax")} style={{width:"100%",marginTop:12,padding:"10px",background:T.bg,border:"1px solid "+T.border,borderRadius:8,color:T.pr,cursor:"pointer",fontSize:12,fontWeight:600}}>{tx("Ver detalle completo y revisar → Impuestos","See full details → Taxes")}</button>
-                  <div style={{fontSize:11,color:T.tx3,marginTop:8,lineHeight:1.5}}>{isUS?tx("Estimación orientativa. FINPATHIA no presta asesoría tributaria ni jurídica. El valor real puede cambiar por deducciones detalladas, créditos, AMT y ajustes de tu CPA. Presenta tu declaración en IRS.gov o con un preparador autorizado.","Rough estimate. FINPATHIA does not give tax or legal advice. Your actual amount can change with itemized deductions, credits, AMT and your CPA's adjustments. File through IRS.gov or an authorized preparer."):"Estimación orientativa (borrador). No es la liquidación oficial ni asesoría tributaria. Finpathia no presta asesoría tributaria ni jurídica. Esta cifra es un borrador con base en los datos que ingresaste. El saldo real puede cambiar por retenciones, rentas exentas, deducciones, topes en UVT y ajustes de tu contador. Presenta tu declaración solo en los canales oficiales de la DIAN."}</div>
-                </div>
-              </div>
-            </div>})()}
-
-            {/* FONDO EDUCACIÓN HIJOS */}
-            {(() => {
-              const gastosEdu = Object.values((u&&u.gas)||{}).flat().filter(g => g.sim!==false).filter(g => 
-                (g.c||"").toLowerCase().includes("colegio") || (g.c||"").toLowerCase().includes("universidad") || (g.c||"").toLowerCase().includes("educación")
-              );
-              const gastoEduMes = gastosEdu.reduce((s,g) => s + montoPromedioMensual(g), 0);
-              if (gastoEduMes === 0 || isUS) return null; // 3-nov-2026: costos de universidad de Colombia; en EE. UU. no aplica
-              const costoUni = 180000000; // Semestre universidad privada Colombia ~$180M
-              const aniosUni = 5;
-              const totalUni = costoUni * 2 * aniosUni; // 2 semestres x 5 años
-              const inflEdu = 0.08; // 8% inflación educativa
-              const totalUniInflado = totalUni * Math.pow(1 + inflEdu, 6); // en 6 años
-              const ahorroPorHijo = totalUniInflado / (6 * 12); // mensual por 6 años
-              const numHijos = Math.max(1, gastosEdu.filter(g => (g.c||"").toLowerCase().includes("colegio")).length);
-              
-              return (
-                <div style={{marginTop:20,background:T.bg3,borderRadius:12,padding:"14px 20px"}}>
-                  <div style={{fontSize:12,color:T.tx3,fontWeight:600,marginBottom:20}}>FONDO DE EDUCACIÓN — Proyección universitaria</div>
-                  <div style={{display:"grid",gridTemplateColumns:mb?"1fr":"1fr 1fr",gap:12}}>
-                    <div>
-                      <div style={{fontSize:12,fontWeight:700,color:"#3b82f6",marginBottom:8}}>Gasto educativo actual</div>
-                      <div style={{fontSize:12,color:T.tx2,lineHeight:1.8}}>
-                        Mensual en educación: <strong style={{color:"#3b82f6"}}>{fm(gastoEduMes)}</strong><br/>
-                        Anual: <strong>{fm(gastoEduMes * 12)}</strong><br/>
-                        Hijos detectados: <strong>{numHijos}</strong>
-                      </div>
-                    </div>
-                    <div>
-                      <div style={{fontSize:12,fontWeight:700,color:"#3b82f6",marginBottom:8}}>Universidad (por hijo)</div>
-                      <div style={{fontSize:12,color:T.tx2,lineHeight:1.8}}>
-                        Semestre top Colombia: <strong>~{fm(costoUni)}</strong><br/>
-                        5 años (10 semestres): <strong>{fm(totalUni)}</strong><br/>
-                        Con inflación educativa (8%): <strong style={{color:"#f59e0b"}}>{fm(totalUniInflado)}</strong><br/>
-                        Ahorrar mensual (6 años): <strong style={{color:"#3b82f6"}}>{fm(ahorroPorHijo)}{tx("/mes","/mo")}</strong><br/>
-                        Por {numHijos} hijos: <strong style={{color:T.rd}}>{fm(ahorroPorHijo * numHijos)}{tx("/mes","/mo")}</strong>
-                      </div>
-                    </div>
-                  </div>
-                  <div style={{fontSize:11,color:T.tx3,marginTop:8}}>
-                    Basado en universidad privada top de Colombia. La inflación educativa (~8% anual) supera la inflación general.
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* ACCIONES RECOMENDADAS */}
-            <div style={{marginTop:20,background:"linear-gradient(135deg,rgba(0,200,5,0.06),rgba(59,130,246,0.03))",border:"1px solid rgba(0,200,5,0.1)",borderRadius:12,padding:"14px 20px"}}>
-              <div style={{fontSize:12,color:T.gn,fontWeight:700,marginBottom:20}}>{tx("ACCIONES RECOMENDADAS — Prioridades para tu situación","RECOMMENDED ACTIONS — Priorities for your situation")}</div>
-              {(() => {
-                const actions = [];
-                // Check each area
-                const runway2 = t.colchonMeses != null ? Math.round(t.colchonMeses*10)/10 : 999;
-                if (runway2 < 6) actions.push({pri:"",text:tx("Fondo de emergencia insuficiente. Necesitas al menos 6 meses de gastos en activos líquidos.","Emergency fund too small. You need at least 6 months of expenses in liquid assets."),cat:tx("Liquidez","Liquidity")});
-                else if (runway2 < 12) actions.push({pri:"",text:tx("Fondo de emergencia aceptable (","Emergency fund is OK (")+mesesR(runway2)+tx("). Ideal: 12-24 meses.","). Ideal: 12–24 months."),cat:tx("Liquidez","Liquidity")});
-                
-                const debtSrv = t.cargaDeudaPct || 0; // cuotas ÷ ingreso neto de retención (metrics.js)
-                if (debtSrv > 50) actions.push({pri:"",text:tx("Más del 50% de tu ingreso va a deudas. Prioriza pagar la de mayor tasa.","More than 50% of your income goes to debt. Pay off the highest-rate one first."),cat:tx("Deuda","Debt")});
-                else if (debtSrv > 30) actions.push({pri:"",text:tx("El " + pctR(debtSrv) + " de tu ingreso neto va a deudas. Busca reducirlo debajo del 30%.",pctR(debtSrv) + " of your net income goes to debt. Aim to get it under 30%."),cat:tx("Deuda","Debt")});
-                
-                const maxA = ((u&&u.inv)||[]).filter(i=>i.sim!==false).reduce((max,i) => vaCOP(i,trmPais) > max.v ? {n:i.n||i.nombre||"",v:vaCOP(i,trmPais)} : max, {n:"",v:0});
-                const concR = (t.ab+ib.tv) > 0 ? (maxA.v / (t.ab+ib.tv) * 100) : 0;
-                if (concR > 40) actions.push({pri:"",text:maxA.n + tx(" es "," is ") + pctR(concR, 0)+tx(" de tu patrimonio. Diversifica para reducir riesgo."," of your net worth. Diversify to reduce risk."),cat:tx("Riesgo","Risk")});
-                
-                if (t.cf < 0) actions.push({pri:"",text:tx("Tu cash flow es negativo. Gastas más de lo que ganas. Revisa gastos o busca más ingresos.","Your cash flow is negative: you spend more than you earn. Review expenses or find more income."),cat:"Cash Flow"});
-                else if (t.ingresoNeto > 0 && t.ahorroPct < 10) actions.push({pri:"",text:tx("Tu tasa de ahorro es baja (" + pctR(t.ahorroPct) + "). Intenta ahorrar al menos el 20%.","Your savings rate is low (" + pctR(t.ahorroPct) + "). Try to save at least 20%."),cat:tx("Ahorro","Savings")});
-                
-                const passPct = t.pctIngresoPasivo || 0;
-                if (t.ti > 0 && passPct < 50) actions.push({pri:"",text:tx("Solo el " + pctR(passPct, 0)+" de tu ingreso es pasivo. Invierte más en activos que generen renta.","Only " + pctR(passPct, 0)+" of your income is passive. Invest more in income-producing assets."),cat:tx("Independencia","Independence")});
-                
-                if (actions.length === 0) actions.push({pri:"",text:tx("¡Excelente situación financiera! Mantén tu estrategia actual y sigue diversificando.","Excellent financial position! Keep your current strategy and keep diversifying."),cat:"General"});
-                
-                return actions.map((a,i) => (
-                  <div key={i} style={{display:"flex",gap:8,padding:"6px 0",borderBottom:i<actions.length-1?"1px solid rgba(var(--fp-ink),0.04)":"none"}}>
-                    <span style={{fontSize:14}}>{a.pri}</span>
-                    <div>
-                      <span style={{fontSize:11,color:T.tx3,fontWeight:600}}>{a.cat}</span>
-                      <div style={{fontSize:12,color:T.tx2}}>{a.text}</div>
-                    </div>
-                  </div>
-                ));
-              })()}
-            </div>
             </div>
             </>}
-            <button type="button" onClick={()=>setDashMas(v=>!v)} style={{width:"100%",marginTop:4,background:"transparent",border:`1px dashed ${T.border}`,borderRadius:12,padding:"12px 14px",color:T.tx2,cursor:"pointer",fontSize:13,fontWeight:600}}>{dashMas?tx("▾ Ocultar el análisis detallado","▾ Hide detailed analysis"):tx("▸ Ver el análisis detallado: número FIRE, rendimiento vs alternativas, deudas, concentración, impuestos, liquidez y más","▸ See detailed analysis: FIRE number, returns vs. alternatives, debts, concentration, taxes, liquidity and more")}</button>
           </Cd>
 
       {dashMas&&<>
       {/* Cuánto de eso es realmente disponible. */}
-      <div style={{display:"grid",gridTemplateColumns:mb?"1fr":"1fr 1fr",gap:20,marginTop:20,alignItems:"start"}}>
+      <div style={{display:"grid",gridTemplateColumns:mb?"1fr":"1fr 1fr",gap:16,marginTop:0,alignItems:"stretch"}}>
         {/* LIQUIDEZ REAL */}
-        <Cd s={{padding:20}}>
-          <div style={{fontSize:13,fontWeight:700,color:T.bl,marginBottom:20}}>{tx("Liquidez Real — ¿Cuánto puedes tener en efectivo?","Real Liquidity — How much could you turn into cash?")}</div>
+        <Cd s={{padding:24,height:"100%",boxSizing:"border-box"}}>
+          <div style={{fontSize:17,fontWeight:600,color:T.tx,marginBottom:16}}>{tx("Liquidez real: ¿cuánto puedes tener en efectivo?","Real liquidity: how much could you turn into cash?")}</div>
           {(() => {
             const cats = {
               inmediata: {label:tx("Inmediata (48h)","Immediate (48h)"),types:["Cash","CDT","Renta Fija"],color:T.gn,icon:""},
@@ -3443,7 +3192,7 @@ export default function FinPath(){
                     <div key={key} style={{marginBottom:20}}>
                       <div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:3}}>
                         <span style={{color:T.tx2}}>{cat.icon} {cat.label}</span>
-                        <span style={{fontWeight:700,color:cat.color,fontFamily:"monospace"}}>{fm(val)} <span style={{fontWeight:400,fontSize:11}}>({pctR(pct, 0)})</span></span>
+                        <span style={{fontWeight:600,color:T.tx,fontVariantNumeric:"tabular-nums"}}>{plataRegion(val)} <span style={{fontWeight:400,fontSize:12,color:T.tx3}}>({pctR(pct, 0)})</span></span>
                       </div>
                       <div style={{height:8,background:T.bg3,borderRadius:3,overflow:"hidden"}}>
                         <div style={{height:"100%",width:pct+"%",background:cat.color,borderRadius:3}}/>
@@ -3464,8 +3213,8 @@ export default function FinPath(){
         </Cd>
 
         {/* COSTO DE VIDA */}
-        <Cd s={{padding:20}}>
-          <div style={{fontSize:13,fontWeight:700,color:"#f59e0b",marginBottom:20}}>{tx("Tu Estilo de Vida en Números","Your Lifestyle in Numbers")}</div>
+        <Cd s={{padding:24,height:"100%",boxSizing:"border-box"}}>
+          <div style={{fontSize:17,fontWeight:600,color:T.tx,marginBottom:16}}>{tx("Tu estilo de vida en números","Your lifestyle in numbers")}</div>
           {(() => {
             const gastoMes = t.te || 0;
             const gastoDia = gastoMes / 30;
@@ -3485,7 +3234,7 @@ export default function FinPath(){
                   ].map(k => (
                     <div key={k.l} style={{background:T.bg3,borderRadius:8,padding:"10px 14px",textAlign:"center"}}>
                       <div style={{fontSize:11,color:T.tx3}}>{k.icon} {k.l}</div>
-                      <div style={{fontSize:16,fontWeight:700,color:"#f59e0b",marginTop:2}}>{k.v}</div>
+                      <div style={{fontSize:16,fontWeight:600,color:T.tx,marginTop:2,fontVariantNumeric:"tabular-nums"}}>{k.v}</div>
                     </div>
                   ))}
                 </div>
@@ -3509,6 +3258,7 @@ export default function FinPath(){
         </Cd>
       </div>
       </>}
+      <div style={{marginTop:16,marginBottom:24}}><button type="button" onClick={()=>setDashMas(v=>!v)} style={{width:"100%",marginTop:4,background:"transparent",border:`1px dashed ${T.border}`,borderRadius:12,padding:"12px 14px",color:T.tx2,cursor:"pointer",fontSize:13,fontWeight:600}}>{dashMas?tx("▾ Ocultar el análisis detallado","▾ Hide detailed analysis"):tx("▸ Ver más: concentración, impuestos, liquidez y costo de vida","▸ See more: concentration, taxes, liquidity and cost of living")}</button></div>
 
       {/* Cómo evolucionó en el tiempo — 31-oct-2026: sale de los datos de la
           cuenta (servidor), un punto por mes, con los dólares a la TRM.
@@ -4257,7 +4007,7 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
       </div>}
     case"cuenta":
     case"set":{
-    const cuentaConfig=<div style={{display:"grid",gridTemplateColumns:mb?"1fr":"1fr 1fr",gap:20}}><Cd s={{padding:20}}><h3 style={{fontSize:15,fontWeight:700,margin:"0 0 16px"}}>Perfil</h3><div style={{display:"flex",flexDirection:"column",gap:14}}><In l="Nombre" value={u?.p?.name||""} onChange={v=>setU(p=>({...p,p:{...p.p,name:v}}))}/><In l="Email" value={u?.p?.email||""} onChange={v=>setU(p=>({...p,p:{...p.p,email:v}}))}/><In l="TRM (Tasa de cambio USD→COP)" value={(u&&u.trm)} onChange={v=>setU(p=>({...p,trm:+v>0?+v:undefined,trmSrc:+v>0?"manual":undefined,trmFecha:+v>0?new Date().toISOString().slice(0,10):undefined}))} type="number"/>{(u?.jurisdiction||"CO")==="CO"&&<div><label style={{fontSize:11,fontWeight:600,color:T.tx3,letterSpacing:1,display:"block",marginBottom:6}}>Componente inflacionario (% exento rendimientos)</label><input type="number" step="0.01" value={u?.componenteInflacionarioPct!=null?u.componenteInflacionarioPct:50.88} onChange={e=>{const v=+e.target.value;if(!isNaN(v)&&v>=0&&v<=100)setU(p=>({...p,componenteInflacionarioPct:v}))}} style={{width:"100%",background:T.bg3,border:"1px solid "+T.border,color:T.txt,padding:"10px 12px",borderRadius:8,fontSize:13,outline:"none"}}/><div style={{fontSize:11,color:T.tx3,marginTop:4,lineHeight:1.5}}>Art. 38-39 ET · Decreto 0771/2025: <strong>50,88%</strong> para año gravable 2024. Parte de intereses bancarios/CDT/FIC que NO constituye renta para persona natural no obligada a llevar contabilidad. Actualizable cuando la DIAN publique el decreto del próximo año.</div></div>}<div><label style={{fontSize:11,fontWeight:600,color:T.tx3,letterSpacing:1,display:"block",marginBottom:6}}>Jurisdicción fiscal</label><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>{[{code:"CO",flag:"",name:"Colombia"},{code:"US",flag:"",name:"United States"}].map(c=>{const sel=(u?.jurisdiction||"CO")===c.code;return<button key={c.code} type="button" onClick={async()=>{if((u?.jurisdiction||"CO")===c.code)return;if(!(await confirmar(`¿Cambiar jurisdicción fiscal a ${c.name}?\n\nEsto cambia las reglas fiscales, el módulo de pensiones (Colpensiones+RAIS vs 401k) y la planeación tributaria. Tus datos se conservan — solo cambia cómo se calculan y presentan.`)))return;setU(p=>({...p,jurisdiction:c.code}));showToast(`✓ Jurisdicción cambiada a ${c.name}`)}} style={{padding:"10px 12px",borderRadius:8,border:"1px solid "+(sel?T.gn:T.border),background:sel?T.gnB:T.bg2,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:6,color:sel?T.gn:T.tx2,fontWeight:sel?700:400,fontSize:12}}><span style={{fontSize:16}}>{c.flag}</span>{c.name}</button>})}</div><div style={{fontSize:11,color:T.tx3,marginTop:4,lineHeight:1.5}}>Define el módulo de pensiones, plan tributario y moneda por default.</div></div></div></Cd><Cd s={{padding:20}}><h3 style={{fontSize:15,fontWeight:700,margin:"0 0 16px"}}>Datos</h3><div style={{display:"flex",flexDirection:"column",gap:10}}><div style={{padding:12,background:T.bg3,borderRadius:10,fontSize:13}}><strong>Plan:</strong> {plan} {!hasProAccess&&<span onClick={()=>setPg("price")} style={{color:T.gn,cursor:"pointer",fontWeight:600}}> → Upgrade</span>}</div>{isAdmin&&<div style={{padding:12,background:T.bg3,borderRadius:10,fontSize:13}}><strong>Plan manual:</strong> <select value={(u?.p?.plan)||"free"} onChange={e=>setU(p=>({...p,p:{...p.p,plan:e.target.value}}))} style={{background:T.bg2,border:"1px solid "+T.border,color:T.tx,padding:"4px 8px",borderRadius:6,marginLeft:8}}><option value="free">Free</option><option value="basico">Básico</option><option value="pro">Pro</option><option value="pro_familiar">Pro Familiar</option></select></div>}<Bt v="s" onClick={async()=>{if(((u&&u.inv)||[]).filter(i=>i.sim!==false).length>0||Object.keys((u&&u.gas)||{}).length>0){if(!(await confirmar(isEN?"This replaces your current data with sample data. Continue?":"Esto reemplazará tus datos actuales con datos de ejemplo. ¿Continuar?")))return}isUS?demoUS():demo()}} st={{justifyContent:"center"}}>{isEN?"Load sample data":"Cargar datos demo"}</Bt><Bt v="s" onClick={()=>{const d=localStorage.getItem(SK);if(!d)return avisar("No hay datos");const b=new Blob([d],{type:"application/json"});const u2=URL.createObjectURL(b);const a=document.createElement("a");a.href=u2;a.download="finpathia-backup-"+new Date().toISOString().split("T")[0]+".json";a.click()}} st={{justifyContent:"center"}}>Exportar Datos (JSON)</Bt>
+    const cuentaConfig=<div style={{display:"grid",gridTemplateColumns:mb?"1fr":"1fr 1fr",gap:20}}><Cd s={{padding:20}}><h3 style={{fontSize:15,fontWeight:700,margin:"0 0 16px"}}>Perfil</h3><div style={{display:"flex",flexDirection:"column",gap:14}}><In l="Nombre" value={u?.p?.name||""} onChange={v=>setU(p=>({...p,p:{...p.p,name:v}}))}/><In l="Email" value={u?.p?.email||""} onChange={v=>setU(p=>({...p,p:{...p.p,email:v}}))}/><In l="TRM (Tasa de cambio USD→COP)" value={(u&&u.trm)} onChange={v=>setU(p=>({...p,trm:+v>0?+v:undefined,trmSrc:+v>0?"manual":undefined,trmFecha:+v>0?new Date().toISOString().slice(0,10):undefined}))} type="number"/><div><label htmlFor="inflacion-global" style={{fontSize:11,fontWeight:600,color:T.tx3,letterSpacing:1,display:"block",marginBottom:6}}>{tx("Inflación que usa la app (% anual)","Inflation the app uses (% per year)")}</label><InputDecimalEs id="inflacion-global" value={(u&&u.inflacionPct)!=null?u.inflacionPct:(isUS?3:4)} onChange={v=>upd("inflacionPct",v)} style={{width:"100%",background:T.bg3,border:"1px solid "+T.border,color:T.txt,padding:"10px 12px",borderRadius:8,fontSize:13,outline:"none"}}/><div style={{fontSize:11,color:T.tx3,marginTop:4,lineHeight:1.5}}>{/* 28-dic-2026: antes se editaba dentro del análisis detallado del Dashboard. */}{tx("La usan el comparativo del Dashboard, la proyección de patrimonio y los simuladores.","Used by the Dashboard comparison, the net worth projection and the simulators.")}</div></div>{(u?.jurisdiction||"CO")==="CO"&&<div><label style={{fontSize:11,fontWeight:600,color:T.tx3,letterSpacing:1,display:"block",marginBottom:6}}>Componente inflacionario (% exento rendimientos)</label><input type="number" step="0.01" value={u?.componenteInflacionarioPct!=null?u.componenteInflacionarioPct:50.88} onChange={e=>{const v=+e.target.value;if(!isNaN(v)&&v>=0&&v<=100)setU(p=>({...p,componenteInflacionarioPct:v}))}} style={{width:"100%",background:T.bg3,border:"1px solid "+T.border,color:T.txt,padding:"10px 12px",borderRadius:8,fontSize:13,outline:"none"}}/><div style={{fontSize:11,color:T.tx3,marginTop:4,lineHeight:1.5}}>Art. 38-39 ET · Decreto 0771/2025: <strong>50,88%</strong> para año gravable 2024. Parte de intereses bancarios/CDT/FIC que NO constituye renta para persona natural no obligada a llevar contabilidad. Actualizable cuando la DIAN publique el decreto del próximo año.</div></div>}<div><label style={{fontSize:11,fontWeight:600,color:T.tx3,letterSpacing:1,display:"block",marginBottom:6}}>Jurisdicción fiscal</label><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>{[{code:"CO",flag:"",name:"Colombia"},{code:"US",flag:"",name:"United States"}].map(c=>{const sel=(u?.jurisdiction||"CO")===c.code;return<button key={c.code} type="button" onClick={async()=>{if((u?.jurisdiction||"CO")===c.code)return;if(!(await confirmar(`¿Cambiar jurisdicción fiscal a ${c.name}?\n\nEsto cambia las reglas fiscales, el módulo de pensiones (Colpensiones+RAIS vs 401k) y la planeación tributaria. Tus datos se conservan — solo cambia cómo se calculan y presentan.`)))return;setU(p=>({...p,jurisdiction:c.code}));showToast(`✓ Jurisdicción cambiada a ${c.name}`)}} style={{padding:"10px 12px",borderRadius:8,border:"1px solid "+(sel?T.gn:T.border),background:sel?T.gnB:T.bg2,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:6,color:sel?T.gn:T.tx2,fontWeight:sel?700:400,fontSize:12}}><span style={{fontSize:16}}>{c.flag}</span>{c.name}</button>})}</div><div style={{fontSize:11,color:T.tx3,marginTop:4,lineHeight:1.5}}>Define el módulo de pensiones, plan tributario y moneda por default.</div></div></div></Cd><Cd s={{padding:20}}><h3 style={{fontSize:15,fontWeight:700,margin:"0 0 16px"}}>Datos</h3><div style={{display:"flex",flexDirection:"column",gap:10}}><div style={{padding:12,background:T.bg3,borderRadius:10,fontSize:13}}><strong>Plan:</strong> {plan} {!hasProAccess&&<span onClick={()=>setPg("price")} style={{color:T.gn,cursor:"pointer",fontWeight:600}}> → Upgrade</span>}</div>{isAdmin&&<div style={{padding:12,background:T.bg3,borderRadius:10,fontSize:13}}><strong>Plan manual:</strong> <select value={(u?.p?.plan)||"free"} onChange={e=>setU(p=>({...p,p:{...p.p,plan:e.target.value}}))} style={{background:T.bg2,border:"1px solid "+T.border,color:T.tx,padding:"4px 8px",borderRadius:6,marginLeft:8}}><option value="free">Free</option><option value="basico">Básico</option><option value="pro">Pro</option><option value="pro_familiar">Pro Familiar</option></select></div>}<Bt v="s" onClick={async()=>{if(((u&&u.inv)||[]).filter(i=>i.sim!==false).length>0||Object.keys((u&&u.gas)||{}).length>0){if(!(await confirmar(isEN?"This replaces your current data with sample data. Continue?":"Esto reemplazará tus datos actuales con datos de ejemplo. ¿Continuar?")))return}isUS?demoUS():demo()}} st={{justifyContent:"center"}}>{isEN?"Load sample data":"Cargar datos demo"}</Bt><Bt v="s" onClick={()=>{const d=localStorage.getItem(SK);if(!d)return avisar("No hay datos");const b=new Blob([d],{type:"application/json"});const u2=URL.createObjectURL(b);const a=document.createElement("a");a.href=u2;a.download="finpathia-backup-"+new Date().toISOString().split("T")[0]+".json";a.click()}} st={{justifyContent:"center"}}>Exportar Datos (JSON)</Bt>
               <Bt v="s" onClick={()=>{try{const backups=JSON.parse(localStorage.getItem("fp3_backups")||"[]");if(!backups.length){avisar("No hay backups disponibles");return}const last=backups[backups.length-1];const d=JSON.parse(last.data);confirmar("¿Restaurar backup del "+new Date(last.date).toLocaleDateString("es-CO")+"? Esto reemplazará tus datos actuales.").then((ok) => { if (ok) {setU(sanitize(d));showToast("Backup restaurado")} })}catch{avisar("Error restaurando backup")}}} st={{justifyContent:"center"}}>Restaurar último backup</Bt>
               <div style={{marginTop:12,padding:12,background:T.bg3,borderRadius:10}}>
                 <div style={{fontSize:12,fontWeight:700,marginBottom:8}}>Planeación Tributaria</div>
