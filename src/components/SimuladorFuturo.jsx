@@ -410,7 +410,7 @@ export function cuadro(filas, mesesIdx, imp, pagoMes) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNavigate, pasoInicial = null, onCambiarPaso = null }) {
+export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNavigate, pasoInicial = null, onCambiarPaso = null, onConectar = null }) {
   const añoHoy = getMesActual().año;
   // 10-dic-2026 (Santiago: "empieza con un escenario ya creado cuando uno ni siquiera ha prendido,
   // apagado o modificado nada… no es intuitivo"). Se abre en «tu año entrante igual que hoy», sin
@@ -559,6 +559,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   // mecanismo: el slider de cada fila ES «cambia desde enero» y se guarda en el escenario como un
   // cambio más. Mientras se arrastra, el valor vive en `borrador`; medio segundo después se guarda.
   const [borrador, setBorrador] = useState({});
+  const [conectando, setConectando] = useState(null); // clave de la fila que se está conectando a un activo
   // Los cambios del escenario con lo que el slider aún no ha guardado (Codex #263: se usa también antes de crear,
   // duplicar o cambiar de escenario, para que el guardado diferido no borre el escenario nuevo).
   const cambiosConBorrador = () => {
@@ -569,8 +570,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
       if (!b) return;
       const c = lista.find((x) => x.ref === key && x.tipo === "cambia");
       const igual = Math.abs(v - (b.montoTipico || 0)) < 1;
-      if (c) lista = (igual && (Number(c.desdeMes) || 1) <= 1) ? lista.filter((x) => x !== c) : lista.map((x) => (x === c ? { ...x, monto: v, modo: "monto" } : x));
-      else if (!igual) lista.push({ id: uid(), tipo: "cambia", kind: b.kind, ref: key, nombre: b.nombre, desdeMes: 1, monto: v, modo: "monto" });
+      if (c) lista = (igual && (Number(c.desdeMes) || 1) <= 1) ? lista.filter((x) => x !== c) : lista.map((x) => (x === c ? { ...x, monto: v, modo: "monto", base: Math.round(b.montoTipico || 0) } : x));
+      else if (!igual) lista.push({ id: uid(), tipo: "cambia", kind: b.kind, ref: key, nombre: b.nombre, desdeMes: 1, monto: v, modo: "monto", base: Math.round(b.montoTipico || 0) });
     });
     return lista;
   };
@@ -831,6 +832,29 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                               {pagoDe(f, año) ? f.supuesto : <>{tx(`${fm(f.montoTipico)}/mes · ${fm(anual)} en ${año}`, `${fm(f.montoTipico)}/mo · ${fm(anual)} in ${año}`)}{f.supuesto ? ` · ${f.supuesto}` : (f.meses.every((v) => v > 0) ? tx(" · todo el año", " · all year") : "")}</>}
                             </div>
                           )}
+                          {/* 29-dic-2026 (Santiago, renta de Orlando: «me salió un valor muy diferente… lo tuve que deshacer»). Si el valor de
+                              tus datos cambió después de guardar el cambio en el escenario, se avisa y se puede volver al de hoy. */}
+                          {c && c.tipo === "cambia" && Number(c.base) > 0 && Math.abs(Number(c.base) - (f.montoTipico || 0)) >= 1 && (
+                            <div role="note" style={{ marginTop: 4, padding: "6px 10px", borderRadius: R.md, border: `1px solid ${C.warn}`, ...F.caption, color: C.text }}>
+                              {tx(`En este escenario lo cambiaste a ${fm(Number(c.monto) || 0)}/mes cuando en tus datos era ${fm(Number(c.base))}. Hoy en tus datos es ${fm(f.montoTipico || 0)}/mes.`, `In this scenario you set it to ${fm(Number(c.monto) || 0)}/mo when your data said ${fm(Number(c.base))}. Today your data says ${fm(f.montoTipico || 0)}/mo.`)}{" "}
+                              <button type="button" onClick={() => quitarCambio(c.id)} style={{ background: "none", border: "none", color: C.accent, cursor: "pointer", fontSize: 12, padding: "2px 0", fontWeight: 600 }}>{tx("Usar el de hoy", "Use today's")}</button>
+                            </div>
+                          )}
+                          {/* 29-dic-2026: conectar a un activo desde aquí (se guarda en tus datos: Ingresos, Egresos o Deudas). */}
+                          {onConectar && f.ref && f.origen !== "nuevo" && !clavesDeActivo.has(f.key) && activosAnio.length > 0 && (
+                            conectando === f.key ? (
+                              <div style={{ marginTop: 6, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                                <select style={{ ...input, width: "auto", minWidth: 200 }} defaultValue="" aria-label={tx(`Conectar ${f.nombre} a un activo`, `Link ${f.nombre} to an asset`)} onChange={(e) => { if (e.target.value) { onConectar(f.kind, f.ref, e.target.value); setConectando(null); } }}>
+                                  <option value="">{tx("Elige el activo", "Choose the asset")}</option>
+                                  {activosAnio.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+                                </select>
+                                <button type="button" onClick={() => setConectando(null)} style={{ background: "none", border: "none", color: C.accent, cursor: "pointer", fontSize: 12 }}>{tx("Cancelar", "Cancel")}</button>
+                                <span style={F.caption}>{tx("Se guarda en tus datos: así lo ves pegado al activo aquí y en todo FINPATHIA.", "Saved in your data.")}</span>
+                              </div>
+                            ) : (
+                              <div><button type="button" onClick={() => setConectando(f.key)} style={{ background: "none", border: "none", color: C.accent, cursor: "pointer", fontSize: 12, padding: "4px 0" }}>{tx("Conectar a un activo", "Link to an asset")}</button></div>
+                            )
+                          )}
                           {f.vendido && (
                             <div style={{ marginTop: 4, display: "inline-flex", padding: "2px 10px", borderRadius: R.pill, background: Cα.warn15, color: C.warn, fontSize: 12, fontWeight: 700 }}>
                               {f.vendido.pagada ? (f.vendido.mes <= 1 ? tx(`se paga con la venta de ${f.vendido.nombre}: no pagas cuota en ${año}`, `paid off with the sale of ${f.vendido.nombre}: no payments in ${año}`) : tx(`se paga con la venta de ${f.vendido.nombre}: su cuota sale hasta ${mesL(f.vendido.mes - 1).toLowerCase()}`, `paid off with the sale of ${f.vendido.nombre}: payments through ${mesL(f.vendido.mes - 1)}`)) : tx(`deja de contar desde ${mesL(f.vendido.mes).toLowerCase()}: vendes ${f.vendido.nombre}`, `stops from ${mesL(f.vendido.mes)}: you sell ${f.vendido.nombre}`)}
@@ -860,7 +884,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                           <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "meses", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 1, hastaMes: 12 })}>{tx("Unos meses", "Some months")}</button>
                           <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "termina", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 7 })}>{tx("Termina", "Ends")}</button>
                           {k !== "deu" && <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "unPago", kind: k, ref: f.key, nombre: f.nombre, ...unPagoInicial(f) })}>{tx("Un solo pago en el año", "One payment a year")}</button>}
-                          {!pagoDe(f, año) && <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "cambia", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 1, monto: Math.round(f.montoTipico), modo: k === "ing" && f.capital > 0 ? "capital" : "monto", capital: f.capital || "", tasa: f.tasa || "", tasaModo: f.tasaModo || "anual" })}>{tx("Cambia desde un mes", "Changes from a month")}</button>}
+                          {!pagoDe(f, año) && <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "cambia", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 1, monto: Math.round(f.montoTipico), base: Math.round(f.montoTipico || 0), modo: k === "ing" && f.capital > 0 ? "capital" : "monto", capital: f.capital || "", tasa: f.tasa || "", tasaModo: f.tasaModo || "anual" })}>{tx("Cambia desde un mes", "Changes from a month")}</button>}
                         </>)}
                       </div>
                       {f.origen !== "nuevo" && (!c || c.tipo === "cambia") && (() => {
