@@ -470,11 +470,24 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
     }
     guardar(escenarios.map((e) => (e.id === selId ? { ...e, ...patch, actualizado: ahora() } : e)));
   };
-  const crearEscenario = () => { const e = escenarioNuevo(); guardar([...escenarios, e]); setSelId(e.id); setEditarEsc(true); setPaso("ajustar"); };
+  const crearEscenario = () => {
+    // Sin escenario guardado, lo que el slider tenía pendiente queda en el nuevo.
+    const e = escenarioNuevo(esc.virtual && hayBorrador() ? { cambios: cambiosConBorrador() } : {});
+    const lista = escenariosAlDia();
+    setBorrador({});
+    guardar([...lista, e]); setSelId(e.id); setEditarEsc(true); setPaso("ajustar");
+  };
   const duplicarEscenario = () => {
     if (esc.virtual) return;
-    const e = { ...JSON.parse(JSON.stringify(esc)), id: uid(), nombre: nombreLibre(tx(`${esc.nombre} (copia)`, `${esc.nombre} (copy)`)), creado: ahora(), actualizado: ahora() };
-    guardar([...escenarios, e]); setSelId(e.id); setEditarEsc(true);
+    const lista = escenariosAlDia();
+    const actual = lista.find((x) => x.id === selId) || esc;
+    const e = { ...JSON.parse(JSON.stringify(actual)), id: uid(), nombre: nombreLibre(tx(`${esc.nombre} (copia)`, `${esc.nombre} (copy)`)), creado: ahora(), actualizado: ahora() };
+    setBorrador({});
+    guardar([...lista, e]); setSelId(e.id); setEditarEsc(true);
+  };
+  const elegirEscenario = (id) => {
+    if (hayBorrador()) { if (esc.virtual) actualizar({ cambios: cambiosConBorrador() }); else guardar(escenariosAlDia()); setBorrador({}); }
+    setSelId(id); setMesFoco(null); setEditarEsc(false);
   };
   const borrarEscenario = async () => {
     if (!esc || !(await confirmar(tx(`¿Borrar el escenario «${esc.nombre}»?`, `Delete the scenario "${esc.nombre}"?`), { peligro: true, si: tx("Borrar", "Delete") }))) return;
@@ -517,21 +530,29 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   // mecanismo: el slider de cada fila ES «cambia desde enero» y se guarda en el escenario como un
   // cambio más. Mientras se arrastra, el valor vive en `borrador`; medio segundo después se guarda.
   const [borrador, setBorrador] = useState({});
+  // Los cambios del escenario con lo que el slider aún no ha guardado (Codex #263: se usa también antes de crear,
+  // duplicar o cambiar de escenario, para que el guardado diferido no borre el escenario nuevo).
+  const cambiosConBorrador = () => {
+    let lista = [...cambios];
+    Object.keys(borrador).forEach((key) => {
+      const v = Math.round(Number(borrador[key]) || 0);
+      const b = base.find((x) => x.key === key);
+      if (!b) return;
+      const c = lista.find((x) => x.ref === key && x.tipo === "cambia");
+      const igual = Math.abs(v - (b.montoTipico || 0)) < 1;
+      if (c) lista = (igual && (Number(c.desdeMes) || 1) <= 1) ? lista.filter((x) => x !== c) : lista.map((x) => (x === c ? { ...x, monto: v, modo: "monto" } : x));
+      else if (!igual) lista.push({ id: uid(), tipo: "cambia", kind: b.kind, ref: key, nombre: b.nombre, desdeMes: 1, monto: v, modo: "monto" });
+    });
+    return lista;
+  };
+  const hayBorrador = () => Object.keys(borrador).length > 0;
+  // Lista de escenarios con lo pendiente del slider ya guardado en el escenario abierto.
+  const escenariosAlDia = () => (hayBorrador() && !esc.virtual ? escenarios.map((x) => (x.id === selId ? { ...x, cambios: cambiosConBorrador(), actualizado: ahora() } : x)) : escenarios);
   useEffect(() => {
     const ks = Object.keys(borrador);
     if (!ks.length) return undefined;
     const t = setTimeout(() => {
-      let lista = [...cambios];
-      ks.forEach((key) => {
-        const v = Math.round(Number(borrador[key]) || 0);
-        const b = base.find((x) => x.key === key);
-        if (!b) return;
-        const c = lista.find((x) => x.ref === key && x.tipo === "cambia");
-        const igual = Math.abs(v - (b.montoTipico || 0)) < 1;
-        if (c) lista = (igual && (Number(c.desdeMes) || 1) <= 1) ? lista.filter((x) => x !== c) : lista.map((x) => (x === c ? { ...x, monto: v, modo: "monto" } : x));
-        else if (!igual) lista.push({ id: uid(), tipo: "cambia", kind: b.kind, ref: key, nombre: b.nombre, desdeMes: 1, monto: v, modo: "monto" });
-      });
-      actualizar({ cambios: lista });
+      actualizar({ cambios: cambiosConBorrador() });
       setBorrador({});
     }, 500);
     return () => clearTimeout(t);
@@ -961,7 +982,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             {[{ id: null, nombre: tx("Igual que hoy", "Same as today"), año: null }, ...escenarios].map((e) => {
               const on = (e.id || null) === (esc.virtual ? null : selId);
               return (
-                <button key={e.id || "hoy"} type="button" role="tab" aria-selected={on} onClick={() => { setSelId(e.id || null); setMesFoco(null); setEditarEsc(false); }}
+                <button key={e.id || "hoy"} type="button" role="tab" aria-selected={on} onClick={() => elegirEscenario(e.id || null)}
                   style={{ ...btn(on), padding: "6px 12px", fontSize: 13, borderRadius: R.pill }}>
                   {e.nombre}{e.año ? ` · ${e.año}` : ""}
                 </button>
