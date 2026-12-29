@@ -140,6 +140,9 @@ export function construirBase(user) {
     const esVariable = getFrecuencia(item) === "variable";
     // 28-oct-2026 (Santiago: "no veo los salarios de los mayordomos ni la administración de Óscar").
     // Un variable con monto hasta el mes pasado sigue vivo: el mes en curso aún no se ha cargado.
+    // 29-dic-2026 (Santiago: «tengo un ingreso que empezaría en 2027… no lo veo en el detalle del 2027»). Lo que
+    // empieza en un año futuro no tiene montos este año: eso no quiere decir que termine.
+    if ((Number(item?.desdeAnio) || 0) > getMesActual().año) return { ...r, desde: Number(item.desdeMes) || 1, hasta: Number(item.hastaMes) || 12, termina: false, empiezaAnio: Number(item.desdeAnio) };
     const termina = esVariable ? (r.hasta < Math.min(mesHoy, 12) - 1) : (r.hasta < 12);
     return { ...r, termina };
   };
@@ -258,13 +261,19 @@ export function sufijoPago(p) {
 export function proyectarPorMes(item, año, fx) {
   const f = getFrecuencia(item);
   if (f === "unico") return MESES.map(() => 0);
+  // 29-dic-2026: si empieza (desdeAnio) o termina (hastaAnio) justo en ese año, se respetan su mes de inicio y de
+  // fin; fuera de esos años no cuenta. Lo que ya venía de antes se proyecta el año completo, como siempre.
+  const dA = Number(item?.desdeAnio) || 0, hA = Number(item?.hastaAnio) || Number(item?.finAnio) || 0;
+  if ((dA && año < dA) || (hA && año > hA)) return MESES.map(() => 0);
+  const mDesde = dA === año ? Number(item.desdeMes) || 1 : 1;
+  const mHasta = hA === año ? Number(item.finMes) || Number(item.hastaMes) || 12 : 12;
   if (f === "variable") {
-    return MESES.map(() => supuestoVariable(item).monto * fx);
+    return MESES.map((m) => (m.v >= mDesde && m.v <= mHasta ? supuestoVariable(item).monto * fx : 0));
   }
   // Frecuencias periódicas: montoDelMes respeta mesPago y vigencia, pero mira
   // el flag "pagado" del año — en el futuro nada está pagado, así que se limpia.
   // Año completo: lo que empezó a mitad de este año, el entrante va entero.
-  const limpio = { ...item, pagados: undefined, pagado: undefined, desdeMes: 1, hastaMes: 12 };
+  const limpio = { ...item, pagados: undefined, pagado: undefined, desdeMes: mDesde, hastaMes: mHasta };
   return MESES.map((m) => (montoDelMes(limpio, año, m.v) || 0) * fx);
 }
 
@@ -464,10 +473,13 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   //   no se cuela solo: queda en «Nuevos en tus datos de hoy» hasta que decidas.
   const activos = esc?.activos || {};
   const conocidos = esc?.conocidos ? new Set(esc.conocidos) : null;
-  const esNuevoHoy = (b) => !!conocidos && !conocidos.has(b.key) && !(b.oldKey && conocidos.has(b.oldKey)) && activos[b.key] === undefined;
+  const esNuevoHoy = (b) => !!conocidos && !conocidos.has(b.key) && !(b.oldKey && conocidos.has(b.oldKey)) && activos[b.key] === undefined && (Number(b.ref?.desdeAnio) || 0) !== Number(año);
   const incluido = (b) => {
     if (activos[b.key] !== undefined) return !!activos[b.key];
     if (cambios.some((c) => c.tipo === "continua" && c.ref === b.key)) return true;
+    // 29-dic-2026: lo que dijiste que empieza justo en este año (p. ej. el arriendo de un local desde marzo de 2027) entra solo.
+    // Codex #260: lo que está apagado (sim: false) sigue apagado hasta que lo prendas.
+    if ((Number(b.ref?.desdeAnio) || 0) === Number(año) && b.ref?.sim !== false) return true;
     if (esNuevoHoy(b)) return false;
     return !b.vig?.termina;
   };
