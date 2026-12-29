@@ -121,3 +121,20 @@ describe("conexiones.js ya no inventa la tasa (nada de 4200)", () => {
     expect(c.entra).toBe(5e6); expect(c.pendienteTasa).toBe(0);
   });
 });
+
+// 29-dic-2026 (Santiago: «¿esto aplica para nóminas?… que la plataforma lo explique bien»).
+describe("PreguntaActivo con nómina", () => {
+  it("pregunta si el empleado trabaja para un activo y explica para qué sirve", () => {
+    const out = h({ tipo: "gasto", activos: andrea, nombre: "Mayordomo", categoria: "Nómina" });
+    expect(out).toContain("¿Esta nómina pertenece a un activo? Por ejemplo, un local, una bodega o una finca");
+    expect(out).toContain("Si ese activo genera ingresos (arriendo, cosechas, ganado), el salario se resta de lo que te deja");
+    expect(out).toContain("si algún día lo vendes, el salario deja de contar");
+    expect(out).toContain("No pertenece a un activo");
+    expect(out).not.toContain("el mercado, el colegio, tu sueldo");
+    expect(out).toContain('data-pregunta-activo="pregunta"');
+  });
+  it("marcado como que no trabaja para un activo: lo dice con palabras de nómina", () => {
+    const out = h({ tipo: "gasto", activos: andrea, sinActivo: true, categoria: "Nómina" });
+    expect(out).toContain("esta nómina no pertenece a un activo: su costo cuenta en tus gastos generales");
+  });
+});
