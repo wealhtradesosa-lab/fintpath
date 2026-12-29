@@ -11,7 +11,7 @@ import { trmUsable } from "../lib/trm.js";
 import { montoPromedioMensual } from "../lib/flowHelpers.js";
 import { tx, miles } from "../lib/region.js";
 import { TARIFA_GO } from "../lib/normaGananciaOcasional.js";
-import { conVencimientos, finalesDeDatos, claveIngreso, claveGasto, supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
+import { conVencimientos, vencimientosPatrimonio, finalesDeDatos, claveIngreso, claveGasto, supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
 
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", bd2: "rgba(var(--fp-ink),0.2)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
 const plata = (v) => (v < -0.5 ? "−" : "") + "$" + miles(Math.abs(Math.round(v)));
@@ -649,7 +649,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     const yy = AN[j], vendida = vt === j + 1, ya = vt && vt <= j + 1, cap = (cuenta[j] || {}).porInvertir || 0;
     // 29-dic-2026: quitar una venta que viene de Patrimonio deja «no se vende» en ESTE escenario (Patrimonio no cambia);
     // moverla de año conserva el precio estimado.
-    const vender = () => { pon((p) => { const o = { ...(p.decisiones || {}) }, d0 = dec[x.id] || {}; if (vendida) { if (d0.dePatrimonio) o[x.id] = { accion: "continua" }; else delete o[x.id]; } else o[x.id] = j === 0 ? { accion: "vende" } : { accion: "termina", desde: j + 1, ...(Number(d0.precio) > 0 ? { precio: d0.precio } : {}) }; return { decisiones: o }; }); setAct(null);
+    const vender = () => { pon((p) => { const o = { ...(p.decisiones || {}) }, d0 = dec[x.id] || {}; const conPrecio = Number(d0.precio) > 0 ? { precio: d0.precio } : {}; if (vendida) { if (vencimientosPatrimonio(user)[x.id]) o[x.id] = { accion: "continua" }; else delete o[x.id]; } else o[x.id] = j === 0 ? { accion: "vende", ...conPrecio } : { accion: "termina", desde: j + 1, ...conPrecio }; return { decisiones: o }; }); setAct(null);
       setNotaVenta(vendida ? null : { id: x.id, j, tipo: "venta" }); };
     const tramo = (val) => { pon((p) => { const o = { ...(p.rentasAnio || {}) }, q = { ...(o[x.id] || {}) }; if (val == null) delete q[j + 1]; else q[j + 1] = val / ixA(j); o[x.id] = q; return { rentasAnio: o }; }); setAct(null); };
     // 26-nov-2026 (Santiago: "¿y si uno quiere disponer de esa renta en algún año o hacer un retiro?"). En una inversión que se

@@ -237,7 +237,8 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     const d = dec[a.id] || {};
     const valor = n(a.va) * fxA(a);
     const rentaAnual = n(b.rentaNetaPorActivo[a.id]) * 12;
-    if (d.accion === "vende") { bolsa += valor; return; } // su renta y sus gastos salen con bOp (abajo)
+    // 29-dic-2026: vender al empezar el plan con precio estimado (Patrimonio o escenario): llega ese precio, no el valor de hoy.
+    if (d.accion === "vende") { bolsa += n(d.precio) > 0 ? n(d.precio) : valor; return; } // su renta y sus gastos salen con bOp (abajo)
     // 23-nov-2026 (Santiago: "esta inversión termina en dos años pero no veo ese saldo
     // disponible de 3.288 M"). Un fondo o CDT con plazo no es «plata de tus cuentas»:
     // si se tomaba de ahí para otra inversión, llegaba vacío al año en que vence.

@@ -42,4 +42,9 @@ describe("Venta estimada en Patrimonio", () => {
     expect((sinVenta.liberados || []).find((x) => x.id === "cac")).toBeUndefined();
     expect(user.inv[1].ventaAnio).toBe(Y + 1);
   });
+  it("vender al empezar el plan con precio estimado: llega ese precio, no el valor de hoy", () => {
+    const conPrecio = proyectarFuturo10(user, { decisiones: { cac: { accion: "vende", precio: 800e6 } } });
+    const sinPrecio = proyectarFuturo10(user, { decisiones: { cac: { accion: "vende" } } });
+    expect(conPrecio.bolsaDetalle.vendido - sinPrecio.bolsaDetalle.vendido).toBeCloseTo(100e6, -3);
+  });
 });
