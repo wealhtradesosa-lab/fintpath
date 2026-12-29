@@ -26,7 +26,7 @@ export function ventasDelAnio(user = {}, año, base = [], fx = () => 1) {
       const conPrecio = num(a.ventaPrecio) > 0;
       // El precio estimado se escribe en pesos (moneda base) en Patrimonio.
       const precio = conPrecio ? num(a.ventaPrecio) : valorHoy;
-      const deudas = base.filter((b) => b.kind === "deu" && b.ref && b.ref.la === a.id)
+      const deudas = base.filter((b) => b.kind === "deu" && b.ref && (b.ref.la || b.ref.link) === a.id)
         .map((b) => ({ key: b.key, nombre: b.nombre, saldo: num(b.ref.mt) * fx(b.ref.moneda) }));
       // Codex #262: una deuda solo se da por pagada (y su cuota deja de salir) si la venta alcanza para pagarla completa.
       let resta = precio;

@@ -74,6 +74,22 @@ describe("Venta estimada en el Año entrante", () => {
     const u3 = { ...user, inv: [{ ...user.inv[0], costoFiscal: 700e6 }] };
     expect(ventasDelAnio(u3, Y, construirBase(u3))[0].impuestoGO).toBeCloseTo(15e6, 0);
   });
+  it("la hipoteca conectada con el campo viejo (link) también se paga y deja de salir ese mes", () => {
+    const u4 = { ...user, inv: [{ ...user.inv[0], ventaMes: 5 }], deudas: [{ id: "h", n: "Mortgage Orlando", mt: 100e6, pg: 3e6, link: "cac" }] };
+    const b4 = construirBase(u4);
+    const v = ventasDelAnio(u4, Y, b4);
+    expect(v[0].deudas.map((d) => d.nombre)).toEqual(["Mortgage Orlando"]);
+    const f = aplicarVentas(aplicarCambios(b4, [], Y), v, {});
+    const m = f.find((x) => x.nombre === "Mortgage Orlando").meses;
+    expect(m.slice(0, 4).every((x) => x > 0)).toBe(true);
+    expect(m.slice(4).every((x) => x === 0)).toBe(true);
+  });
+  it("un solo pago en el año: solo cuenta en su mes", () => {
+    const g = construirBase(user).find((b) => b.kind === "gas");
+    const f = aplicarCambios(base, [{ id: "c1", tipo: "unPago", ref: g.key, mes: 12, monto: 3e6 }], Y).find((x) => x.key === g.key);
+    expect(f.meses.slice(0, 11)).toEqual(Array(11).fill(0));
+    expect(f.meses[11]).toBe(3e6);
+  });
   it("la tarjeta muestra lo disponible, la ganancia ocasional estimada y qué hacer con la plata", () => {
     const v = ventasDelAnio(user, Y, base);
     const html = renderToStaticMarkup(React.createElement(VentaEnAnio, { ventas: v, cfg: {}, año: Y, deudas: [], onChange: () => {} }));
