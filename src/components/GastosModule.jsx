@@ -26,11 +26,13 @@ import PageHeader from "./PageHeader";
 import { exportGastosExcel } from "../lib/excelExport.js";
 import { exportGastosPDF } from "../lib/pdfSectionExport.js";
 import FrecuenciaSelector, { labelMontoSegunFrecuencia } from "./FrecuenciaSelector";
+import NominaCampos from "./NominaCampos";
+import { costoNomina, nominaActiva } from "../lib/nomina.js";
 import TemplateSelector, { detectarTemplate } from "./TemplateSelector";
 import TablaMensual from "./TablaMensual";
 import PagoGuiado, { patchDeGuiado, totalAnualDe } from "./PagoGuiado";
 import { aplicarFinanciado, deudasParaFinanciar } from "../lib/financiado.js";
-import { togglePagado, getFrecuencia, estaPagadoEnAño, factorDeFrecuencia, labelVigenciaBadge, totalAnualItem, getMontosMensuales, promedioMesActivo } from "../lib/flowHelpers.js";
+import { getMesActual, togglePagado, getFrecuencia, estaPagadoEnAño, factorDeFrecuencia, labelVigenciaBadge, totalAnualItem, getMontosMensuales, promedioMesActivo } from "../lib/flowHelpers.js";
 import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 import { getFiscalWarnings } from "../lib/normalize.js";
 import PreguntaActivo from "./PreguntaActivo.jsx";
@@ -345,7 +347,11 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
   const [modoIngreso, setModoIngreso] = useState("porPago");
   // UX simplificación (18-jul-2026 tarde): plantilla elegida.
   const [templateElegido, setTemplateElegido] = useState(null);
+  // 29-dic-2026 (Codex #257): con la nómina activa el monto, la moneda y las partes los pone el cálculo.
+  const nominaOn = form.cat === "Nómina" && !!form.nomina?.activa;
   const mostrarCampo = (campo) => {
+    // 29-dic-2026: con «Es el salario de un empleado» el monto sale de la nómina (lib/nomina.js).
+    if (form.cat === "Nómina" && form.nomina?.activa && ["monto", "frecuencia", "mesPago", "tablaMensual", "modoIngreso", "guiado"].includes(campo)) return false;
     // UX iter 4: respetar template detectado al editar (antes forzaba todo)
     if (!templateElegido) return false;
     return templateElegido.camposVisibles.includes(campo);
@@ -518,6 +524,16 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
           ? form.partes.filter((x) => Number(x.monto) > 0).map((x) => ({ nota: (x.nota || "").trim() || "Parte", monto: Number(x.monto) }))
           : undefined,
       };
+      // 29-dic-2026: nómina de un empleado. Se guarda la configuración y, como respaldo, los 12 montos del año
+      // en curso; el motor los recalcula para cada año con su salario mínimo (getMontosMensuales).
+      if (form.cat === "Nómina" && form.nomina?.activa && Number(form.nomina.salarioBasico) > 0) {
+        const nom = { salarioBasico: Number(form.nomina.salarioBasico), claseRiesgo: Number(form.nomina.claseRiesgo) || 1,
+          exonerado: form.nomina.exonerado !== false, liquidacionAnual: Number(form.nomina.liquidacionAnual) || 0, mesLiquidacion: Number(form.nomina.mesLiquidacion) || 12 };
+        const cn = costoNomina(nom, getMesActual().año);
+        Object.assign(base, { nomina: nom, frecuencia: "variable", montosMensuales: cn.montos, m: Math.round(cn.mensual), moneda: undefined, partes: undefined, prepago: undefined, guiado: undefined });
+      } else {
+        base.nomina = undefined;
+      }
       // 14-dic-2026 (ontología): un gasto NUEVO de una sociedad se guarda como se vio en «¿Se resta del impuesto…?», para que
       // la calculadora y el motor lean lo mismo. Uno que ya existía solo cambia si la persona tocó la marca.
       {
@@ -606,7 +622,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
       // al guardar pisaba la moneda original.
       partes: Array.isArray(item.partes) && item.partes.length ? item.partes.map((x) => ({ nota: x.nota, monto: String(x.monto) })) : null,
       prepago: item.prepago && Number(item.prepago.año) === new Date().getFullYear() ? { ...item.prepago, monto: String(item.prepago.monto) } : null,
-      activoId: item.activoId || "", sinActivo: item.sinActivo === true, causalOk: item.causalOk === true ? true : undefined, fiscalCodeAntes: item.fiscalCodeAntes || undefined, dedTocado: false, moneda: item.moneda || "COP", freq: freqLegacy, frecuencia, mesPago, desdeMes, hastaMes, vigenciaModo: item.vigenciaModo, desdeAnio: item.desdeAnio ? String(item.desdeAnio) : "", finAnio: item.finAnio ? String(item.finAnio) : "", finMes: item.finMes ? String(item.finMes) : "", montosMensuales: getMontosMensuales(item), owner: item.owner||"", fiscalCode: item.fiscalCode || "", causalidad: item.causalidad || "", montoModo: item.montoModo || "fijo", capital: item.capital ? String(item.capital) : "", tasa: item.tasa ? String(item.tasa) : "", tasaModo: item.tasaModo || "mensual" });
+      activoId: item.activoId || "", sinActivo: item.sinActivo === true, causalOk: item.causalOk === true ? true : undefined, fiscalCodeAntes: item.fiscalCodeAntes || undefined, dedTocado: false, moneda: item.moneda || "COP", freq: freqLegacy, frecuencia, mesPago, desdeMes, hastaMes, vigenciaModo: item.vigenciaModo, desdeAnio: item.desdeAnio ? String(item.desdeAnio) : "", finAnio: item.finAnio ? String(item.finAnio) : "", finMes: item.finMes ? String(item.finMes) : "", montosMensuales: getMontosMensuales(item), nomina: nominaActiva(item.nomina) ? { ...item.nomina, activa: true } : undefined, owner: item.owner||"", fiscalCode: item.fiscalCode || "", causalidad: item.causalidad || "", montoModo: item.montoModo || "fijo", capital: item.capital ? String(item.capital) : "", tasa: item.tasa ? String(item.tasa) : "", tasaModo: item.tasaModo || "mensual" });
     setModoIngreso("porPago"); // default al editar: mostrar el monto por pago
     // UX iter 4 (18-jul-2026 noche): detectar template correcto del item existente
     setTemplateElegido(detectarTemplate(item));
@@ -1098,6 +1114,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                   <button type="button" onClick={() => elegirCategoria(categoriaSugeridaGasto(form.c))} style={{ background: "none", border: "none", padding: 0, color: "#00c805", cursor: "pointer", fontSize: 12, textDecoration: "underline" }}>Usarla</button>
                 </div>
               )}
+              {form.cat === "Nómina" && <NominaCampos nomina={form.nomina} onChange={(nomina) => setForm((p) => ({ ...p, nomina }))} año={getMesActual().año} T={T} />}
               <In l="Concepto" value={form.c} onChange={(v) => setForm((p) => ({ ...p, c: v }))} placeholder="Arriendo" />
 
               {/* Vínculo al activo (6-dic-2026, Luis: «que la app lleve de la mano»). Antes era un desplegable que solo aparecía si ya había activos,
@@ -1329,8 +1346,8 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                     </div>
                   )}
 
-                  {/* Ocultar input MONTO cuando el template es variable (la tabla lo reemplaza) */}
-                  {!mostrarCampo("tablaMensual") && !mostrarCampo("guiado") && (
+                  {/* Ocultar input MONTO cuando el template es variable (la tabla lo reemplaza) o la nómina lo calcula (29-dic-2026) */}
+                  {!nominaOn && !mostrarCampo("tablaMensual") && !mostrarCampo("guiado") && (
                   <div style={{gridColumn:"1/-1"}}>
                     <In
                       l={(() => {
@@ -1383,7 +1400,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                   </div>
                   )}
                   {/* Partes del presupuesto (tiquetes, hotel, viáticos…): opcional; el monto es la suma. */}
-                  {!mostrarCampo("tablaMensual") && !mostrarCampo("guiado") && form.montoModo !== "tasa" && (() => {
+                  {!nominaOn && !mostrarCampo("tablaMensual") && !mostrarCampo("guiado") && form.montoModo !== "tasa" && (() => {
                     const partes = Array.isArray(form.partes) ? form.partes : null;
                     const sumar = (ps) => String(ps.reduce((t, x) => t + (Number(x.monto) || 0), 0) || "");
                     const setPartes = (ps) => setForm((p) => ({ ...p, partes: ps, m: ps ? sumar(ps) : p.m }));
