@@ -71,12 +71,16 @@ export default function VentaEnAnio({ activos = [], cfg = {}, año, deudas = [],
     const enForm = form && form.ventaId === v.id;
     return (
       <div key={v.id} style={soloResumen ? card : { padding: "14px 0", borderTop: `1px solid ${C.border}` }} data-testid={`venta-${v.id}`}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
-          <div style={{ fontSize: v.estado === "sigue" ? 15 : 18, fontWeight: 600, color: C.text }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <div style={{ fontSize: v.estado === "sigue" ? 15 : 18, fontWeight: 600, color: C.text, flex: "1 1 240px", minWidth: 0 }}>
             {v.estado === "vende" ? tx(`Vendes ${v.nombre} en ${mesTxt(v.mes)} de ${año}`, `You sell ${v.nombre} in ${nombreMes(v.mes)} ${año}`)
               : v.estado === "vence" ? tx(`${v.nombre} vence en ${mesTxt(v.mes)} de ${año}: te devuelven su valor`, `${v.nombre} matures in ${nombreMes(v.mes)} ${año}`)
               : v.nombre}
           </div>
+          {/* 29-dic-2026 (Santiago: «el botón de vender dicha propiedad debe estar visible arriba, al lado del título»). */}
+          {!soloResumen && v.estado === "sigue" && !(form && form.ventaId === v.id && form.tipo === "vender") && (c.noVende
+            ? <button type="button" style={{ ...btn(true), padding: "6px 14px" }} onClick={() => poner(v.id, { noVende: false })}>{tx("Sí lo vendo, como en Patrimonio", "I do sell it, as in Net worth")}</button>
+            : <button type="button" style={{ ...btn(true), padding: "6px 14px" }} onClick={() => setForm({ ventaId: v.id, tipo: "vender", mes: 1, precio: Math.round(v.valorHoy) || "" })}>{tx("Vender en este escenario", "Sell in this scenario")}</button>)}
           <span style={{ fontSize: 12, fontWeight: 700, padding: "2px 10px", borderRadius: R.pill, color: v.estado === "sigue" ? C.ok : C.warn, border: `1px solid ${v.estado === "sigue" ? C.ok : C.warn}` }}>
             {v.estado === "sigue" ? tx(`Sigue todo ${año}`, `Stays all ${año}`) : v.origen === "escenario" ? tx("Venta en este escenario", "Sale in this scenario") : v.estado === "vence" ? tx("Fecha de Patrimonio", "Date from Net worth") : tx("Venta estimada en Patrimonio", "Estimated sale from Net worth")}
           </span>
@@ -84,13 +88,6 @@ export default function VentaEnAnio({ activos = [], cfg = {}, año, deudas = [],
         {v.estado === "sigue" && (
           <div style={{ marginTop: 6 }}>
             <div style={F.caption}>{tx(`Vale hoy ${plata(v.valorHoy)}.`, `Worth ${plata(v.valorHoy)} today.`)}{c.noVende ? tx(` En Patrimonio está su venta en ${año}; en este escenario no lo vendes: su renta, sus gastos y su deuda siguen.`, ` Net worth has it sold in ${año}; in this scenario you keep it.`) : ""}</div>
-            {!soloResumen && !(form && form.ventaId === v.id && form.tipo === "vender") && (
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-                {c.noVende
-                  ? <button type="button" style={btn(false)} onClick={() => poner(v.id, { noVende: false })}>{tx("Sí lo vendo, como en Patrimonio", "I do sell it, as in Net worth")}</button>
-                  : <button type="button" style={btn(false)} onClick={() => setForm({ ventaId: v.id, tipo: "vender", mes: 1, precio: Math.round(v.valorHoy) || "" })}>{tx("Venderlo en este escenario", "Sell it in this scenario")}</button>}
-              </div>
-            )}
             {!soloResumen && form && form.ventaId === v.id && form.tipo === "vender" && (
               <div style={{ marginTop: 10, padding: 12, borderRadius: R.md, border: `1px solid ${C.border}`, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
                 <label><div style={F.label}>{tx(`En qué mes de ${año}`, `Which month of ${año}`)}</div>
