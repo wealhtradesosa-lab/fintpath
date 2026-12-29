@@ -884,7 +884,14 @@ export const estimarImpuesto = (u, options = {}) => {
       // vista familiar, dashboard.
       const planOpt = (incluirPlan && ow.fiscalProfile?.planOptimizacion) || {};
       const gastosArriendoManual = Number(planOpt.gastosArriendoAnuales) || 0;
-      const gastosInmueble = gastosInmuebleBase + gastosInmuebleSeguros + gastosArriendoManual;
+      // 29-dic-2026 (Santiago: «esos parafiscales, liquidaciones y primas ¿no se descuentan?»). La nómina de
+      // una persona natural que pertenece a un activo que le da renta (el mayordomo de una finca arrendada,
+      // el celador de una bodega) es costo de esa renta (Arts. 107 y 108 E.T.), igual que en la Calculadora
+      // (costosConectados con deducibleDe modo «activo»). Si la persona la marcó como no deducible, no cuenta.
+      const activosConRenta = new Set(oIng.filter((i) => i.activoId).map((i) => i.activoId));
+      const gastosNominaActivo = oGas.filter((g) => g.cat === "Nómina" && g.activoId && activosConRenta.has(g.activoId) && g.fiscalCode !== "GAS_JUR_NO_DEDUCIBLE")
+        .reduce((s, g) => s + totalAnualItem(g), 0);
+      const gastosInmueble = gastosInmuebleBase + gastosInmuebleSeguros + gastosArriendoManual + gastosNominaActivo;
       const rentaLiqNoLaboral = Math.max(0, ingNoLaboral - gastosInmueble);
 
       // ── 5. DIVIDENDOS (tarifa especial Art. 242 ET) ──
