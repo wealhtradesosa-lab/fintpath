@@ -344,7 +344,7 @@ export function normalizeFiscalData(user) {
       ownerName: ow.name,
       code: "APORTES_VOLUNTARIOS_NO_CAPTURADOS",
       message: `${ow.name} declaró ~${fmtPlataEs(tuvoPVAFC)} en pensión voluntaria + AFC en ${da.anoGravable} pero no hay aportes capturados este año`,
-      accionSugerida: "Si sigues aportando a PV/AFC, captúralos en el perfil del owner. Son deducibles dentro del tope 40%/1340 UVT — olvidarlos puede costar varios millones en impuesto.",
+      accionSugerida: "Si sigues aportando a PV/AFC, captúralos en el perfil del owner. Son deducibles dentro del tope del 40 % del Art. 336 — olvidarlos puede costar varios millones en impuesto.",
     });
   });
 

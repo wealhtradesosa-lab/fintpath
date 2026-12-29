@@ -54,7 +54,7 @@ export function planGananciaOcasional(e = {}) {
 
   const impuesto = (costo, exento = 0) => {
     const u = Math.max(0, venta - costo);
-    if (!esGO) return nat ? calcImpRenta(u / uvt, uvt) : u * TARIFA_SOCIEDADES;
+    if (!esGO) return nat ? calcImpRenta(u / uvt, uvt, anoVenta) : u * TARIFA_SOCIEDADES;
     return Math.max(0, u - exento) * TARIFA_GO;
   };
   // Ajuste de cada parte desde su propio año: factor Art. 73 (persona) o reajuste Art. 70 (empresa).

@@ -580,7 +580,7 @@ function Grupo({ owners, respDe, calculosGO, u }) {
   const sugerido = s0 ? Math.max(0, (Number(s0.d.renglones.rentaLiquidaGravable) || 0) - s0.impBase) / 2 : 0;
   const [div, setDiv] = useState(Math.round(sugerido / 1e7) * 1e7);
   const p0 = pers.find((f) => f.o.id === per)?.e;
-  const dv = p0 && div ? impuestoDividendos(p0.base, div, p0.uvt) : null;
+  const dv = p0 && div ? impuestoDividendos(p0.base, div, p0.uvt, p0.anoEst) : null;
   const td = { padding: "8px 6px", borderBottom: `1px solid ${C.border}`, textAlign: "right", fontFamily: "ui-monospace, Menlo, monospace" };
   return (<>
     <Panel titulo="2. Todo el grupo familiar" sub="Cada titular se calcula por separado, con su propia declaración y lo que respondiste para él. Entra a cada uno para ajustar sus cambios.">
@@ -600,7 +600,7 @@ function Grupo({ owners, respDe, calculosGO, u }) {
       </div>
     </Panel>
     {socs.length > 0 && pers.length > 0 && (
-      <Panel titulo="¿Repartir utilidades de la empresa?" sub="La empresa ya pagó 35% de renta sobre esas utilidades. Si las reparte, la persona paga además impuesto a los dividendos: se suman a su renta y se descuenta el 19% de lo que pase de 1.090 UVT.">
+      <Panel titulo="¿Repartir utilidades de la empresa?" sub={p0 && p0.anoEst >= 2027 ? "La empresa ya pagó 35% de renta sobre esas utilidades. Si las reparte, la persona paga además impuesto a los dividendos: desde 2027 (Ley 2646 de 2026) van aparte de su renta, 0% hasta 300 UVT y 10% sobre el exceso." : "La empresa ya pagó 35% de renta sobre esas utilidades. Si las reparte, la persona paga además impuesto a los dividendos: se suman a su renta y se descuenta el 19% de lo que pase de 1.090 UVT."}>
         <Grid>
           <Campo label="Empresa"><select style={sel_} value={soc} onChange={(ev) => setSoc(ev.target.value)}>{socs.map(({ o }) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Campo>
           <Campo label="Socio que las recibe"><select style={sel_} value={per} onChange={(ev) => setPer(ev.target.value)}>{pers.map(({ o }) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Campo>
@@ -610,7 +610,7 @@ function Grupo({ owners, respDe, calculosGO, u }) {
           <div style={{ marginTop: 12 }}><KpiGrid>
             <Kpi tono="danger" k="Impuesto adicional del socio" v={mm(dv.extra)} d={`${pct(dv.extra / div)} de lo que recibe`} color={C.danger} />
             <Kpi tono="ok" k="Le queda en el bolsillo" v={mm(dv.neto)} d="después de su impuesto" />
-            <Kpi k="Retención al pagarlos" v={mm(dv.retencion)} d="15% de lo que pase de 1.090 UVT; se descuenta al declarar" />
+            <Kpi k="Retención al pagarlos" v={mm(dv.retencion)} d={p0 && p0.anoEst >= 2027 ? "Regla actual (15% sobre 1.090 UVT); la de 2027 está por reglamentar" : "15% de lo que pase de 1.090 UVT; se descuenta al declarar"} />
             <Kpi k="Carga total del grupo" v={pct(dv.cargaTotal)} d="empresa (35%) + socio, sobre la utilidad antes de impuestos" />
           </KpiGrid></div>
           <ul style={{ ...F.body, margin: "12px 0 0", paddingLeft: 18, display: "grid", gap: 4 }}>

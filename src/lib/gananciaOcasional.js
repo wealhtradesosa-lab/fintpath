@@ -97,7 +97,7 @@ export function calcularGananciaOcasional(e = {}) {
       imp = (utilidadGO - exento) * TARIFA_GO;
     } else {
       tipo = "ordinaria";
-      impOrdinaria = natural ? calcImpRenta(utilidadGO / uvt, uvt) : utilidadGO * TARIFA_SOCIEDADES;
+      impOrdinaria = natural ? calcImpRenta(utilidadGO / uvt, uvt, anoVenta) : utilidadGO * TARIFA_SOCIEDADES;
     }
     const impRecaptura = recaptura * TARIFA_SOCIEDADES;
     const total = imp + impOrdinaria + impRecaptura;
@@ -121,7 +121,7 @@ export function calcularGananciaOcasional(e = {}) {
     const costoAj = n(e.costoAcciones) * fA;
     const tenA = tenenciaAnos({ anoCompra: e.anoAcciones, anoVenta });
     const gan = Math.max(0, precioAcc - costoAj);
-    const imp = tenA.anos >= 2 ? gan * TARIFA_GO : calcImpRenta(gan / uvt, uvt);
+    const imp = tenA.anos >= 2 ? gan * TARIFA_GO : calcImpRenta(gan / uvt, uvt, anoVenta);
     const impEmpresa = despues.total * pct;
     acciones = { pct, precio: precioAcc, factor: fA, costo: costoAj, ganancia: gan, impuesto: imp, impEmpresa, ahorro: Math.max(0, impEmpresa - imp), esGO: tenA.anos >= 2 };
     if (e.ventaAcciones) {

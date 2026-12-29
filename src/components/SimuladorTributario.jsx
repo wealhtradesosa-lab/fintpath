@@ -3,7 +3,7 @@ import { useState, useMemo } from "react";
 import { fmtNumEs, fmtPctEs, fmtPlataEs } from "../lib/formato.js";
 import NumberInput from "./NumberInput";
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from "recharts";
-import { estimarImpuesto, UVT } from "../lib/taxCO.js";
+import { estimarImpuesto, UVT, DEFAULT_AG, topeArt336UVT } from "../lib/taxCO.js";
 import { textoSugerenciaPvAfc, textoTopePvAfc } from "../lib/sugerenciaPvAfc.js";
 import { adapterOwnerPlan, ahorroPvAfc, saldoResumen, etiquetaAG } from "../lib/ownerPlanAdapter.js";
 import { getFiscalWarnings } from "../lib/normalize.js";
@@ -20,7 +20,7 @@ const fm = (v) => fmtPlataEs(v);
 // Tabla Art. 241 y cálculo centralizado en src/lib/tablaArt241.js.
 // calcImp se usa solo para estimar el impact textual en 2 recomendaciones
 // (Pensión Voluntaria y AFC). No afecta los números del motor.
-const calcImp = (uvtBase) => calcImpRentaCore(uvtBase, UVT);
+const calcImp = (uvtBase) => calcImpRentaCore(uvtBase, UVT, DEFAULT_AG);
 
 const DEDUC_JUR = { "Nómina": 1, "Honorarios": 1, "Vivienda": 1, "Servicios": 1, "Mantenimiento": 1, "Seguros": 1, "Transporte": 1, "Arrendamiento": 1, "Impuesto": 1, "Predial": 1, "Representación": 1, "Tecnología": 1, "Educación": 1, "Seguridad Social": 1, "Depreciación": 1 };
 const NO_DEDUC = ["Alimentación","Entretenimiento","Personal","Vestimenta","Mascotas","Deporte","Ahorro"];
@@ -468,7 +468,7 @@ function OwnerPlan({ owner, ingresos, gastos, inv, deu, trm, isJ, mb, componente
                 texto = "El ajuste automático sugiere aportes a pensión voluntaria + AFC hasta llenar el tope 40%. Estos aportes solo reducen la cédula laboral (salario + honorarios). Como tus ingresos son de capital/arrendamientos/dividendos, no hay base donde aplicar la estrategia.";
               } else {
                 titulo = "Ya aprovechas el máximo legal de deducciones";
-                texto = "Entre tus aportes obligatorios, exenta 25%, dependientes, intereses de vivienda, salud prepagada y pensión voluntaria ya capturada, llenaste el tope 40% / 1340 UVT (Art. 336 ET). No hay espacio adicional de ajuste automático. Si quieres reducir más, mira las recomendaciones estratégicas abajo.";
+                texto = "Entre tus aportes obligatorios, exenta 25%, dependientes, intereses de vivienda, salud prepagada y pensión voluntaria ya capturada, llenaste el tope 40% / " + topeArt336UVT(DEFAULT_AG).toLocaleString("es-CO") + " UVT (Art. 336 ET). No hay espacio adicional de ajuste automático. Si quieres reducir más, mira las recomendaciones estratégicas abajo.";
               }
 
               return (

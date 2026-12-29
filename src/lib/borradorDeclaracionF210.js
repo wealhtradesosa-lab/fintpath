@@ -21,7 +21,7 @@ import { totalAnualItem } from "./flowHelpers.js";
 //   Decreto 0359/2020 + Resolución DIAN 0066/2024 (formulario F-210 vigente)
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { uvtForYear } from "./taxCO.js";
+import { uvtForYear, topeExenta25UVT, topeArt336UVT } from "./taxCO.js";
 import { trmUsable, trmCierreAno, TEXTO_PENDIENTE_TASA } from "./trm.js";
 import { notaSaldoAFavorRenglon } from "./saldoAFavor.js";
 import { claseDeActivo, normalizar } from "./taxonomiaActivos.js";
@@ -299,14 +299,14 @@ export function generarBorradorF210(user, owner, estimacion, ano = 2025) {
     { seccion: "deducciones", numero: 40, concepto: "Medicina prepagada + seguros salud + médicos", valor: v(40, deducMedicina), auto: deducMedicina, tipo: "editable", fuente: "Gastos categoría Salud + AP_TRIB_SALUD_PREPAGADA", articulo: "Art. 387 ET",
       tip: "Tope conjunto 16 UVT/mes (~$10M/año). Incluye: medicina prepagada, seguros de salud, seguros de vida, gastos médicos no cubiertos por POS." },
     { seccion: "deducciones", numero: 41, concepto: "Aportes voluntarios pensión + AFC", valor: v(41, pvAfcReal), auto: pvAfcReal, tipo: "editable", fuente: "Aportes reales a pensión voluntaria + AFC (Egresos)", articulo: "Art. 126-1 y 126-4 ET",
-      tip: `LA PALANCA MÁS PODEROSA. PV y AFC comparten un tope de 30% del ingreso laboral (3.800 UVT, $${Math.round(3800 * uvt).toLocaleString("es-CO")}), y lo que aportes entra al tope conjunto del 40% / 1.340 UVT (UVT $${uvt.toLocaleString("es-CO")} · AG ${ano}). Cuánto baja tu impuesto depende de tu caso: revísalo con un contador.` },
+      tip: `LA PALANCA MÁS PODEROSA. PV y AFC comparten un tope de 30% del ingreso laboral (3.800 UVT, $${Math.round(3800 * uvt).toLocaleString("es-CO")}), y lo que aportes entra al tope conjunto del 40% / ${topeArt336UVT(ano).toLocaleString("es-CO")} UVT (UVT $${uvt.toLocaleString("es-CO")} · AG ${ano}). Cuánto baja tu impuesto depende de tu caso: revísalo con un contador.` },
     { seccion: "deducciones", numero: 42, concepto: "GMF deducible (50%)", valor: v(42, gmfDeducible), auto: gmfDeducible, tipo: "editable", fuente: "Cálculo automático 50% del 4x1000",
       tip: "El 4x1000 que te cobra el banco es deducible al 50%. Cálculo automático sobre tus ingresos." },
-    { seccion: "deducciones", numero: 43, concepto: `Total deducciones limitadas (40% / 1340 UVT · $${uvt.toLocaleString("es-CO")} AG ${ano})`, tipo: "formula", destacado: true,
+    { seccion: "deducciones", numero: 43, concepto: `Total deducciones limitadas (40% / ${topeArt336UVT(ano).toLocaleString("es-CO")} UVT · $${uvt.toLocaleString("es-CO")} AG ${ano})`, tipo: "formula", destacado: true,
       // Art. 336 ET: deducciones + rentas exentas (renglón 44) comparten el tope 40% / 1340 UVT.
-      calc: (vals) => Math.min((vals[38] || 0) + (vals[39] || 0) + (vals[40] || 0) + (vals[41] || 0) + (vals[42] || 0), Math.max(0, Math.min((vals[37] || 0) * 0.40, 1340 * uvt) - (vals[44] || 0))) },
+      calc: (vals) => Math.min((vals[38] || 0) + (vals[39] || 0) + (vals[40] || 0) + (vals[41] || 0) + (vals[42] || 0), Math.max(0, Math.min((vals[37] || 0) * 0.40, topeArt336UVT(ano) * uvt) - (vals[44] || 0))) },
     { seccion: "deducciones", numero: 44, concepto: "Renta exenta 25% laboral", valor: v(44, exenta25), auto: exenta25, tipo: "editable", fuente: "Cálculo automático Art. 206-10", articulo: "Art. 206-10 ET",
-      tip: "Sólo aplica si tienes salarios. 25% de tus ingresos laborales netos quedan exentos, hasta 790 UVT/año." },
+      tip: `Sólo aplica si tienes salarios. 25% de tus ingresos laborales netos quedan exentos, hasta ${topeExenta25UVT(ano)} UVT/año.` },
 
     // ── CÉDULA DE CAPITAL ─────────────────────────────────────────────────
     { seccion: "capital", numero: 50, concepto: "Intereses y rendimientos financieros", valor: v(50, interesesBanc + rendGenerico), auto: interesesBanc + rendGenerico, tipo: "editable", fuente: "Ingresos CDT, cuentas de ahorro, papeles",
