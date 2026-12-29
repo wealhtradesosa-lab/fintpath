@@ -237,7 +237,8 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     const d = dec[a.id] || {};
     const valor = n(a.va) * fxA(a);
     const rentaAnual = n(b.rentaNetaPorActivo[a.id]) * 12;
-    if (d.accion === "vende") { bolsa += valor; return; } // su renta y sus gastos salen con bOp (abajo)
+    // 29-dic-2026: vender al empezar el plan con precio estimado (Patrimonio o escenario): llega ese precio, no el valor de hoy.
+    if (d.accion === "vende") { bolsa += n(d.precio) > 0 ? n(d.precio) : valor; return; } // su renta y sus gastos salen con bOp (abajo)
     // 23-nov-2026 (Santiago: "esta inversión termina en dos años pero no veo ese saldo
     // disponible de 3.288 M"). Un fondo o CDT con plazo no es «plata de tus cuentas»:
     // si se tomaba de ahí para otra inversión, llegaba vacío al año en que vence.
@@ -1001,6 +1002,9 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // renta deja de entrar.
     activos.forEach((a) => {
       if (terminanEn[a.id] !== t || a.terminado) return;
+      // 29-dic-2026: si la venta trae precio (escrito en Patrimonio o en el escenario), te llega ese precio y no el valor proyectado.
+      const precioDec = n(((cfg.decisiones || {})[a.id] || {}).precio);
+      if (precioDec > 0) a.valor = precioDec;
       a.terminado = true; a.finRenta = true; a.devuelto = a.valor;
       // La deuda que cuelga de ese activo (su hipoteca) se paga con esa venta: lo
       // que te llega es el valor menos lo que todavía debas, y su cuota se acaba.
@@ -1799,11 +1803,27 @@ const sinTilde = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/
 export function vencimientosPatrimonio(user = {}, N = 10) {
   const hoy = new Date().getFullYear(), out = {};
   (user.inv || []).forEach((a) => {
-    if (!a || a.sim === false || !(n(a.venceAnio) > 0)) return;
-    const t = Math.round(n(a.venceAnio)) - hoy + 1;
-    if (t < 1 || t > N) return;
-    out[a.id] = Math.max(2, n(a.venceMes) >= 12 ? t + 1 : t);
+    if (!a || a.sim === false) return;
+    if (n(a.venceAnio) > 0) {
+      const t = Math.round(n(a.venceAnio)) - hoy + 1;
+      if (t < 1 || t > N) return;
+      out[a.id] = Math.max(2, n(a.venceMes) >= 12 ? t + 1 : t);
+      return;
+    }
+    // 29-dic-2026 (Santiago: «poder decir en Patrimonio cuándo se estima la venta de un activo»). La venta estimada entra
+    // al empezar ese año: la plata (menos la deuda conectada) queda disponible para pagar deudas, comprar o invertir.
+    if (n(a.ventaAnio) > 0) {
+      const t = Math.round(n(a.ventaAnio)) - hoy + 1;
+      if (t < 1 || t > N) return;
+      out[a.id] = Math.max(2, t);
+    }
   });
+  return out;
+}
+/** 29-dic-2026: precio estimado de venta escrito en Patrimonio (pesos), por activo. */
+export function preciosVentaPatrimonio(user = {}) {
+  const out = {};
+  (user.inv || []).forEach((a) => { if (a && a.sim !== false && !(n(a.venceAnio) > 0) && n(a.ventaAnio) > 0 && n(a.ventaPrecio) > 0) out[a.id] = n(a.ventaPrecio); });
   return out;
 }
 /**
@@ -1833,7 +1853,9 @@ export function conVencimientos(cfg = {}, user = {}) {
   if (cfg._conVenc) return cfg;
   const N = n(cfg.anios) || 10;
   const v = vencimientosPatrimonio(user, N), dec = { ...(cfg.decisiones || {}) };
-  Object.entries(v).forEach(([id, t]) => { if (!dec[id]) dec[id] = { accion: "termina", desde: t, dePatrimonio: true }; });
+  // El escenario manda: solo se pone la fecha de Patrimonio donde el escenario no decidió nada sobre ese activo.
+  const precios = preciosVentaPatrimonio(user);
+  Object.entries(v).forEach(([id, t]) => { if (!dec[id]) dec[id] = { accion: "termina", desde: t, dePatrimonio: true, ...(precios[id] ? { precio: precios[id] } : {}) }; });
   // «sigue» = el escenario dice que NO se acaba aunque el dato tenga fecha de fin.
   const fin = finalesDeDatos(user, N);
   const une = (propio = {}, deDatos = {}) => { const out = { ...deDatos, ...propio }; Object.keys(out).forEach((k) => { if (out[k] === "sigue") delete out[k]; }); return out; };
