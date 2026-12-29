@@ -1147,8 +1147,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           </div>
           <div style={{ ...F.caption, marginTop: 4 }}>
             {mesesIguales
-              ? tx("El número blanco sobre cada mes es lo que te sobra: lo que te llega menos lo que sale. En este escenario todos los meses salen iguales porque nada entra, termina ni cambia a mitad de año.", "The number above each month is what's left over: what comes in minus what goes out. Every month comes out the same in this scenario: nothing starts, ends or changes mid-year.")
-              : tx("El número blanco sobre cada mes es lo que te sobra: lo que te llega menos lo que sale. Pásate por encima de un mes para ver la cuenta, y haz clic para que el resumen de arriba muestre ese mes.", "The number above each month is what's left over: what comes in minus what goes out. Hover a month to see the math and click so the summary above shows that month.")}
+              ? tx("El número sobre cada mes es lo que te llega. Pásate por encima de un mes para ver cuánto sale y cuánto te sobra. En este escenario todos los meses salen iguales porque nada entra, termina ni cambia a mitad de año.", "The number above each month is what comes in. Hover a month to see what goes out and what's left over. Every month comes out the same in this scenario: nothing starts, ends or changes mid-year.")
+              : tx("El número sobre cada mes es lo que te llega. Pásate por encima de un mes para ver cuánto sale y cuánto te sobra, y haz clic para que el resumen de arriba muestre ese mes.", "The number above each month is what comes in. Hover a month to see what goes out and what's left over, and click so the summary above shows that month.")}
           </div>
           <div style={{ display: "flex", alignItems: "flex-end", gap: 6, marginTop: 10, height: 128 }} onMouseLeave={() => setMesHover(null)}>
             {porMes.map((m, i) => {
@@ -1159,10 +1159,10 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                 <div key={m.mes} onClick={() => setMesFoco(sel ? null : m.mes)} onMouseEnter={() => setMesHover(m.mes)}
                   style={{ flex: 1, cursor: "pointer", display: "flex", flexDirection: "column", justifyContent: "flex-end", height: "100%", minWidth: 0,
                     background: sel || hov ? C.raised : "transparent", borderRadius: R.md, border: `1px solid ${sel ? C.text : "transparent"}`, padding: "4px 2px 2px" }}>
-                  {/* 29-dic-2026 (Santiago): el número de arriba NO es lo que llega, es lo que
-                      sobra. No va en verde (el verde es «te llega»): blanco, con su rótulo. */}
-                  <div style={{ ...F.caption, fontSize: 10, textAlign: "center", color: pos ? C.muted : C.danger, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pos ? tx("te sobra", "left over") : tx("te falta", "short")}</div>
-                  <div style={{ ...F.mono, fontSize: 11, fontWeight: 700, textAlign: "center", color: pos ? C.text : C.danger, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 3 }}>{fmC(Math.abs(m.queda))}</div>
+                  {/* 29-dic-2026 (Santiago: «las barras deben mostrar el ingreso, no lo que
+                      queda»): sobre cada mes va lo que te llega, en verde como su barra. Lo que
+                      sobra se ve al pasar por encima del mes. */}
+                  <div style={{ ...F.mono, fontSize: 11, fontWeight: 700, textAlign: "center", color: C.ok, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 3 }}>{fmC(llega(m))}</div>
                   <div style={{ display: "flex", alignItems: "flex-end", gap: 2, flex: 1 }}>
                     <div style={{ flex: 1, height: `${Math.max(3, hi)}%`, background: C.ok, opacity: sel || hov ? 1 : 0.6, borderRadius: 3 }} />
                     <div style={{ flex: 1, height: `${Math.max(3, he)}%`, background: C.danger, opacity: sel || hov ? 1 : 0.6, borderRadius: 3 }} />
