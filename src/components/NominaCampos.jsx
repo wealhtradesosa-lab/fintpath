@@ -27,6 +27,12 @@ export default function NominaCampos({ nomina, onChange, año, T }) {
         Es el salario de un empleado: calcular aportes y primas
       </label>
       {activa && (
+        <div style={{ marginTop: 10, fontSize: 12, color: T.txt, lineHeight: 1.5, border: "1px solid #f59e0b", borderRadius: 8, padding: "8px 10px" }}>
+          {/* 29-dic-2026 (Santiago: «ser muy claros que esos cálculos son simulaciones estimadas… debe ser validado por su contador»). */}
+          <b>Es una estimación.</b> Los aportes, las primas y el neto se calculan con los porcentajes generales de ley para que veas cuánto te cuesta y cuándo sale la plata. No reemplazan la liquidación de nómina: valídalos con tu contador.
+        </div>
+      )}
+      {activa && (
         <div style={{ marginTop: 10, fontSize: 12, color: T.txt2, lineHeight: 1.6 }}>
           {[Number(año), Number(año) + 1].filter((y) => SMMLV_POR_AÑO[y]).map((y) => (
             <div key={y}>Salario mínimo Colombia {y}: <b style={{ color: T.txt }}>{pesos(smmlvDe(y))}</b> · auxilio de transporte {pesos(auxilioTransporteDe(y))}{y === Number(año) ? " (vigente)" : " (desde el 1 de enero)"}</div>
@@ -50,6 +56,15 @@ export default function NominaCampos({ nomina, onChange, año, T }) {
             </select>
           </div>
           <div>
+            <label style={etiqueta}>Auxilio de transporte</label>
+            <select style={caja} value={n.auxilio === "si" || n.auxilio === "no" ? n.auxilio : "auto"} onChange={(e) => set({ auxilio: e.target.value })}>
+              <option value="auto">Automático (si gana hasta 2 salarios mínimos)</option>
+              <option value="si">Sí se lo pago</option>
+              <option value="no">No se lo pago</option>
+            </select>
+            <div style={{ fontSize: 11, color: T.txt3, marginTop: 4 }}>Quien vive en el lugar de trabajo (como un mayordomo que vive en la finca) no tiene derecho.</div>
+          </div>
+          <div>
             <label style={etiqueta}>Liquidación anual que le pagas (opcional)</label>
             <input inputMode="numeric" placeholder="0" style={caja} value={leer(n.liquidacionAnual) ? leer(n.liquidacionAnual).toLocaleString("es-CO") : ""} onChange={(e) => set({ liquidacionAnual: leer(e.target.value) })} />
             <div style={{ fontSize: 11, color: T.txt3, marginTop: 4 }}>Cesantías, intereses y vacaciones. Sin las primas: esas ya van calculadas.</div>
@@ -66,7 +81,7 @@ export default function NominaCampos({ nomina, onChange, año, T }) {
           </label>
           {c && (
             <div style={{ gridColumn: "1/-1", fontSize: 13, borderTop: `1px solid ${T.border}`, paddingTop: 10 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: T.txt, marginBottom: 6 }}>Lo que te cuesta en {año}</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: T.txt, marginBottom: 6 }}>Lo que te cuesta en {año} (estimado)</div>
               {fila("Salario básico", c.basico)}
               {c.auxilio > 0 && fila("Auxilio de transporte", c.auxilio)}
               {fila(`Pensión 12 %, caja 4 % y ARL ${(c.arlTasa * 100).toLocaleString("es-CO", { maximumFractionDigits: 3 })} %`, c.aportes.pension + c.aportes.caja + c.aportes.arl)}

@@ -21,5 +21,8 @@ describe("NominaCampos", () => {
     expect(html).toContain("Prima de junio");
     expect(html).toContain("Prima de diciembre");
     expect(html).toContain("Liquidación anual (diciembre)");
+    expect(html).toContain("Es una estimación.");
+    expect(html).toContain("valídalos con tu contador");
+    expect(html).toContain("Auxilio de transporte");
   });
 });
