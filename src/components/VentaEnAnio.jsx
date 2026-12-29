@@ -81,8 +81,7 @@ export default function VentaEnAnio({ activos = [], cfg = {}, año, deudas = [],
             {v.estado === "sigue" ? tx(`Sigue todo ${año}`, `Stays all ${año}`) : v.origen === "escenario" ? tx("Venta en este escenario", "Sale in this scenario") : v.estado === "vence" ? tx("Fecha de Patrimonio", "Date from Net worth") : tx("Venta estimada en Patrimonio", "Estimated sale from Net worth")}
           </span>
         </div>
-        {renderLigados ? renderLigados(v) : conectados(v).length > 0 && <div style={{ ...F.caption, marginTop: 4 }}>{tx("Conectado a este activo: ", "Linked to this asset: ")}{conectados(v).join(" · ")}</div>}
-        {v.estado === "sigue" ? (
+        {v.estado === "sigue" && (
           <div style={{ marginTop: 6 }}>
             <div style={F.caption}>{tx(`Vale hoy ${plata(v.valorHoy)}.`, `Worth ${plata(v.valorHoy)} today.`)}{c.noVende ? tx(` En Patrimonio está su venta en ${año}; en este escenario no lo vendes: su renta, sus gastos y su deuda siguen.`, ` Net worth has it sold in ${año}; in this scenario you keep it.`) : ""}</div>
             {!soloResumen && !(form && form.ventaId === v.id && form.tipo === "vender") && (
@@ -107,7 +106,9 @@ export default function VentaEnAnio({ activos = [], cfg = {}, año, deudas = [],
               </div>
             )}
           </div>
-        ) : (<>
+        )}
+        {renderLigados ? renderLigados(v) : conectados(v).length > 0 && <div style={{ ...F.caption, marginTop: 4 }}>{tx("Conectado a este activo: ", "Linked to this asset: ")}{conectados(v).join(" · ")}</div>}
+        {v.estado !== "sigue" && (<>
           <div style={{ marginTop: 12 }}>
             {fila(v.estado === "vence" ? tx("Lo que te devuelven (valor de hoy)", "What you get back (today's value)") : v.conPrecio ? tx("Precio estimado de venta", "Estimated sale price") : tx("Lo que vale hoy (no escribiste precio de venta)", "What it's worth today (no sale price entered)"), plata(v.precio))}
             {v.deudas.map((d) => (d.pagada
