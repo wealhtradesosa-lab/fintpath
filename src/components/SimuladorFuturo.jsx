@@ -454,14 +454,40 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
 
   const guardar = (lista) => onUpdate && onUpdate(lista);
   // Sin escenario guardado, el primer cambio lo crea (con la foto de hoy) y queda seleccionado.
+  // 29-dic-2026 (Santiago: «no es muy clara la guardada del escenario año entrante»). Cada cambio se guarda solo y queda
+  // la hora («Guardado a las 5:32 p. m.»); además se puede empezar uno nuevo o duplicar el que tienes para comparar.
+  const ahora = () => new Date().toISOString();
+  const nombreLibre = (base0) => { const usados = new Set(escenarios.map((e) => e.nombre)); if (!usados.has(base0)) return base0; let k = 2; while (usados.has(`${base0} (${k})`)) k++; return `${base0} (${k})`; };
+  const escenarioNuevo = (patch = {}) => {
+    const b0 = construirBase(user);
+    return { id: uid(), nombre: nombreLibre(tx(`Mi ${añoHoy + 1}`, `My ${añoHoy + 1}`)), año: añoHoy + 1, cambios: [], activos: Object.fromEntries(b0.map((b) => [b.key, !b.vig?.termina])), conocidos: b0.map((b) => b.key), creado: ahora(), actualizado: ahora(), ...patch };
+  };
   const actualizar = (patch) => {
     if (esc.virtual) {
-      const b0 = construirBase(user);
-      const e = { id: uid(), nombre: esc.nombre, año: esc.año, cambios: [], activos: Object.fromEntries(b0.map((b) => [b.key, !b.vig?.termina])), conocidos: b0.map((b) => b.key), creado: new Date().toISOString(), ...patch };
+      const e = escenarioNuevo({ ...patch });
       guardar([...escenarios, e]); setSelId(e.id);
       return;
     }
-    guardar(escenarios.map((e) => (e.id === selId ? { ...e, ...patch } : e)));
+    guardar(escenarios.map((e) => (e.id === selId ? { ...e, ...patch, actualizado: ahora() } : e)));
+  };
+  const crearEscenario = () => {
+    // Sin escenario guardado, lo que el slider tenía pendiente queda en el nuevo.
+    const e = escenarioNuevo(esc.virtual && hayBorrador() ? { cambios: cambiosConBorrador() } : {});
+    const lista = escenariosAlDia();
+    setBorrador({});
+    guardar([...lista, e]); setSelId(e.id); setEditarEsc(true); setPaso("ajustar");
+  };
+  const duplicarEscenario = () => {
+    if (esc.virtual) return;
+    const lista = escenariosAlDia();
+    const actual = lista.find((x) => x.id === selId) || esc;
+    const e = { ...JSON.parse(JSON.stringify(actual)), id: uid(), nombre: nombreLibre(tx(`${esc.nombre} (copia)`, `${esc.nombre} (copy)`)), creado: ahora(), actualizado: ahora() };
+    setBorrador({});
+    guardar([...lista, e]); setSelId(e.id); setEditarEsc(true);
+  };
+  const elegirEscenario = (id) => {
+    if (hayBorrador()) { if (esc.virtual) actualizar({ cambios: cambiosConBorrador() }); else guardar(escenariosAlDia()); setBorrador({}); }
+    setSelId(id); setMesFoco(null); setEditarEsc(false);
   };
   const borrarEscenario = async () => {
     if (!esc || !(await confirmar(tx(`¿Borrar el escenario «${esc.nombre}»?`, `Delete the scenario "${esc.nombre}"?`), { peligro: true, si: tx("Borrar", "Delete") }))) return;
@@ -496,29 +522,66 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const cfgVentas = useMemo(() => esc?.ventas || {}, [esc]);
   const activosAnio = useMemo(() => activosDelAnio(user, año, base, (m) => aBase(m, user?.trm || 4200), cfgVentas), [user, año, base, cfgVentas]);
   const ventas = useMemo(() => activosAnio.filter((a) => a.estado !== "sigue"), [activosAnio]);
+  // 29-dic-2026 (Santiago: «un activo… ¿debería tener de una vez pegado a él sus deudas, gastos e ingresos?»). Lo conectado a un
+  // activo se ve y se ajusta dentro de su bloque (sección A); la sección B queda con lo que no depende de un activo.
+  const clavesDeActivo = useMemo(() => new Set(activosAnio.flatMap((a) => [...a.ligados.map((l) => l.key), ...a.deudas.map((d) => d.key)])), [activosAnio]);
   const filasEsc = useMemo(() => aplicarVentas(aplicarCambios(base, cambios, año, incluidosSet), ventas, cfgVentas), [base, cambios, año, incluidosSet, ventas, cfgVentas]);
   const deudasParaPagar = useMemo(() => base.filter((b) => b.kind === "deu" && incluidosSet.has(b.key)).map((b) => ({ key: b.key, nombre: b.nombre, saldo: (Number(b.ref?.mt) || 0) * aBase(b.ref?.moneda, user?.trm || 4200) })), [base, incluidosSet, user]);
-  const tarjetasVenta = (soloResumen) => <VentaEnAnio activos={activosAnio} cfg={cfgVentas} año={año} deudas={deudasParaPagar} soloResumen={soloResumen} onChange={(v) => actualizar({ ventas: v, cambios })} />;
+  const renderLigados = (v) => {
+    const keys = [...v.ligados.map((l) => l.key), ...v.deudas.map((d) => d.key)];
+    const rows = keys.map((k) => filas.find((f) => f.key === k) || (() => { const b = excluidos.find((x) => x.key === k); return b ? { ...b, excluido: true, meses: MESES.map(() => 0) } : null; })()).filter(Boolean);
+    if (!rows.length) return null;
+    const signo = { ing: 1, gas: -1, deu: -1 };
+    // Vendido o vencido: lo suyo se ve tachado desde el mes de la venta, sin controles (ya no hay nada que ajustar).
+    if (v.estado !== "sigue") return (
+      <div style={{ marginTop: 8, padding: "6px 12px", borderRadius: R.md, border: `1px solid ${C.border}` }}>
+        {rows.map((f) => { const antes = f.meses.slice(0, v.mes - 1).reduce((a, x) => a + x, 0); return (
+          <div key={f.key} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "4px 0", ...F.caption }}>
+            <span><span style={{ ...F.label, color: colorK[f.kind], marginRight: 6 }}>{kindL[f.kind]}</span><span style={{ textDecoration: "line-through" }}>{f.nombre}</span> · {f.vendido?.pagada === false || (f.kind === "deu" && !f.vendido) ? tx("sigue (la venta no alcanza)", "continues") : tx(`se apaga desde ${mesL(v.mes).toLowerCase()}`, `off from ${mesL(v.mes)}`)}</span>
+            <span style={F.mono}>{antes > 0.5 ? tx(`${fm(antes)} antes de la venta`, `${fm(antes)} before the sale`) : "—"}</span>
+          </div>); })}
+      </div>
+    );
+    const neto = rows.filter((f) => !f.excluido).reduce((a, f) => a + signo[f.kind] * f.meses.reduce((x, y) => x + y, 0), 0);
+    return (
+      <div style={{ marginTop: 8, padding: "2px 12px 8px", borderRadius: R.md, border: `1px solid ${C.border}` }}>
+        {rows.map((f) => <div key={f.key}><span style={{ ...F.label, color: colorK[f.kind] }}>{kindL[f.kind]}</span>{renderFila(f)}</div>)}
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, paddingTop: 8, borderTop: `1px solid ${C.border}` }}>
+          <span style={{ ...F.body, fontWeight: 600, color: C.text }}>{neto >= 0 ? tx(`Te deja en ${año}`, `Leaves you in ${año}`) : tx(`Te cuesta en ${año}`, `Costs you in ${año}`)}</span>
+          <span style={{ ...F.mono, fontWeight: 600, color: neto >= 0 ? C.ok : C.danger }}>{fm(Math.abs(neto) / 12)}{tx("/mes", "/mo")} <span style={F.caption}>· {fm(Math.abs(neto))} {tx("en el año", "for the year")}</span></span>
+        </div>
+      </div>
+    );
+  };
+  const tarjetasVenta = (soloResumen) => <VentaEnAnio renderLigados={soloResumen ? null : renderLigados} activos={activosAnio} cfg={cfgVentas} año={año} deudas={deudasParaPagar} soloResumen={soloResumen} onChange={(v) => actualizar({ ventas: v, cambios })} />;
   const filas = filasEsc;
   // 10-dic-2026 (Santiago: "hacen lo mismo pero funcionan diferente; eso está confuso"). Un solo
   // mecanismo: el slider de cada fila ES «cambia desde enero» y se guarda en el escenario como un
   // cambio más. Mientras se arrastra, el valor vive en `borrador`; medio segundo después se guarda.
   const [borrador, setBorrador] = useState({});
+  // Los cambios del escenario con lo que el slider aún no ha guardado (Codex #263: se usa también antes de crear,
+  // duplicar o cambiar de escenario, para que el guardado diferido no borre el escenario nuevo).
+  const cambiosConBorrador = () => {
+    let lista = [...cambios];
+    Object.keys(borrador).forEach((key) => {
+      const v = Math.round(Number(borrador[key]) || 0);
+      const b = base.find((x) => x.key === key);
+      if (!b) return;
+      const c = lista.find((x) => x.ref === key && x.tipo === "cambia");
+      const igual = Math.abs(v - (b.montoTipico || 0)) < 1;
+      if (c) lista = (igual && (Number(c.desdeMes) || 1) <= 1) ? lista.filter((x) => x !== c) : lista.map((x) => (x === c ? { ...x, monto: v, modo: "monto" } : x));
+      else if (!igual) lista.push({ id: uid(), tipo: "cambia", kind: b.kind, ref: key, nombre: b.nombre, desdeMes: 1, monto: v, modo: "monto" });
+    });
+    return lista;
+  };
+  const hayBorrador = () => Object.keys(borrador).length > 0;
+  // Lista de escenarios con lo pendiente del slider ya guardado en el escenario abierto.
+  const escenariosAlDia = () => (hayBorrador() && !esc.virtual ? escenarios.map((x) => (x.id === selId ? { ...x, cambios: cambiosConBorrador(), actualizado: ahora() } : x)) : escenarios);
   useEffect(() => {
     const ks = Object.keys(borrador);
     if (!ks.length) return undefined;
     const t = setTimeout(() => {
-      let lista = [...cambios];
-      ks.forEach((key) => {
-        const v = Math.round(Number(borrador[key]) || 0);
-        const b = base.find((x) => x.key === key);
-        if (!b) return;
-        const c = lista.find((x) => x.ref === key && x.tipo === "cambia");
-        const igual = Math.abs(v - (b.montoTipico || 0)) < 1;
-        if (c) lista = (igual && (Number(c.desdeMes) || 1) <= 1) ? lista.filter((x) => x !== c) : lista.map((x) => (x === c ? { ...x, monto: v, modo: "monto" } : x));
-        else if (!igual) lista.push({ id: uid(), tipo: "cambia", kind: b.kind, ref: key, nombre: b.nombre, desdeMes: 1, monto: v, modo: "monto" });
-      });
-      actualizar({ cambios: lista });
+      actualizar({ cambios: cambiosConBorrador() });
       setBorrador({});
     }, 500);
     return () => clearTimeout(t);
@@ -916,24 +979,45 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
       <div style={card}>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between" }}>
           <div style={{ flex: "1 1 320px", minWidth: 0 }}>
-            <div style={{ fontSize: 17, fontWeight: 600, color: C.text }}>
-              {esc.virtual ? tx(`Tu ${año}, igual que hoy`, `Your ${año}, same as today`) : tx(`Escenario guardado: ${esc.nombre}`, `Saved scenario: ${esc.nombre}`)}
+            <div style={{ fontSize: 12, color: C.subtle, fontWeight: 600 }}>{tx("Escenario", "Scenario")}</div>
+            <div style={{ fontSize: 17, fontWeight: 600, color: C.text, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              {esc.virtual ? tx(`Tu ${año}, igual que hoy (sin guardar)`, `Your ${año}, same as today (not saved)`) : esc.nombre}
+              {!esc.virtual && <span style={{ fontSize: 12, fontWeight: 700, padding: "2px 10px", borderRadius: R.pill, color: C.ok, border: `1px solid ${C.ok}` }}>
+                {(() => { const t = esc.actualizado || esc.creado; const d = t ? new Date(t) : null; return d && !isNaN(d) ? tx(`✓ Guardado ${d.toDateString() === new Date().toDateString() ? "hoy" : d.toLocaleDateString("es-CO", { day: "numeric", month: "short" })} a las ${d.toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}`, `✓ Saved ${d.toLocaleString()}`) : tx("✓ Guardado", "✓ Saved"); })()}
+              </span>}
             </div>
             <div style={{ ...F.body, marginTop: 4 }}>
               {esc.virtual
-                ? tx(`Parte de los ingresos, gastos y deudas que tienes encendidos hoy. Mueve los sliders o agrega abajo lo que va a cambiar. Al agregar el primer cambio se guarda como escenario.`, `It starts from the income, expenses and debts you have turned on today. Move the sliders or add below what will change. Adding the first change saves it as a scenario.`)
-                : tx(`${cambios.length} ${cambios.length === 1 ? "cambio" : "cambios"} frente a hoy · ${esc.año}`, `${cambios.length} ${cambios.length === 1 ? "change" : "changes"} from today · ${esc.año}`)}
+                ? tx(`Parte de lo que tienes hoy. No tienes que guardar nada: con tu primer cambio (vender un activo, mover un valor, agregar algo) se guarda solo como «${tx(`Mi ${añoHoy + 1}`, `My ${añoHoy + 1}`)}», y desde ahí cada cambio queda guardado.`, `It starts from what you have today. Your first change saves it automatically, and every change after that is saved.`)
+                : (() => {
+                    const nV = Object.values(esc.ventas || {}).filter((v) => v && (v.vende || v.noVende || (v.usos || []).length)).length;
+                    const partes = [`${cambios.length} ${cambios.length === 1 ? "cambio" : "cambios"}`, nV ? `${nV} ${nV === 1 ? "decisión de venta" : "decisiones de venta"}` : null].filter(Boolean).join(" · ");
+                    return tx(`${partes} frente a hoy · año ${esc.año}. Todo lo que cambias se guarda solo en este escenario; tus datos reales no se tocan.`, `${cambios.length} changes from today · ${esc.año}. Everything you change is saved automatically in this scenario.`);
+                  })()}
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            {escenarios.length > 0 && (
-              <select aria-label={tx("Escenario", "Scenario")} value={selId || ""} onChange={(e) => { setSelId(e.target.value || null); setMesFoco(null); setEditarEsc(false); }} style={{ ...input, width: "auto", minWidth: 200 }}>
-                <option value="">{tx(`Igual que hoy (sin cambios)`, `Same as today (no changes)`)}</option>
-                {escenarios.map((e) => <option key={e.id} value={e.id}>{e.nombre} · {e.año}</option>)}
-              </select>
-            )}
+
+            {!esc.virtual && <button style={btn(false)} onClick={duplicarEscenario} title={tx("Copia este escenario para probar otra opción sin perder este", "Copy this scenario to try another option")}>{tx("Duplicar", "Duplicate")}</button>}
             {!esc.virtual && <button style={btn(false)} onClick={() => setEditarEsc((v) => !v)}>{tx("Renombrar", "Rename")}</button>}
             {!esc.virtual && <button style={btn(false)} onClick={borrarEscenario}>{tx("Borrar", "Delete")}</button>}
+          </div>
+        </div>
+        {/* 29-dic-2026 (Santiago: «no es muy claro si se pueden tener varios escenarios de año entrante y uno elegir el que quiere
+            revisar»). Todos tus escenarios a la vista; tocas uno y lo revisas. */}
+        <div style={{ marginTop: 14 }}>
+          <div style={F.label}>{tx(`Tus escenarios (puedes tener varios y elegir cuál revisar)`, `Your scenarios (you can have several and choose which to review)`)}</div>
+          <div role="tablist" aria-label={tx("Tus escenarios", "Your scenarios")} style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+            {[{ id: null, nombre: tx("Igual que hoy", "Same as today"), año: null }, ...escenarios].map((e) => {
+              const on = (e.id || null) === (esc.virtual ? null : selId);
+              return (
+                <button key={e.id || "hoy"} type="button" role="tab" aria-selected={on} onClick={() => elegirEscenario(e.id || null)}
+                  style={{ ...btn(on), padding: "6px 12px", fontSize: 13, borderRadius: R.pill }}>
+                  {e.nombre}{e.año ? ` · ${e.año}` : ""}
+                </button>
+              );
+            })}
+            <button type="button" onClick={crearEscenario} style={{ ...btn(false), padding: "6px 12px", fontSize: 13, borderRadius: R.pill, borderStyle: "dashed" }}>{tx("+ Nuevo", "+ New")}</button>
           </div>
         </div>
         {!esc.virtual && editarEsc && (
@@ -1466,7 +1550,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         {tarjetasVenta(false)}
         {/* ── Base: la vida de hoy ── */}
         <div style={card}>
-          <Sec n={tx("B · Ingresos, gastos y deudas", "B · Income, expenses and debts")} titulo={tx(`¿Qué cuenta en ${año} y cuánto vale?`, `What counts in ${año} and how much?`)} sub={tx(`El interruptor dice si cuenta en ${año}. El slider dice cuánto vale al mes desde enero. Si cambia a mitad de año, usa «Cambia desde un mes», «Unos meses» o «Termina». Todo se guarda en este escenario; tus datos reales no se tocan.`, `The switch says whether it counts in ${año}. The slider says how much it is per month from January. If it changes mid-year, use "Changes from a month", "Some months" or "Ends". Everything is saved in this scenario; your real data isn't touched.`)} />
+          <Sec n={tx("B · Tu vida que no depende de un activo", "B · Your life apart from assets")} titulo={tx(`¿Qué cuenta en ${año} y cuánto vale?`, `What counts in ${año} and how much?`)} sub={tx(`Salario, gastos del hogar, deudas personales: lo que no está conectado a un activo (eso se ve arriba, dentro de cada activo). El interruptor dice si cuenta en ${año}. El slider dice cuánto vale al mes desde enero. Si cambia a mitad de año, usa «Cambia desde un mes», «Unos meses» o «Termina». Todo se guarda en este escenario; tus datos reales no se tocan.`, `The switch says whether it counts in ${año}. The slider says how much it is per month from January. If it changes mid-year, use "Changes from a month", "Some months" or "Ends". Everything is saved in this scenario; your real data isn't touched.`)} />
           {nuevosHoy.length > 0 && (
             <div style={{ margin: "4px 0 14px", padding: "10px 12px", borderRadius: R.md, background: Cα.accent08, border: `1px solid ${C.border}` }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -1498,7 +1582,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             const titulares = [...owners, { id: "na", name: tx("Sin asignar / Exterior", "Unassigned / Abroad"), type: "na" }];
             return titulares.map((ow) => {
               const deEste = (f) => dueñoDe(f) === ow.id;
-              const hay = filas.some((f) => deEste(f) && f.origen !== "nuevo") || excluidos.some(deEste);
+              const hay = filas.some((f) => deEste(f) && f.origen !== "nuevo" && !clavesDeActivo.has(f.key)) || excluidos.some((b) => deEste(b) && !clavesDeActivo.has(b.key));
               if (!hay) return null;
               const esJ = ow.type === "juridica", esNa = ow.type === "na";
               const colorT = esJ ? "#3b82f6" : esNa ? "#94a3b8" : C.ok;
@@ -1513,8 +1597,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                   </div>
                   <div style={{ padding: "4px 14px 12px" }}>
           {["ing", "gas", "deu"].map((k) => {
-            const grupoIn = filas.filter((f) => deEste(f) && (f.kind === k && f.origen === "hoy" || (f.kind === k && f.cambio && f.origen !== "nuevo")));
-            const grupoEx = excluidos.filter((b) => deEste(b) && b.kind === k).map((b) => ({ ...b, excluido: true, meses: MESES.map(() => 0) }));
+            const grupoIn = filas.filter((f) => deEste(f) && !clavesDeActivo.has(f.key) && (f.kind === k && f.origen === "hoy" || (f.kind === k && f.cambio && f.origen !== "nuevo")));
+            const grupoEx = excluidos.filter((b) => deEste(b) && !clavesDeActivo.has(b.key) && b.kind === k).map((b) => ({ ...b, excluido: true, meses: MESES.map(() => 0) }));
             const grupo = [...grupoIn, ...grupoEx];
             if (!grupo.length) return null;
             return (
