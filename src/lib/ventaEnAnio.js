@@ -12,20 +12,32 @@ const num = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const mesDe = (v) => Math.min(12, Math.max(1, Math.round(num(v)) || 1));
 
 /**
+ * 29-dic-2026 (Santiago: «para el año siguiente debería primero mostrar qué activos se tienen para dicho año, y lo que se
+ * venda o cambie altera gastos, deudas e ingresos»). Todos los activos que vienen de hoy, con lo que tienen conectado y su
+ * estado en el año: «sigue», «vende» (Patrimonio o este escenario) o «vence» (CDT o fondo con fecha).
  * @param user  datos del usuario (inv, deudas…)
  * @param año   año del escenario
  * @param base  filas de construirBase(user)
  * @param fx    (moneda) → factor a la moneda base
+ * @param cfg   esc.ventas: { [idActivo]: { noVende } | { vende: true, mes, precio } | { usos } }
  */
-export function ventasDelAnio(user = {}, año, base = [], fx = () => 1) {
+export function activosDelAnio(user = {}, año, base = [], fx = () => 1, cfg = {}) {
+  const Y = Number(año);
   return (user.inv || [])
-    .filter((a) => a && a.sim !== false && !(num(a.venceAnio) > 0) && Math.round(num(a.ventaAnio)) === Number(año))
+    .filter((a) => a && a.sim !== false && a.id != null)
     .map((a) => {
+      const c = cfg[a.id] || {};
       const k = fx(a.moneda);
       const valorHoy = num(a.va) * k;
-      const conPrecio = num(a.ventaPrecio) > 0;
-      // El precio estimado se escribe en pesos (moneda base) en Patrimonio.
-      const precio = conPrecio ? num(a.ventaPrecio) : valorHoy;
+      const vence = num(a.venceAnio) > 0 && Math.round(num(a.venceAnio)) === Y;
+      const ventaPatrimonio = !(num(a.venceAnio) > 0) && Math.round(num(a.ventaAnio)) === Y;
+      const deEscenario = !!c.vende;
+      const estado = c.noVende ? "sigue" : deEscenario || ventaPatrimonio ? "vende" : vence ? "vence" : "sigue";
+      const origen = deEscenario ? "escenario" : ventaPatrimonio || vence ? "patrimonio" : null;
+      const mes = deEscenario ? mesDe(c.mes) : vence ? mesDe(a.venceMes || 12) : mesDe(a.ventaMes);
+      const conPrecio = deEscenario ? num(c.precio) > 0 : ventaPatrimonio && num(a.ventaPrecio) > 0;
+      // El precio estimado se escribe en pesos (moneda base). Lo que vence devuelve su valor.
+      const precio = deEscenario && num(c.precio) > 0 ? num(c.precio) : !deEscenario && ventaPatrimonio && num(a.ventaPrecio) > 0 ? num(a.ventaPrecio) : valorHoy;
       const deudas = base.filter((b) => b.kind === "deu" && b.ref && (b.ref.la || b.ref.link) === a.id)
         .map((b) => ({ key: b.key, nombre: b.nombre, saldo: num(b.ref.mt) * fx(b.ref.moneda) }));
       // Codex #262: una deuda solo se da por pagada (y su cuota deja de salir) si la venta alcanza para pagarla completa.
@@ -33,15 +45,20 @@ export function ventasDelAnio(user = {}, año, base = [], fx = () => 1) {
       deudas.forEach((d) => { d.pagada = resta >= d.saldo - 1; if (d.pagada) resta -= d.saldo; });
       const pagoDeudas = precio - resta;
       const ligados = base.filter((b) => b.kind !== "deu" && b.ref && b.ref.activoId === a.id).map((b) => ({ key: b.key, nombre: b.nombre, kind: b.kind }));
-      // Codex #262: el costo fiscal escrito en Patrimonio manda; si no hay, el valor de compra.
+      // Codex #262: el costo fiscal escrito en Patrimonio manda; si no hay, el valor de compra. Lo que vence no paga ganancia ocasional aquí.
       const costo = (num(a.costoFiscal) > 0 ? num(a.costoFiscal) : num(a.vc)) * k;
-      const ganancia = costo > 0 ? Math.max(0, precio - costo) : null;
+      const ganancia = estado === "vende" && costo > 0 ? Math.max(0, precio - costo) : null;
       return {
-        id: a.id, nombre: a.n || a.nombre || "Activo", mes: mesDe(a.ventaMes), precio, conPrecio, valorHoy,
+        id: a.id, nombre: a.n || a.nombre || "Activo", estado, origen, mes, precio, conPrecio, valorHoy,
         deudas, pagoDeudas, ligados, disponible: Math.max(0, precio - pagoDeudas), costo, ganancia,
         impuestoGO: ganancia == null ? null : ganancia * TARIFA_GO,
       };
     });
+}
+
+/** Lo que vendes o vence ese año (las que mueven plata y apagan lo conectado). */
+export function ventasDelAnio(user = {}, año, base = [], fx = () => 1, cfg = {}) {
+  return activosDelAnio(user, año, base, fx, cfg).filter((a) => a.estado !== "sigue");
 }
 
 /** ¿El pago cubre todo el saldo de la deuda? (sin saldo guardado, se toma como pago completo) */

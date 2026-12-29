@@ -1,6 +1,9 @@
 // 29-dic-2026 (Santiago: «si me voy a Año entrante debía mostrarme que tengo un saldo a favor de x plata y con ese saldo
 // definir qué hacer ese año: pagar deudas, invertir, etc.»). Una tarjeta por cada activo que en Patrimonio dijiste que
 // vendes este año: lo que te llega, la deuda conectada que se paga, lo disponible, y qué haces con esa plata.
+// 29-dic-2026 (Santiago: «para el año siguiente debería primero mostrar qué activos se tienen para dicho año, y lo que se
+// venda o cambie altera gastos, deudas e ingresos»). Ahora es la sección A del Año entrante: todos tus activos, lo que tienen
+// conectado y si siguen, se venden (en Patrimonio o en este escenario) o vencen.
 import { useState } from "react";
 import { tx, plata, nombreMes } from "../lib/region.js";
 import { C, F, R } from "../lib/designTokens";
@@ -10,8 +13,9 @@ const uid = () => "uv_" + Math.random().toString(36).slice(2, 10);
 const num = (v) => { const x = Number(String(v ?? "").replace(/[^\d.-]/g, "")); return Number.isFinite(x) ? x : 0; };
 const mesTxt = (m) => nombreMes(m).toLowerCase();
 
-export default function VentaEnAnio({ ventas = [], cfg = {}, año, deudas = [], onChange, soloResumen = false }) {
+export default function VentaEnAnio({ activos = [], cfg = {}, año, deudas = [], onChange, soloResumen = false }) {
   const [form, setForm] = useState(null); // { ventaId, tipo, ... }
+  const ventas = soloResumen ? activos.filter((a) => a.estado !== "sigue") : activos;
   if (!ventas.length) return null;
   const card = { background: C.surface, border: `1px solid ${C.border}`, borderRadius: R.lg, padding: 22, marginBottom: 16 };
   const input = { background: C.raised, border: `1px solid ${C.border}`, borderRadius: R.md, color: C.text, padding: "8px 10px", fontSize: 13, width: "100%", boxSizing: "border-box" };
@@ -35,24 +39,60 @@ export default function VentaEnAnio({ ventas = [], cfg = {}, año, deudas = [], 
   };
   const quitarUso = (vid, id) => poner(vid, { usos: ((cfg[vid] || {}).usos || []).filter((u) => u.id !== id) });
 
-  return ventas.map((v) => {
+  const KIND = { ing: tx("ingreso", "income"), gas: tx("gasto", "expense") };
+  const conectados = (v) => [...v.ligados.map((l) => `${l.nombre} (${KIND[l.kind] || ""})`), ...v.deudas.map((d) => `${d.nombre} (${tx("deuda", "debt")})`)];
+  const venderAqui = () => {
+    const f = form;
+    poner(f.ventaId, { vende: true, noVende: false, mes: Number(f.mes) || 1, precio: num(f.precio) || undefined });
+    setForm(null);
+  };
+  const items = ventas.map((v) => {
     const c = cfg[v.id] || {};
     const { usado, libre } = resumenUsos(v, c);
     const pagadas = new Set([...v.deudas.map((d) => d.key), ...(c.usos || []).filter((u) => u.tipo === "deuda").map((u) => u.ref)]);
     const deudasLibres = deudas.filter((d) => !pagadas.has(d.key) || (form && form.ref === d.key));
     const enForm = form && form.ventaId === v.id;
     return (
-      <div key={v.id} style={card} data-testid={`venta-${v.id}`}>
-        <div style={{ fontSize: 12, color: C.subtle, fontWeight: 600, marginBottom: 2 }}>{tx("Venta estimada en Patrimonio", "Estimated sale from Net worth")}</div>
-        <div style={{ fontSize: 20, fontWeight: 600, color: C.text, letterSpacing: "-0.01em" }}>{tx(`Vendes ${v.nombre} en ${mesTxt(v.mes)} de ${año}`, `You sell ${v.nombre} in ${nombreMes(v.mes)} ${año}`)}</div>
-        {c.noVende ? (
-          <div style={{ marginTop: 10 }}>
-            <div style={F.body}>{tx(`En este escenario no la vendes en ${año}: su renta, sus gastos y su deuda siguen como hoy.`, `In this scenario you don't sell it in ${año}: its income, expenses and debt stay as today.`)}</div>
-            {!soloResumen && <button type="button" style={{ ...btn(false), marginTop: 10 }} onClick={() => poner(v.id, { noVende: false })}>{tx("Sí la vendo en este escenario", "I do sell it in this scenario")}</button>}
+      <div key={v.id} style={soloResumen ? card : { padding: "14px 0", borderTop: `1px solid ${C.border}` }} data-testid={`venta-${v.id}`}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+          <div style={{ fontSize: v.estado === "sigue" ? 15 : 18, fontWeight: 600, color: C.text }}>
+            {v.estado === "vende" ? tx(`Vendes ${v.nombre} en ${mesTxt(v.mes)} de ${año}`, `You sell ${v.nombre} in ${nombreMes(v.mes)} ${año}`)
+              : v.estado === "vence" ? tx(`${v.nombre} vence en ${mesTxt(v.mes)} de ${año}: te devuelven su valor`, `${v.nombre} matures in ${nombreMes(v.mes)} ${año}`)
+              : v.nombre}
+          </div>
+          <span style={{ fontSize: 12, fontWeight: 700, padding: "2px 10px", borderRadius: R.pill, color: v.estado === "sigue" ? C.ok : C.warn, border: `1px solid ${v.estado === "sigue" ? C.ok : C.warn}` }}>
+            {v.estado === "sigue" ? tx(`Sigue todo ${año}`, `Stays all ${año}`) : v.origen === "escenario" ? tx("Venta en este escenario", "Sale in this scenario") : v.estado === "vence" ? tx("Fecha de Patrimonio", "Date from Net worth") : tx("Venta estimada en Patrimonio", "Estimated sale from Net worth")}
+          </span>
+        </div>
+        {conectados(v).length > 0 && <div style={{ ...F.caption, marginTop: 4 }}>{tx("Conectado a este activo: ", "Linked to this asset: ")}{conectados(v).join(" · ")}</div>}
+        {v.estado === "sigue" ? (
+          <div style={{ marginTop: 6 }}>
+            <div style={F.caption}>{tx(`Vale hoy ${plata(v.valorHoy)}.`, `Worth ${plata(v.valorHoy)} today.`)}{c.noVende ? tx(` En Patrimonio está su venta en ${año}; en este escenario no lo vendes: su renta, sus gastos y su deuda siguen.`, ` Net worth has it sold in ${año}; in this scenario you keep it.`) : ""}</div>
+            {!soloResumen && !(form && form.ventaId === v.id && form.tipo === "vender") && (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                {c.noVende
+                  ? <button type="button" style={btn(false)} onClick={() => poner(v.id, { noVende: false })}>{tx("Sí lo vendo, como en Patrimonio", "I do sell it, as in Net worth")}</button>
+                  : <button type="button" style={btn(false)} onClick={() => setForm({ ventaId: v.id, tipo: "vender", mes: 1, precio: Math.round(v.valorHoy) || "" })}>{tx("Venderlo en este escenario", "Sell it in this scenario")}</button>}
+              </div>
+            )}
+            {!soloResumen && form && form.ventaId === v.id && form.tipo === "vender" && (
+              <div style={{ marginTop: 10, padding: 12, borderRadius: R.md, border: `1px solid ${C.border}`, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+                <label><div style={F.label}>{tx(`En qué mes de ${año}`, `Which month of ${año}`)}</div>
+                  <select style={input} value={form.mes} onChange={(e) => setForm({ ...form, mes: Number(e.target.value) })}>
+                    {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{nombreMes(m)}</option>)}
+                  </select></label>
+                <label><div style={F.label}>{tx("Precio estimado de venta", "Estimated sale price")}</div><input style={input} inputMode="numeric" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} /></label>
+                <div style={{ ...F.caption, gridColumn: "1 / -1" }}>{tx("Desde ese mes se apagan solos su renta, sus gastos y su deuda conectados. Solo en este escenario: Patrimonio no cambia.", "From that month its linked income, expenses and debt turn off. Only in this scenario.")}</div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button type="button" style={btn(true)} onClick={venderAqui}>{tx("Vender en este escenario", "Sell in this scenario")}</button>
+                  <button type="button" style={btn(false)} onClick={() => setForm(null)}>{tx("Cancelar", "Cancel")}</button>
+                </div>
+              </div>
+            )}
           </div>
         ) : (<>
           <div style={{ marginTop: 12 }}>
-            {fila(v.conPrecio ? tx("Precio estimado de venta", "Estimated sale price") : tx("Lo que vale hoy (no escribiste precio de venta)", "What it's worth today (no sale price entered)"), plata(v.precio))}
+            {fila(v.estado === "vence" ? tx("Lo que te devuelven (valor de hoy)", "What you get back (today's value)") : v.conPrecio ? tx("Precio estimado de venta", "Estimated sale price") : tx("Lo que vale hoy (no escribiste precio de venta)", "What it's worth today (no sale price entered)"), plata(v.precio))}
             {v.deudas.map((d) => (d.pagada
               ? fila(tx(`− Se paga ${d.nombre} (deuda de este activo, saldo de hoy)`, `− ${d.nombre} is paid off (this asset's debt, today's balance)`), plata(-d.saldo), C.warn)
               : fila(tx(`${d.nombre} (deuda de este activo): la venta no alcanza para pagarla completa; sigue con su cuota`, `${d.nombre} (this asset's debt): the sale doesn't cover it; its payment continues`), plata(d.saldo), C.danger)))}
@@ -74,17 +114,19 @@ export default function VentaEnAnio({ ventas = [], cfg = {}, año, deudas = [], 
             {v.ligados.length > 0 ? tx(`Desde ${mesTxt(v.mes)} dejan de contar ${v.ligados.map((l) => l.nombre).join(", ")}, que están conectados a este activo. `, `From ${nombreMes(v.mes)}, ${v.ligados.map((l) => l.nombre).join(", ")} stop counting (linked to this asset). `) : ""}
             {tx("Esta plata no entra como ingreso del mes: es capital que tienes disponible para decidir.", "This money isn't monthly income: it's capital you decide what to do with.")}
           </div>
-          <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: R.md, border: `1px solid ${C.border}`, background: C.raised, ...F.caption, lineHeight: 1.5 }}>
+          {v.estado === "vende" && <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: R.md, border: `1px solid ${C.border}`, background: C.raised, ...F.caption, lineHeight: 1.5 }}>
             {v.ganancia != null
               ? tx(`Ganancia ocasional estimada: (${plata(v.precio)} − costo fiscal ${plata(v.costo)}) × 15 % ≈ ${plata(v.impuestoGO)}. Se paga en la declaración de ${año} (en ${año + 1}). Es una estimación: el costo fiscal puede ser mayor (reajuste del Art. 73); valídalo con tu contador.`, `Estimated capital gains tax: (${plata(v.precio)} − cost ${plata(v.costo)}) × 15 % ≈ ${plata(v.impuestoGO)}, paid in the ${año} return (in ${año + 1}). Estimate only; check with your accountant.`)
               : tx(`Sobre la ganancia de la venta pagarías ganancia ocasional (15 %) en la declaración de ${año}. Para estimarla escribe en Patrimonio el costo fiscal o el valor de compra. Valídalo con tu contador.`, `You'd pay capital gains tax (15 %) on the gain in the ${año} return. Enter the purchase cost in Net worth to estimate it.`)}
-          </div>
+          </div>}
           {!soloResumen && !enForm && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
               <div style={{ ...F.label, flex: "1 1 100%" }}>{tx("¿Qué haces con esa plata?", "What do you do with that money?")}</div>
               <button type="button" style={btn(true)} disabled={!deudasLibres.length} onClick={() => setForm({ ventaId: v.id, tipo: "deuda", ref: "", monto: "" })}>{tx("Pagar una deuda", "Pay off a debt")}</button>
               <button type="button" style={btn(true)} onClick={() => setForm({ ventaId: v.id, tipo: "invierte", nombre: "", monto: "", renta: "", cat: "Rendimiento" })}>{tx("Invertir, comprar o construir", "Invest, buy or build")}</button>
-              <button type="button" style={btn(false)} onClick={() => poner(v.id, { noVende: true })}>{tx("En este escenario no la vendo", "I don't sell it in this scenario")}</button>
+              {v.origen === "escenario"
+                ? <button type="button" style={btn(false)} onClick={() => poner(v.id, { vende: false, usos: [] })}>{tx("Quitar la venta", "Undo the sale")}</button>
+                : <button type="button" style={btn(false)} onClick={() => poner(v.id, { noVende: true })}>{v.estado === "vence" ? tx("En este escenario lo renuevo", "I renew it in this scenario") : tx("En este escenario no lo vendo", "I don't sell it in this scenario")}</button>}
             </div>
           )}
           {!soloResumen && enForm && (
@@ -122,4 +164,15 @@ export default function VentaEnAnio({ ventas = [], cfg = {}, año, deudas = [], 
       </div>
     );
   });
+  if (soloResumen) return items;
+  return (
+    <div style={card}>
+      <div style={{ marginBottom: 6 }}>
+        <div style={{ fontSize: 12, color: C.subtle, fontWeight: 600, marginBottom: 2 }}>{tx("A · Tus activos", "A · Your assets")}</div>
+        <div style={{ fontSize: 20, fontWeight: 600, color: C.text, letterSpacing: "-0.01em" }}>{tx(`¿Qué activos tienes en ${año}?`, `Which assets do you have in ${año}?`)}</div>
+        <div style={{ ...F.caption, marginTop: 2 }}>{tx(`Lo que viene de hoy. Si vendes uno (en Patrimonio o aquí), desde ese mes se apagan solos su renta, sus gastos y su deuda, y ves la plata que te queda para decidir qué hacer.`, `What you have today. If you sell one, its linked income, expenses and debt turn off from that month.`)}</div>
+      </div>
+      {items}
+    </div>
+  );
 }

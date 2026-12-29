@@ -40,7 +40,7 @@ import { montoDelMes, promedioMesActivo, getFrecuencia, getMonto, MESES, getMesA
 import { cuotaDeudaDelMes, retencionDelMes, Slider, FreedomBarLive } from "./SimuladorAvanzado";
 import { metricasPromedioAño } from "../lib/nivelVista.js";
 import { nivelLibertad } from "../lib/metrics.js";
-import { ventasDelAnio, aplicarVentas } from "../lib/ventaEnAnio.js";
+import { activosDelAnio, aplicarVentas } from "../lib/ventaEnAnio.js";
 import VentaEnAnio from "./VentaEnAnio";
 
 // 3-nov-2026: cifras y meses según la región de la sesión (region.js). Colombia
@@ -493,11 +493,12 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const incluidosSet = useMemo(() => new Set(base.filter(incluido).map((b) => b.key)), [base, esc]);
   // 29-dic-2026 (Santiago: «en Patrimonio puse que un activo lo vendo en 2027… Año entrante debía mostrarme el saldo a favor
   // y con ese saldo definir qué hacer»). Las ventas estimadas de este año y lo que el escenario decide con esa plata.
-  const ventas = useMemo(() => ventasDelAnio(user, año, base, (m) => aBase(m, user?.trm || 4200)), [user, año, base]);
   const cfgVentas = useMemo(() => esc?.ventas || {}, [esc]);
+  const activosAnio = useMemo(() => activosDelAnio(user, año, base, (m) => aBase(m, user?.trm || 4200), cfgVentas), [user, año, base, cfgVentas]);
+  const ventas = useMemo(() => activosAnio.filter((a) => a.estado !== "sigue"), [activosAnio]);
   const filasEsc = useMemo(() => aplicarVentas(aplicarCambios(base, cambios, año, incluidosSet), ventas, cfgVentas), [base, cambios, año, incluidosSet, ventas, cfgVentas]);
   const deudasParaPagar = useMemo(() => base.filter((b) => b.kind === "deu" && incluidosSet.has(b.key)).map((b) => ({ key: b.key, nombre: b.nombre, saldo: (Number(b.ref?.mt) || 0) * aBase(b.ref?.moneda, user?.trm || 4200) })), [base, incluidosSet, user]);
-  const tarjetasVenta = (soloResumen) => <VentaEnAnio ventas={ventas} cfg={cfgVentas} año={año} deudas={deudasParaPagar} soloResumen={soloResumen} onChange={(v) => actualizar({ ventas: v, cambios })} />;
+  const tarjetasVenta = (soloResumen) => <VentaEnAnio activos={activosAnio} cfg={cfgVentas} año={año} deudas={deudasParaPagar} soloResumen={soloResumen} onChange={(v) => actualizar({ ventas: v, cambios })} />;
   const filas = filasEsc;
   // 10-dic-2026 (Santiago: "hacen lo mismo pero funcionan diferente; eso está confuso"). Un solo
   // mecanismo: el slider de cada fila ES «cambia desde enero» y se guarda en el escenario como un
@@ -1465,7 +1466,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         {tarjetasVenta(false)}
         {/* ── Base: la vida de hoy ── */}
         <div style={card}>
-          <Sec n={tx("A · Lo que tienes hoy", "A · What you have today")} titulo={tx(`¿Qué cuenta en ${año} y cuánto vale?`, `What counts in ${año} and how much?`)} sub={tx(`El interruptor dice si cuenta en ${año}. El slider dice cuánto vale al mes desde enero. Si cambia a mitad de año, usa «Cambia desde un mes», «Unos meses» o «Termina». Todo se guarda en este escenario; tus datos reales no se tocan.`, `The switch says whether it counts in ${año}. The slider says how much it is per month from January. If it changes mid-year, use "Changes from a month", "Some months" or "Ends". Everything is saved in this scenario; your real data isn't touched.`)} />
+          <Sec n={tx("B · Ingresos, gastos y deudas", "B · Income, expenses and debts")} titulo={tx(`¿Qué cuenta en ${año} y cuánto vale?`, `What counts in ${año} and how much?`)} sub={tx(`El interruptor dice si cuenta en ${año}. El slider dice cuánto vale al mes desde enero. Si cambia a mitad de año, usa «Cambia desde un mes», «Unos meses» o «Termina». Todo se guarda en este escenario; tus datos reales no se tocan.`, `The switch says whether it counts in ${año}. The slider says how much it is per month from January. If it changes mid-year, use "Changes from a month", "Some months" or "Ends". Everything is saved in this scenario; your real data isn't touched.`)} />
           {nuevosHoy.length > 0 && (
             <div style={{ margin: "4px 0 14px", padding: "10px 12px", borderRadius: R.md, background: Cα.accent08, border: `1px solid ${C.border}` }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -1569,7 +1570,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         {/* ── Cambios ── */}
         <div style={card}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-            <Sec n={tx("B · Lo que cambia", "B · What changes")} titulo={tx(`Tus cambios de ${año} y lo nuevo que entra`, `Your ${año} changes and anything new`)} sub={tx("Todos los cambios que hiciste arriba, juntos. Aquí agregas lo que no tienes hoy, como una pensión o un arriendo nuevo.", "All the changes you made above, together. Add here what you don't have today, like a pension or a new rent.")} />
+            <Sec n={tx("C · Lo que cambia", "C · What changes")} titulo={tx(`Tus cambios de ${año} y lo nuevo que entra`, `Your ${año} changes and anything new`)} sub={tx("Todos los cambios que hiciste arriba, juntos. Aquí agregas lo que no tienes hoy, como una pensión o un arriendo nuevo.", "All the changes you made above, together. Add here what you don't have today, like a pension or a new rent.")} />
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {["ing", "gas", "deu"].map((k) => (
                 <button key={k} style={btn(false)} onClick={() => setForm({ tipo: "nuevo", kind: k, desdeMes: 1, hastaMes: 12, cat: k === "ing" ? "Salario" : "" })}>

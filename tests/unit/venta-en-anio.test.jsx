@@ -4,7 +4,7 @@ import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import React from "react";
 import { construirBase, aplicarCambios } from "../../src/components/SimuladorFuturo.jsx";
-import { ventasDelAnio, aplicarVentas, resumenUsos } from "../../src/lib/ventaEnAnio.js";
+import { ventasDelAnio, activosDelAnio, aplicarVentas, resumenUsos } from "../../src/lib/ventaEnAnio.js";
 import VentaEnAnio from "../../src/components/VentaEnAnio.jsx";
 
 const Y = new Date().getFullYear() + 1;
@@ -90,17 +90,35 @@ describe("Venta estimada en el Año entrante", () => {
     expect(f.meses.slice(0, 11)).toEqual(Array(11).fill(0));
     expect(f.meses[11]).toBe(3e6);
   });
+  it("todos los activos aparecen: el que no se vende sigue; en el escenario se puede vender otro y apaga lo suyo", () => {
+    const todos = activosDelAnio(user, Y, base);
+    expect(todos.map((a) => [a.id, a.estado])).toEqual([["cac", "vende"], ["pm", "sigue"]]);
+    const u5 = { ...user, deudas: [...user.deudas, { id: "mo", n: "Mortgage Puerto Madero", mt: 50e6, pg: 2e6, la: "pm" }] };
+    const b5 = construirBase(u5);
+    const cfg = { pm: { vende: true, mes: 3, precio: 900e6 } };
+    const v = ventasDelAnio(u5, Y, b5, undefined, cfg);
+    const pm = v.find((x) => x.id === "pm");
+    expect(pm).toMatchObject({ estado: "vende", origen: "escenario", mes: 3, precio: 900e6, disponible: 850e6 });
+    const m = aplicarVentas(aplicarCambios(b5, [], Y), v, cfg).find((x) => x.nombre === "Mortgage Puerto Madero").meses;
+    expect(m.slice(0, 2).every((x) => x > 0)).toBe(true);
+    expect(m.slice(2).every((x) => x === 0)).toBe(true);
+  });
+  it("un CDT que vence ese año devuelve su valor y no lleva ganancia ocasional", () => {
+    const u6 = { ...user, inv: [{ id: "cdt", n: "CDT", tp: "CDT", va: 200e6, venceAnio: Y, venceMes: 6 }] };
+    const [c] = ventasDelAnio(u6, Y, construirBase(u6));
+    expect(c).toMatchObject({ estado: "vence", mes: 6, precio: 200e6, impuestoGO: null });
+  });
   it("la tarjeta muestra lo disponible, la ganancia ocasional estimada y qué hacer con la plata", () => {
     const v = ventasDelAnio(user, Y, base);
-    const html = renderToStaticMarkup(React.createElement(VentaEnAnio, { ventas: v, cfg: {}, año: Y, deudas: [], onChange: () => {} }));
+    const html = renderToStaticMarkup(React.createElement(VentaEnAnio, { activos: v, cfg: {}, año: Y, deudas: [], onChange: () => {} }));
     expect(html).toContain("Vendes Cacadas en enero de " + Y);
     expect(html).toContain("Te queda disponible");
     expect(html).toContain("$700.000.000");
     expect(html).toContain("Pagar una deuda");
     expect(html).toContain("Invertir, comprar o construir");
-    expect(html).toContain("En este escenario no la vendo");
+    expect(html).toContain("En este escenario no lo vendo");
     expect(html).toContain("valídalo con tu contador");
-    const resumen = renderToStaticMarkup(React.createElement(VentaEnAnio, { ventas: v, cfg: { cac: { usos: [{ id: "u", tipo: "invierte", nombre: "Bodega", monto: 350e6 }] } }, año: Y, deudas: [], soloResumen: true }));
+    const resumen = renderToStaticMarkup(React.createElement(VentaEnAnio, { activos: v, cfg: { cac: { usos: [{ id: "u", tipo: "invierte", nombre: "Bodega", monto: 350e6 }] } }, año: Y, deudas: [], soloResumen: true }));
     expect(resumen).toContain("Queda libre en tus cuentas");
     expect(resumen).toContain("$350.000.000");
     expect(resumen).not.toContain("Pagar una deuda");
