@@ -36,3 +36,11 @@ describe("Ingreso que empieza en el año que se proyecta", () => {
     expect(f.meses[0]).toBe(0);
   });
 });
+
+describe("Apagado sigue apagado (Codex #260)", () => {
+  it("un ingreso que empieza ese año pero está apagado queda marcado como apagado en la base", () => {
+    const b = construirBase({ ingresos: [{ ...local, sim: false }] })[0];
+    expect(b.vig.apagado).toBe(true);
+    expect(b.vig.termina).toBe(true);
+  });
+});

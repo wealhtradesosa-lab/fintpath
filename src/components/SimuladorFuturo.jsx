@@ -478,7 +478,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
     if (activos[b.key] !== undefined) return !!activos[b.key];
     if (cambios.some((c) => c.tipo === "continua" && c.ref === b.key)) return true;
     // 29-dic-2026: lo que dijiste que empieza justo en este año (p. ej. el arriendo de un local desde marzo de 2027) entra solo.
-    if ((Number(b.ref?.desdeAnio) || 0) === Number(año)) return true;
+    // Codex #260: lo que está apagado (sim: false) sigue apagado hasta que lo prendas.
+    if ((Number(b.ref?.desdeAnio) || 0) === Number(año) && b.ref?.sim !== false) return true;
     if (esNuevoHoy(b)) return false;
     return !b.vig?.termina;
   };
