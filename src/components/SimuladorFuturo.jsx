@@ -454,14 +454,27 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
 
   const guardar = (lista) => onUpdate && onUpdate(lista);
   // Sin escenario guardado, el primer cambio lo crea (con la foto de hoy) y queda seleccionado.
+  // 29-dic-2026 (Santiago: «no es muy clara la guardada del escenario año entrante»). Cada cambio se guarda solo y queda
+  // la hora («Guardado a las 5:32 p. m.»); además se puede empezar uno nuevo o duplicar el que tienes para comparar.
+  const ahora = () => new Date().toISOString();
+  const nombreLibre = (base0) => { const usados = new Set(escenarios.map((e) => e.nombre)); if (!usados.has(base0)) return base0; let k = 2; while (usados.has(`${base0} (${k})`)) k++; return `${base0} (${k})`; };
+  const escenarioNuevo = (patch = {}) => {
+    const b0 = construirBase(user);
+    return { id: uid(), nombre: nombreLibre(tx(`Mi ${añoHoy + 1}`, `My ${añoHoy + 1}`)), año: añoHoy + 1, cambios: [], activos: Object.fromEntries(b0.map((b) => [b.key, !b.vig?.termina])), conocidos: b0.map((b) => b.key), creado: ahora(), actualizado: ahora(), ...patch };
+  };
   const actualizar = (patch) => {
     if (esc.virtual) {
-      const b0 = construirBase(user);
-      const e = { id: uid(), nombre: esc.nombre, año: esc.año, cambios: [], activos: Object.fromEntries(b0.map((b) => [b.key, !b.vig?.termina])), conocidos: b0.map((b) => b.key), creado: new Date().toISOString(), ...patch };
+      const e = escenarioNuevo({ ...patch });
       guardar([...escenarios, e]); setSelId(e.id);
       return;
     }
-    guardar(escenarios.map((e) => (e.id === selId ? { ...e, ...patch } : e)));
+    guardar(escenarios.map((e) => (e.id === selId ? { ...e, ...patch, actualizado: ahora() } : e)));
+  };
+  const crearEscenario = () => { const e = escenarioNuevo(); guardar([...escenarios, e]); setSelId(e.id); setEditarEsc(true); setPaso("ajustar"); };
+  const duplicarEscenario = () => {
+    if (esc.virtual) return;
+    const e = { ...JSON.parse(JSON.stringify(esc)), id: uid(), nombre: nombreLibre(tx(`${esc.nombre} (copia)`, `${esc.nombre} (copy)`)), creado: ahora(), actualizado: ahora() };
+    guardar([...escenarios, e]); setSelId(e.id); setEditarEsc(true);
   };
   const borrarEscenario = async () => {
     if (!esc || !(await confirmar(tx(`¿Borrar el escenario «${esc.nombre}»?`, `Delete the scenario "${esc.nombre}"?`), { peligro: true, si: tx("Borrar", "Delete") }))) return;
@@ -916,24 +929,45 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
       <div style={card}>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between" }}>
           <div style={{ flex: "1 1 320px", minWidth: 0 }}>
-            <div style={{ fontSize: 17, fontWeight: 600, color: C.text }}>
-              {esc.virtual ? tx(`Tu ${año}, igual que hoy`, `Your ${año}, same as today`) : tx(`Escenario guardado: ${esc.nombre}`, `Saved scenario: ${esc.nombre}`)}
+            <div style={{ fontSize: 12, color: C.subtle, fontWeight: 600 }}>{tx("Escenario", "Scenario")}</div>
+            <div style={{ fontSize: 17, fontWeight: 600, color: C.text, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              {esc.virtual ? tx(`Tu ${año}, igual que hoy (sin guardar)`, `Your ${año}, same as today (not saved)`) : esc.nombre}
+              {!esc.virtual && <span style={{ fontSize: 12, fontWeight: 700, padding: "2px 10px", borderRadius: R.pill, color: C.ok, border: `1px solid ${C.ok}` }}>
+                {(() => { const t = esc.actualizado || esc.creado; const d = t ? new Date(t) : null; return d && !isNaN(d) ? tx(`✓ Guardado ${d.toDateString() === new Date().toDateString() ? "hoy" : d.toLocaleDateString("es-CO", { day: "numeric", month: "short" })} a las ${d.toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit" })}`, `✓ Saved ${d.toLocaleString()}`) : tx("✓ Guardado", "✓ Saved"); })()}
+              </span>}
             </div>
             <div style={{ ...F.body, marginTop: 4 }}>
               {esc.virtual
-                ? tx(`Parte de los ingresos, gastos y deudas que tienes encendidos hoy. Mueve los sliders o agrega abajo lo que va a cambiar. Al agregar el primer cambio se guarda como escenario.`, `It starts from the income, expenses and debts you have turned on today. Move the sliders or add below what will change. Adding the first change saves it as a scenario.`)
-                : tx(`${cambios.length} ${cambios.length === 1 ? "cambio" : "cambios"} frente a hoy · ${esc.año}`, `${cambios.length} ${cambios.length === 1 ? "change" : "changes"} from today · ${esc.año}`)}
+                ? tx(`Parte de lo que tienes hoy. No tienes que guardar nada: con tu primer cambio (vender un activo, mover un valor, agregar algo) se guarda solo como «${tx(`Mi ${añoHoy + 1}`, `My ${añoHoy + 1}`)}», y desde ahí cada cambio queda guardado.`, `It starts from what you have today. Your first change saves it automatically, and every change after that is saved.`)
+                : (() => {
+                    const nV = Object.values(esc.ventas || {}).filter((v) => v && (v.vende || v.noVende || (v.usos || []).length)).length;
+                    const partes = [`${cambios.length} ${cambios.length === 1 ? "cambio" : "cambios"}`, nV ? `${nV} ${nV === 1 ? "decisión de venta" : "decisiones de venta"}` : null].filter(Boolean).join(" · ");
+                    return tx(`${partes} frente a hoy · año ${esc.año}. Todo lo que cambias se guarda solo en este escenario; tus datos reales no se tocan.`, `${cambios.length} changes from today · ${esc.año}. Everything you change is saved automatically in this scenario.`);
+                  })()}
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            {escenarios.length > 0 && (
-              <select aria-label={tx("Escenario", "Scenario")} value={selId || ""} onChange={(e) => { setSelId(e.target.value || null); setMesFoco(null); setEditarEsc(false); }} style={{ ...input, width: "auto", minWidth: 200 }}>
-                <option value="">{tx(`Igual que hoy (sin cambios)`, `Same as today (no changes)`)}</option>
-                {escenarios.map((e) => <option key={e.id} value={e.id}>{e.nombre} · {e.año}</option>)}
-              </select>
-            )}
+
+            {!esc.virtual && <button style={btn(false)} onClick={duplicarEscenario} title={tx("Copia este escenario para probar otra opción sin perder este", "Copy this scenario to try another option")}>{tx("Duplicar", "Duplicate")}</button>}
             {!esc.virtual && <button style={btn(false)} onClick={() => setEditarEsc((v) => !v)}>{tx("Renombrar", "Rename")}</button>}
             {!esc.virtual && <button style={btn(false)} onClick={borrarEscenario}>{tx("Borrar", "Delete")}</button>}
+          </div>
+        </div>
+        {/* 29-dic-2026 (Santiago: «no es muy claro si se pueden tener varios escenarios de año entrante y uno elegir el que quiere
+            revisar»). Todos tus escenarios a la vista; tocas uno y lo revisas. */}
+        <div style={{ marginTop: 14 }}>
+          <div style={F.label}>{tx(`Tus escenarios (puedes tener varios y elegir cuál revisar)`, `Your scenarios (you can have several and choose which to review)`)}</div>
+          <div role="tablist" aria-label={tx("Tus escenarios", "Your scenarios")} style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+            {[{ id: null, nombre: tx("Igual que hoy", "Same as today"), año: null }, ...escenarios].map((e) => {
+              const on = (e.id || null) === (esc.virtual ? null : selId);
+              return (
+                <button key={e.id || "hoy"} type="button" role="tab" aria-selected={on} onClick={() => { setSelId(e.id || null); setMesFoco(null); setEditarEsc(false); }}
+                  style={{ ...btn(on), padding: "6px 12px", fontSize: 13, borderRadius: R.pill }}>
+                  {e.nombre}{e.año ? ` · ${e.año}` : ""}
+                </button>
+              );
+            })}
+            <button type="button" onClick={crearEscenario} style={{ ...btn(false), padding: "6px 12px", fontSize: 13, borderRadius: R.pill, borderStyle: "dashed" }}>{tx("+ Nuevo", "+ New")}</button>
           </div>
         </div>
         {!esc.virtual && editarEsc && (
