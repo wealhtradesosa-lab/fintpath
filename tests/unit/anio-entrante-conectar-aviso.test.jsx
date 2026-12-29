@@ -29,4 +29,12 @@ describe("Año entrante: conectar y avisar", () => {
     const esc = [{ id: "e", nombre: "Mi " + Y, año: Y, cambios: [{ id: "c", tipo: "cambia", kind: "ing", ref: "ing:id:ro", nombre: "Renta Orlando", desdeMes: 1, monto: 30e6, modo: "monto", base: 12e6 }] }];
     expect(render(esc)).not.toContain("Usar el de hoy");
   });
+  it("Codex #264: un cambio guardado cuando el dato era 0 también avisa si después lo llenas", () => {
+    const esc = [{ id: "e", nombre: "Mi " + Y, año: Y, cambios: [{ id: "c", tipo: "cambia", kind: "ing", ref: "ing:id:ro", nombre: "Renta Orlando", desdeMes: 1, monto: 30e6, modo: "monto", base: 0 }] }];
+    expect(render(esc)).toContain("Usar el de hoy");
+  });
+  it("un cambio viejo sin base no avisa", () => {
+    const esc = [{ id: "e", nombre: "Mi " + Y, año: Y, cambios: [{ id: "c", tipo: "cambia", kind: "ing", ref: "ing:id:ro", nombre: "Renta Orlando", desdeMes: 1, monto: 30e6, modo: "monto" }] }];
+    expect(render(esc)).not.toContain("Usar el de hoy");
+  });
 });

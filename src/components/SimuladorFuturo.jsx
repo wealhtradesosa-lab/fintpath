@@ -834,7 +834,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                           )}
                           {/* 29-dic-2026 (Santiago, renta de Orlando: «me salió un valor muy diferente… lo tuve que deshacer»). Si el valor de
                               tus datos cambió después de guardar el cambio en el escenario, se avisa y se puede volver al de hoy. */}
-                          {c && c.tipo === "cambia" && Number(c.base) > 0 && Math.abs(Number(c.base) - (f.montoTipico || 0)) >= 1 && (
+                          {c && c.tipo === "cambia" && c.base != null && c.base !== "" && Number.isFinite(Number(c.base)) && Math.abs(Number(c.base) - (f.montoTipico || 0)) >= 1 && (
                             <div role="note" style={{ marginTop: 4, padding: "6px 10px", borderRadius: R.md, border: `1px solid ${C.warn}`, ...F.caption, color: C.text }}>
                               {tx(`En este escenario lo cambiaste a ${fm(Number(c.monto) || 0)}/mes cuando en tus datos era ${fm(Number(c.base))}. Hoy en tus datos es ${fm(f.montoTipico || 0)}/mes.`, `In this scenario you set it to ${fm(Number(c.monto) || 0)}/mo when your data said ${fm(Number(c.base))}. Today your data says ${fm(f.montoTipico || 0)}/mo.`)}{" "}
                               <button type="button" onClick={() => quitarCambio(c.id)} style={{ background: "none", border: "none", color: C.accent, cursor: "pointer", fontSize: 12, padding: "2px 0", fontWeight: 600 }}>{tx("Usar el de hoy", "Use today's")}</button>
