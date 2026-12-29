@@ -23,6 +23,8 @@ describe("NominaCampos", () => {
     expect(html).toContain("Liquidación anual (diciembre)");
     expect(html).toContain("Es una estimación.");
     expect(html).toContain("valídalos con tu contador");
+    expect(html).toContain("¿Se descuenta en impuestos?");
+    expect(html).toContain("nómina electrónica");
     expect(html).toContain("Auxilio de transporte");
   });
 });

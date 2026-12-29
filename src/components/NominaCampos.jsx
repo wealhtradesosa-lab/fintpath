@@ -30,6 +30,9 @@ export default function NominaCampos({ nomina, onChange, año, T }) {
         <div style={{ marginTop: 10, fontSize: 12, color: T.txt, lineHeight: 1.5, border: "1px solid #f59e0b", borderRadius: 8, padding: "8px 10px" }}>
           {/* 29-dic-2026 (Santiago: «ser muy claros que esos cálculos son simulaciones estimadas… debe ser validado por su contador»). */}
           <b>Es una estimación.</b> Los aportes, las primas y el neto se calculan con los porcentajes generales de ley para que veas cuánto te cuesta y cuándo sale la plata. No reemplazan la liquidación de nómina: valídalos con tu contador.
+          <div style={{ marginTop: 6, color: T.txt2 }}>
+            <b style={{ color: T.txt }}>¿Se descuenta en impuestos?</b> En una sociedad, sí. En una persona natural, solo si esta nómina pertenece a un activo que genera ingresos (una finca arrendada o productiva, una bodega o un local arrendados): ahí se resta de esa renta. El empleado de la casa o de una finca de recreo no se descuenta. Para descontarla, la DIAN exige la nómina electrónica y los aportes pagados a tiempo (Arts. 108 y 616-1 E.T.).
+          </div>
         </div>
       )}
       {activa && (
