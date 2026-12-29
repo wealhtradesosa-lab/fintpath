@@ -34,3 +34,21 @@ describe("Nómina conectada a un activo con renta", () => {
     expect(g.anual).toBeGreaterThan(30000000);
   });
 });
+
+describe("Revisión Codex #259", () => {
+  it("la nómina en USD se convierte a pesos con la TRM", () => {
+    const usd = { c: "Mayordomo", owner: "o1", activoId: "f1", m: 1000, moneda: "USD", frecuencia: "mensual", fiscalCode: "GAS_NAT_PERSONAL" };
+    const cop = { ...usd, m: 4000000, moneda: undefined };
+    const u = (g) => ({ ...base(g), trm: 4000 });
+    const a = estimarImpuesto(u(usd), { añoGravable: 2027 }).detalle[0];
+    const b = estimarImpuesto(u(cop), { añoGravable: 2027 }).detalle[0];
+    expect(a.impBruto ?? a.impuesto).toBeCloseTo(b.impBruto ?? b.impuesto, 0);
+  });
+  it("la nómina que ya restó de los honorarios no se resta otra vez del arriendo", () => {
+    const conHon = (g) => ({ ...base(g), ingresos: [...base(g).ingresos, { id: "h1", owner: "o1", c: "Honorarios", fiscalCode: "LAB_HONORARIOS_CON_EMPLEADOS", m: 30000000 }] });
+    const nom = { c: "Asistente", owner: "o1", activoId: "f1", m: 2000000, frecuencia: "mensual", fiscalCode: "GAS_HON_NOMINA_TERCEROS" };
+    const sinVinculo = estimarImpuesto(conHon({ ...nom, activoId: undefined }), { añoGravable: 2027 }).detalle[0];
+    const conVinculo = estimarImpuesto(conHon(nom), { añoGravable: 2027 }).detalle[0];
+    expect(conVinculo.impBruto ?? conVinculo.impuesto).toBe(sinVinculo.impBruto ?? sinVinculo.impuesto);
+  });
+});
