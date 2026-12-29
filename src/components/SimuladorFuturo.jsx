@@ -40,6 +40,8 @@ import { montoDelMes, promedioMesActivo, getFrecuencia, getMonto, MESES, getMesA
 import { cuotaDeudaDelMes, retencionDelMes, Slider, FreedomBarLive } from "./SimuladorAvanzado";
 import { metricasPromedioAño } from "../lib/nivelVista.js";
 import { nivelLibertad } from "../lib/metrics.js";
+import { activosDelAnio, aplicarVentas } from "../lib/ventaEnAnio.js";
+import VentaEnAnio from "./VentaEnAnio";
 
 // 3-nov-2026: cifras y meses según la región de la sesión (region.js). Colombia
 // sale igual que antes; EE. UU. con formato $1,234 / $2.5M y meses en el idioma.
@@ -313,6 +315,11 @@ export function aplicarCambios(base, cambios, año, incluidos) {
       const hasta = Number(c.hastaMes) || 12;
       fila.meses = fila.meses.map((v, i) => (i + 1 >= desde && i + 1 <= hasta ? v : 0));
       fila.cambio = c; fila.origen = "meses";
+    } else if (c.tipo === "unPago") {
+      // 29-dic-2026 (Santiago: «en 2027 tengo un pago que es un solo pago… el de Hogar Sura lo hago una vez, cada diciembre»).
+      const mes = Math.min(12, Math.max(1, Number(c.mes) || 12));
+      fila.meses = fila.meses.map((_, i) => (i + 1 === mes ? Number(c.monto) || 0 : 0));
+      fila.cambio = c; fila.origen = "unPago";
     } else if (c.tipo === "cambia") {
       // Un pago anual/semestral/trimestral sigue cayendo en su mes: el monto nuevo (promedio por mes) escala ese pago.
       const periodica = fila.ref && PERIODICAS.includes(getFrecuencia(fila.ref)) && fila.montoTipico > 0.5;
@@ -484,7 +491,14 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
     return !b.vig?.termina;
   };
   const incluidosSet = useMemo(() => new Set(base.filter(incluido).map((b) => b.key)), [base, esc]);
-  const filasEsc = useMemo(() => aplicarCambios(base, cambios, año, incluidosSet), [base, cambios, año, incluidosSet]);
+  // 29-dic-2026 (Santiago: «en Patrimonio puse que un activo lo vendo en 2027… Año entrante debía mostrarme el saldo a favor
+  // y con ese saldo definir qué hacer»). Las ventas estimadas de este año y lo que el escenario decide con esa plata.
+  const cfgVentas = useMemo(() => esc?.ventas || {}, [esc]);
+  const activosAnio = useMemo(() => activosDelAnio(user, año, base, (m) => aBase(m, user?.trm || 4200), cfgVentas), [user, año, base, cfgVentas]);
+  const ventas = useMemo(() => activosAnio.filter((a) => a.estado !== "sigue"), [activosAnio]);
+  const filasEsc = useMemo(() => aplicarVentas(aplicarCambios(base, cambios, año, incluidosSet), ventas, cfgVentas), [base, cambios, año, incluidosSet, ventas, cfgVentas]);
+  const deudasParaPagar = useMemo(() => base.filter((b) => b.kind === "deu" && incluidosSet.has(b.key)).map((b) => ({ key: b.key, nombre: b.nombre, saldo: (Number(b.ref?.mt) || 0) * aBase(b.ref?.moneda, user?.trm || 4200) })), [base, incluidosSet, user]);
+  const tarjetasVenta = (soloResumen) => <VentaEnAnio activos={activosAnio} cfg={cfgVentas} año={año} deudas={deudasParaPagar} soloResumen={soloResumen} onChange={(v) => actualizar({ ventas: v, cambios })} />;
   const filas = filasEsc;
   // 10-dic-2026 (Santiago: "hacen lo mismo pero funcionan diferente; eso está confuso"). Un solo
   // mecanismo: el slider de cada fila ES «cambia desde enero» y se guarda en el escenario como un
@@ -539,7 +553,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const porMesHoy = useMemo(() => MESES.map((_, i) => cuadro(filasHoy, [i], impHoy, pagoHoy.porMes)), [filasHoy, impHoy, pagoHoy]);
 
   // Mes típico futuro: desde el último cambio hasta diciembre.
-  const mesRegimen = cambios.reduce((m, c) => Math.max(m, Number(c.desdeMes) || 1), 1);
+  const mesRegimen = cambios.reduce((m, c) => (c.unPago || c.tipo === "unPago" ? m : Math.max(m, Number(c.desdeMes) || 1)), 1);
   const idxRegimen = MESES.map((_, i) => i).filter((i) => i + 1 >= mesRegimen);
   const tipico = useMemo(() => cuadro(filas, idxRegimen, impFut, pagoFut.porMes), [filas, idxRegimen.join(","), impFut, pagoFut]);
   const porMes = useMemo(() => MESES.map((m, i) => ({ mes: m.v, ...cuadro(filas, [i], impFut, pagoFut.porMes) })), [filas, impFut, pagoFut]);
@@ -571,7 +585,9 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
     const nombreDe = (c) => c.tipo === "nuevo" ? (c.nombre || tx("Nuevo", "New")) : (filas.find((f) => f.key === c.ref)?.nombre || base.find((b) => b.key === c.ref)?.nombre || "—");
     cambios.forEach((c) => {
       const d = Number(c.desdeMes) || 1;
-      if (c.tipo === "nuevo") {
+      if (c.tipo === "nuevo" && c.unPago) {
+        if (d >= 1 && d <= 12) ev[d - 1].push({ tipo: "cambia", texto: tx(`pago de una vez: ${nombreDe(c)} (${fm(c.monto)})`, `one-time payment: ${nombreDe(c)} (${fm(c.monto)})`) });
+      } else if (c.tipo === "nuevo") {
         if (d >= 1 && d <= 12) ev[d - 1].push({ tipo: "entra", texto: tx(`entra ${nombreDe(c)} (${fm(c.monto)}/mes)`, `${nombreDe(c)} starts (${fm(c.monto)}/mo)`) });
         const h = Number(c.hastaMes) || 12;
         if (h < 12) ev[h].push({ tipo: "sale", texto: tx(`termina ${nombreDe(c)}`, `${nombreDe(c)} ends`) });
@@ -579,6 +595,9 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         if (d >= 2 && d <= 12) ev[d - 1].push({ tipo: "entra", texto: tx(`arranca ${nombreDe(c)}`, `${nombreDe(c)} starts`) });
         const h = Number(c.hastaMes) || 12;
         if (h < 12) ev[h].push({ tipo: "sale", texto: tx(`termina ${nombreDe(c)}`, `${nombreDe(c)} ends`) });
+      } else if (c.tipo === "unPago") {
+        const mp = Math.min(12, Math.max(1, Number(c.mes) || 12));
+        ev[mp - 1].push({ tipo: "cambia", texto: tx(`pago de una vez: ${nombreDe(c)} (${fm(c.monto)})`, `one-time payment: ${nombreDe(c)} (${fm(c.monto)})`) });
       } else if (c.tipo === "termina") {
         if (d >= 2 && d <= 12) ev[d - 1].push({ tipo: "sale", texto: tx(`termina ${nombreDe(c)}`, `${nombreDe(c)} ends`) });
       } else if (c.tipo === "cambia") {
@@ -681,6 +700,15 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const motivoExcluido = (f) => activos[f.key] === false ? tx(`apagado en este escenario`, "turned off in this scenario")
     : f.vig?.apagado ? tx("apagado en el simulador de hoy · tócalo para contarlo en " + año, `turned off in today's simulator · tap it to count it in ${año}`)
     : f.vig?.termina ? tx(`terminó en ${mesL(f.vig.hasta).toLowerCase()} de ${añoHoy} · tócalo si sigue en ${año}`, `ended in ${mesL(f.vig.hasta)} ${añoHoy} · tap it if it continues in ${año}`) : tx("no cuenta", "doesn't count");
+  // Valor y mes con que arranca «Un solo pago en el año»: lo que ya pagas en el año (o el pago único de hoy) y su mes.
+  const unPagoInicial = (f) => {
+    const tot = (f.meses || []).reduce((s, v) => s + v, 0);
+    const conMonto = (f.meses || []).map((v, i) => (v > 0.5 ? i + 1 : 0)).filter(Boolean);
+    const esUnico = f.ref && getFrecuencia(f.ref) === "unico";
+    const monto = esUnico ? getMonto(f.ref) * aBase(f.ref.moneda, user?.trm || 4200) : (pagoDe(f, año) || conMonto.length === 1 ? tot : f.montoTipico * 12);
+    const mes = Number(f.ref?.mesPago) || (conMonto.length === 1 ? conMonto[0] : (esUnico ? (rangoEfectivo(f.ref)?.desde || 12) : 12));
+    return { monto: Math.round(monto || 0), mes };
+  };
   const renderFila = (f) => { const k = f.kind;
                   if (f.excluido) return (
                     <div key={f.key} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.border}`, opacity: 0.55, flexWrap: "wrap" }}>
@@ -700,6 +728,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                     : c.tipo === "meses" ? tx(`cuenta solo de ${mesL(Number(c.desdeMes) || 1).toLowerCase()} a ${mesL(Number(c.hastaMes) || 12).toLowerCase()} de ${año}`, `counts only ${mesL(Number(c.desdeMes) || 1)} to ${mesL(Number(c.hastaMes) || 12)} ${año}`)
                     : c.tipo === "cambia" && pagoDe(f, año) ? tx(`lo cambiaste: ahora ${fm(Number(c.monto) * pagoDe(f, año).factor)}${sufijoPago(pagoDe(f, año))}`, `you changed it: now ${fm(Number(c.monto) * pagoDe(f, año).factor)}${sufijoPago(pagoDe(f, año))}`)
                     : c.tipo === "cambia" ? `${tx(`pasa a ${fm(c.monto)}/mes desde ${mesL(c.desdeMes).toLowerCase()}`, `changes to ${fm(c.monto)}/mo from ${mesL(c.desdeMes)}`)}${c.modo === "capital" && rentaDe(c.capital, c.tasa, c.tasaModo) > 0 ? ` (${fm(Number(c.capital))} × ${fmtTasa(c.tasa)} ${anualMensualTxt(c.tasaModo)})` : ""}`
+                    : c.tipo === "unPago" ? tx(`un solo pago de ${fm(Number(c.monto) || 0)} en ${mesL(Number(c.mes) || 12).toLowerCase()} de ${año}`, `one payment of ${fm(Number(c.monto) || 0)} in ${mesL(Number(c.mes) || 12)} ${año}`)
                     : c.tipo === "continua" ? tx(`sigue en ${año}`, `continues in ${año}`) : "";
                   return (
                     <div key={f.key} style={{ padding: "8px 0", borderTop: `1px solid ${C.border}`, background: editando ? Cα.accent08 : "transparent", borderRadius: editando ? R.md : 0, paddingLeft: editando ? 8 : 0, paddingRight: editando ? 8 : 0 }}>
@@ -739,6 +768,11 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                               {pagoDe(f, año) ? f.supuesto : <>{tx(`${fm(f.montoTipico)}/mes · ${fm(anual)} en ${año}`, `${fm(f.montoTipico)}/mo · ${fm(anual)} in ${año}`)}{f.supuesto ? ` · ${f.supuesto}` : (f.meses.every((v) => v > 0) ? tx(" · todo el año", " · all year") : "")}</>}
                             </div>
                           )}
+                          {f.vendido && (
+                            <div style={{ marginTop: 4, display: "inline-flex", padding: "2px 10px", borderRadius: R.pill, background: Cα.warn15, color: C.warn, fontSize: 12, fontWeight: 700 }}>
+                              {f.vendido.pagada ? (f.vendido.mes <= 1 ? tx(`se paga con la venta de ${f.vendido.nombre}: no pagas cuota en ${año}`, `paid off with the sale of ${f.vendido.nombre}: no payments in ${año}`) : tx(`se paga con la venta de ${f.vendido.nombre}: su cuota sale hasta ${mesL(f.vendido.mes - 1).toLowerCase()}`, `paid off with the sale of ${f.vendido.nombre}: payments through ${mesL(f.vendido.mes - 1)}`)) : tx(`deja de contar desde ${mesL(f.vendido.mes).toLowerCase()}: vendes ${f.vendido.nombre}`, `stops from ${mesL(f.vendido.mes)}: you sell ${f.vendido.nombre}`)}
+                            </div>
+                          )}
                           {estado && (
                             <div style={{ marginTop: 4, display: "inline-flex", alignItems: "center", gap: 8, padding: "2px 10px", borderRadius: R.pill, background: Cα.warn15, color: C.warn, fontSize: 12, fontWeight: 700 }}>
                               {estado}
@@ -762,6 +796,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                         {!c && !editando && (<>
                           <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "meses", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 1, hastaMes: 12 })}>{tx("Unos meses", "Some months")}</button>
                           <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "termina", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 7 })}>{tx("Termina", "Ends")}</button>
+                          {k !== "deu" && <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "unPago", kind: k, ref: f.key, nombre: f.nombre, ...unPagoInicial(f) })}>{tx("Un solo pago en el año", "One payment a year")}</button>}
                           {!pagoDe(f, año) && <button style={{ ...btn(false), padding: "4px 10px", fontSize: 12 }} onClick={() => setForm({ tipo: "cambia", kind: k, ref: f.key, nombre: f.nombre, desdeMes: 1, monto: Math.round(f.montoTipico), modo: k === "ing" && f.capital > 0 ? "capital" : "monto", capital: f.capital || "", tasa: f.tasa || "", tasaModo: f.tasaModo || "anual" })}>{tx("Cambia desde un mes", "Changes from a month")}</button>}
                         </>)}
                       </div>
@@ -795,6 +830,18 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                               <div style={F.label}>{tx("Hasta", "To")}</div>
                               <select style={input} value={form.hastaMes} onChange={(e) => setForm({ ...form, hastaMes: Number(e.target.value) })}>
                                 {MESES.filter((m) => m.v >= (Number(form.desdeMes) || 1)).map((m) => <option key={m.v} value={m.v}>{mesL(m.v)}</option>)}
+                              </select>
+                            </div>
+                          </>) : form.tipo === "unPago" ? (<>
+                            <div style={{ flex: "1 1 100%", ...F.caption }}>{tx(`Se paga una sola vez en ${año}, en el mes que elijas. Los demás meses, en cero.`, `Paid once in ${año}, in the month you choose. Other months, zero.`)}</div>
+                            <div style={{ flex: "1 1 160px" }}>
+                              <div style={F.label}>{tx(`Valor del pago (${monedaBase()})`, `Payment amount (${monedaBase()})`)}</div>
+                              <input style={input} type="number" autoFocus value={form.monto || ""} onChange={(e) => setForm({ ...form, monto: e.target.value })} />
+                            </div>
+                            <div style={{ flex: "0 1 140px" }}>
+                              <div style={F.label}>{tx("En qué mes", "Which month")}</div>
+                              <select style={input} value={form.mes} onChange={(e) => setForm({ ...form, mes: Number(e.target.value) })}>
+                                {MESES.map((m) => <option key={m.v} value={m.v}>{mesL(m.v)}</option>)}
                               </select>
                             </div>
                           </>) : form.tipo === "termina" ? (
@@ -1331,6 +1378,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           </div>
         </div>
 
+        {tarjetasVenta(true)}
+
         {/* ── 4 · El año completo ── */}
         <div style={card}>
           <Sec n={tx("4 · El año completo", "4 · The full year")} titulo={tx(`Lo que suma ${año} y a dónde llega tu patrimonio`, `${año} totals and where your net worth ends up`)} sub={tx("Los 12 meses del escenario sumados, comparados con tu vida de hoy llevada a un año completo.", "The scenario's 12 months added up, compared with your life today over a full year.")} />
@@ -1414,9 +1463,10 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         </>)}
 
         {paso === "ajustar" && (<>
+        {tarjetasVenta(false)}
         {/* ── Base: la vida de hoy ── */}
         <div style={card}>
-          <Sec n={tx("A · Lo que tienes hoy", "A · What you have today")} titulo={tx(`¿Qué cuenta en ${año} y cuánto vale?`, `What counts in ${año} and how much?`)} sub={tx(`El interruptor dice si cuenta en ${año}. El slider dice cuánto vale al mes desde enero. Si cambia a mitad de año, usa «Cambia desde un mes», «Unos meses» o «Termina». Todo se guarda en este escenario; tus datos reales no se tocan.`, `The switch says whether it counts in ${año}. The slider says how much it is per month from January. If it changes mid-year, use "Changes from a month", "Some months" or "Ends". Everything is saved in this scenario; your real data isn't touched.`)} />
+          <Sec n={tx("B · Ingresos, gastos y deudas", "B · Income, expenses and debts")} titulo={tx(`¿Qué cuenta en ${año} y cuánto vale?`, `What counts in ${año} and how much?`)} sub={tx(`El interruptor dice si cuenta en ${año}. El slider dice cuánto vale al mes desde enero. Si cambia a mitad de año, usa «Cambia desde un mes», «Unos meses» o «Termina». Todo se guarda en este escenario; tus datos reales no se tocan.`, `The switch says whether it counts in ${año}. The slider says how much it is per month from January. If it changes mid-year, use "Changes from a month", "Some months" or "Ends". Everything is saved in this scenario; your real data isn't touched.`)} />
           {nuevosHoy.length > 0 && (
             <div style={{ margin: "4px 0 14px", padding: "10px 12px", borderRadius: R.md, background: Cα.accent08, border: `1px solid ${C.border}` }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -1520,7 +1570,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         {/* ── Cambios ── */}
         <div style={card}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-            <Sec n={tx("B · Lo que cambia", "B · What changes")} titulo={tx(`Tus cambios de ${año} y lo nuevo que entra`, `Your ${año} changes and anything new`)} sub={tx("Todos los cambios que hiciste arriba, juntos. Aquí agregas lo que no tienes hoy, como una pensión o un arriendo nuevo.", "All the changes you made above, together. Add here what you don't have today, like a pension or a new rent.")} />
+            <Sec n={tx("C · Lo que cambia", "C · What changes")} titulo={tx(`Tus cambios de ${año} y lo nuevo que entra`, `Your ${año} changes and anything new`)} sub={tx("Todos los cambios que hiciste arriba, juntos. Aquí agregas lo que no tienes hoy, como una pensión o un arriendo nuevo.", "All the changes you made above, together. Add here what you don't have today, like a pension or a new rent.")} />
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               {["ing", "gas", "deu"].map((k) => (
                 <button key={k} style={btn(false)} onClick={() => setForm({ tipo: "nuevo", kind: k, desdeMes: 1, hastaMes: 12, cat: k === "ing" ? "Salario" : "" })}>
@@ -1590,8 +1640,16 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                   {form.kind === "deu" && <div><div style={F.label}>{tx("Saldo (opcional)", "Balance (optional)")}</div><input style={input} type="number" value={form.saldo || ""} onChange={(e) => setForm({ ...form, saldo: e.target.value })} /></div>}
                   {owners.length > 1 && <div><div style={F.label}>{tx("De quién", "Whose")}</div><select style={input} value={form.owner || owners[0].id} onChange={(e) => setForm({ ...form, owner: e.target.value })}>{owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></div>}
                 </>)}
+                {form.tipo === "nuevo" && form.kind !== "deu" && (
+                  <div style={{ gridColumn: "1 / -1" }}><div style={F.label}>{tx("¿Cada cuánto?", "How often?")}</div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      {[[false, tx("Cada mes", "Every month")], [true, tx("Un solo pago en el año", "One payment in the year")]].map(([v, l]) => (
+                        <button key={String(v)} type="button" aria-pressed={!!form.unPago === v} onClick={() => setForm({ ...form, unPago: v, ...(v ? { desdeMes: Number(form.desdeMes) || 12, hastaMes: Number(form.desdeMes) || 12 } : { hastaMes: 12 }) })} style={{ ...btn(!!form.unPago === v), padding: "4px 10px", fontSize: 12 }}>{l}</button>
+                      ))}
+                    </div></div>
+                )}
                 {form.tipo !== "termina" && (
-                  <div><div style={F.label}>{form.kind === "deu" ? tx("Cuota mensual", "Monthly payment") : tx(`Monto mensual (${monedaBase()})`, `Monthly amount (${monedaBase()})`)}</div><input style={input} type="number" value={form.monto || ""} onChange={(e) => setForm({ ...form, monto: e.target.value })} />
+                  <div><div style={F.label}>{form.kind === "deu" ? tx("Cuota mensual", "Monthly payment") : form.unPago ? tx(`Valor del pago (${monedaBase()})`, `Payment amount (${monedaBase()})`) : tx(`Monto mensual (${monedaBase()})`, `Monthly amount (${monedaBase()})`)}</div><input style={input} type="number" value={form.monto || ""} onChange={(e) => setForm({ ...form, monto: e.target.value })} />
                     {form.kind === "ing" && Number(form.capital) > 0 && Number(form.tasa) > 0 && (
                       <div style={{ ...F.caption, color: C.ok, marginTop: 4 }}>
                         {fm(Number(form.capital))} × {fmtTasa(form.tasa)} {anualMensualTxt(form.tasaModo)} = {fm(Number(form.monto) || 0)}{tx("/mes", "/mo")} · {fm((Number(form.monto) || 0) * 12)} {tx("al año", "a year")}
@@ -1599,11 +1657,11 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                     )}
                   </div>
                 )}
-                <div><div style={F.label}>{form.tipo === "termina" ? tx("Último mes que cuenta", "Last month it counts") : tx("Desde", "From")}</div>
-                  <select style={input} value={form.desdeMes} onChange={(e) => setForm({ ...form, desdeMes: Number(e.target.value) })}>
+                <div><div style={F.label}>{form.tipo === "termina" ? tx("Último mes que cuenta", "Last month it counts") : form.unPago ? tx("En qué mes", "Which month") : tx("Desde", "From")}</div>
+                  <select style={input} value={form.desdeMes} onChange={(e) => setForm({ ...form, desdeMes: Number(e.target.value), ...(form.unPago ? { hastaMes: Number(e.target.value) } : {}) })}>
                     {MESES.map((m) => <option key={m.v} value={form.tipo === "termina" ? m.v + 1 : m.v}>{mesL(m.v)}</option>)}
                   </select></div>
-                {form.tipo === "nuevo" && (
+                {form.tipo === "nuevo" && !form.unPago && (
                   <div><div style={F.label}>{tx("Hasta", "To")}</div>
                     <select style={input} value={form.hastaMes} onChange={(e) => setForm({ ...form, hastaMes: Number(e.target.value) })}>
                       {MESES.map((m) => <option key={m.v} value={m.v}>{mesL(m.v)}</option>)}
