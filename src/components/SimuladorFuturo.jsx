@@ -522,9 +522,38 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const cfgVentas = useMemo(() => esc?.ventas || {}, [esc]);
   const activosAnio = useMemo(() => activosDelAnio(user, año, base, (m) => aBase(m, user?.trm || 4200), cfgVentas), [user, año, base, cfgVentas]);
   const ventas = useMemo(() => activosAnio.filter((a) => a.estado !== "sigue"), [activosAnio]);
+  // 29-dic-2026 (Santiago: «un activo… ¿debería tener de una vez pegado a él sus deudas, gastos e ingresos?»). Lo conectado a un
+  // activo se ve y se ajusta dentro de su bloque (sección A); la sección B queda con lo que no depende de un activo.
+  const clavesDeActivo = useMemo(() => new Set(activosAnio.flatMap((a) => [...a.ligados.map((l) => l.key), ...a.deudas.map((d) => d.key)])), [activosAnio]);
   const filasEsc = useMemo(() => aplicarVentas(aplicarCambios(base, cambios, año, incluidosSet), ventas, cfgVentas), [base, cambios, año, incluidosSet, ventas, cfgVentas]);
   const deudasParaPagar = useMemo(() => base.filter((b) => b.kind === "deu" && incluidosSet.has(b.key)).map((b) => ({ key: b.key, nombre: b.nombre, saldo: (Number(b.ref?.mt) || 0) * aBase(b.ref?.moneda, user?.trm || 4200) })), [base, incluidosSet, user]);
-  const tarjetasVenta = (soloResumen) => <VentaEnAnio activos={activosAnio} cfg={cfgVentas} año={año} deudas={deudasParaPagar} soloResumen={soloResumen} onChange={(v) => actualizar({ ventas: v, cambios })} />;
+  const renderLigados = (v) => {
+    const keys = [...v.ligados.map((l) => l.key), ...v.deudas.map((d) => d.key)];
+    const rows = keys.map((k) => filas.find((f) => f.key === k) || (() => { const b = excluidos.find((x) => x.key === k); return b ? { ...b, excluido: true, meses: MESES.map(() => 0) } : null; })()).filter(Boolean);
+    if (!rows.length) return null;
+    const signo = { ing: 1, gas: -1, deu: -1 };
+    // Vendido o vencido: lo suyo se ve tachado desde el mes de la venta, sin controles (ya no hay nada que ajustar).
+    if (v.estado !== "sigue") return (
+      <div style={{ marginTop: 8, padding: "6px 12px", borderRadius: R.md, border: `1px solid ${C.border}` }}>
+        {rows.map((f) => { const antes = f.meses.slice(0, v.mes - 1).reduce((a, x) => a + x, 0); return (
+          <div key={f.key} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "4px 0", ...F.caption }}>
+            <span><span style={{ ...F.label, color: colorK[f.kind], marginRight: 6 }}>{kindL[f.kind]}</span><span style={{ textDecoration: "line-through" }}>{f.nombre}</span> · {f.vendido?.pagada === false || (f.kind === "deu" && !f.vendido) ? tx("sigue (la venta no alcanza)", "continues") : tx(`se apaga desde ${mesL(v.mes).toLowerCase()}`, `off from ${mesL(v.mes)}`)}</span>
+            <span style={F.mono}>{antes > 0.5 ? tx(`${fm(antes)} antes de la venta`, `${fm(antes)} before the sale`) : "—"}</span>
+          </div>); })}
+      </div>
+    );
+    const neto = rows.filter((f) => !f.excluido).reduce((a, f) => a + signo[f.kind] * f.meses.reduce((x, y) => x + y, 0), 0);
+    return (
+      <div style={{ marginTop: 8, padding: "2px 12px 8px", borderRadius: R.md, border: `1px solid ${C.border}` }}>
+        {rows.map((f) => <div key={f.key}><span style={{ ...F.label, color: colorK[f.kind] }}>{kindL[f.kind]}</span>{renderFila(f)}</div>)}
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, paddingTop: 8, borderTop: `1px solid ${C.border}` }}>
+          <span style={{ ...F.body, fontWeight: 600, color: C.text }}>{neto >= 0 ? tx(`Te deja en ${año}`, `Leaves you in ${año}`) : tx(`Te cuesta en ${año}`, `Costs you in ${año}`)}</span>
+          <span style={{ ...F.mono, fontWeight: 600, color: neto >= 0 ? C.ok : C.danger }}>{fm(Math.abs(neto) / 12)}{tx("/mes", "/mo")} <span style={F.caption}>· {fm(Math.abs(neto))} {tx("en el año", "for the year")}</span></span>
+        </div>
+      </div>
+    );
+  };
+  const tarjetasVenta = (soloResumen) => <VentaEnAnio renderLigados={soloResumen ? null : renderLigados} activos={activosAnio} cfg={cfgVentas} año={año} deudas={deudasParaPagar} soloResumen={soloResumen} onChange={(v) => actualizar({ ventas: v, cambios })} />;
   const filas = filasEsc;
   // 10-dic-2026 (Santiago: "hacen lo mismo pero funcionan diferente; eso está confuso"). Un solo
   // mecanismo: el slider de cada fila ES «cambia desde enero» y se guarda en el escenario como un
@@ -1521,7 +1550,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         {tarjetasVenta(false)}
         {/* ── Base: la vida de hoy ── */}
         <div style={card}>
-          <Sec n={tx("B · Ingresos, gastos y deudas", "B · Income, expenses and debts")} titulo={tx(`¿Qué cuenta en ${año} y cuánto vale?`, `What counts in ${año} and how much?`)} sub={tx(`El interruptor dice si cuenta en ${año}. El slider dice cuánto vale al mes desde enero. Si cambia a mitad de año, usa «Cambia desde un mes», «Unos meses» o «Termina». Todo se guarda en este escenario; tus datos reales no se tocan.`, `The switch says whether it counts in ${año}. The slider says how much it is per month from January. If it changes mid-year, use "Changes from a month", "Some months" or "Ends". Everything is saved in this scenario; your real data isn't touched.`)} />
+          <Sec n={tx("B · Tu vida que no depende de un activo", "B · Your life apart from assets")} titulo={tx(`¿Qué cuenta en ${año} y cuánto vale?`, `What counts in ${año} and how much?`)} sub={tx(`Salario, gastos del hogar, deudas personales: lo que no está conectado a un activo (eso se ve arriba, dentro de cada activo). El interruptor dice si cuenta en ${año}. El slider dice cuánto vale al mes desde enero. Si cambia a mitad de año, usa «Cambia desde un mes», «Unos meses» o «Termina». Todo se guarda en este escenario; tus datos reales no se tocan.`, `The switch says whether it counts in ${año}. The slider says how much it is per month from January. If it changes mid-year, use "Changes from a month", "Some months" or "Ends". Everything is saved in this scenario; your real data isn't touched.`)} />
           {nuevosHoy.length > 0 && (
             <div style={{ margin: "4px 0 14px", padding: "10px 12px", borderRadius: R.md, background: Cα.accent08, border: `1px solid ${C.border}` }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -1553,7 +1582,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             const titulares = [...owners, { id: "na", name: tx("Sin asignar / Exterior", "Unassigned / Abroad"), type: "na" }];
             return titulares.map((ow) => {
               const deEste = (f) => dueñoDe(f) === ow.id;
-              const hay = filas.some((f) => deEste(f) && f.origen !== "nuevo") || excluidos.some(deEste);
+              const hay = filas.some((f) => deEste(f) && f.origen !== "nuevo" && !clavesDeActivo.has(f.key)) || excluidos.some((b) => deEste(b) && !clavesDeActivo.has(b.key));
               if (!hay) return null;
               const esJ = ow.type === "juridica", esNa = ow.type === "na";
               const colorT = esJ ? "#3b82f6" : esNa ? "#94a3b8" : C.ok;
@@ -1568,8 +1597,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                   </div>
                   <div style={{ padding: "4px 14px 12px" }}>
           {["ing", "gas", "deu"].map((k) => {
-            const grupoIn = filas.filter((f) => deEste(f) && (f.kind === k && f.origen === "hoy" || (f.kind === k && f.cambio && f.origen !== "nuevo")));
-            const grupoEx = excluidos.filter((b) => deEste(b) && b.kind === k).map((b) => ({ ...b, excluido: true, meses: MESES.map(() => 0) }));
+            const grupoIn = filas.filter((f) => deEste(f) && !clavesDeActivo.has(f.key) && (f.kind === k && f.origen === "hoy" || (f.kind === k && f.cambio && f.origen !== "nuevo")));
+            const grupoEx = excluidos.filter((b) => deEste(b) && !clavesDeActivo.has(b.key) && b.kind === k).map((b) => ({ ...b, excluido: true, meses: MESES.map(() => 0) }));
             const grupo = [...grupoIn, ...grupoEx];
             if (!grupo.length) return null;
             return (

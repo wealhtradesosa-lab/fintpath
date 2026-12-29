@@ -137,3 +137,36 @@ describe("Qué haces con la plata: valor o porcentaje (Santiago 29-dic: «que se
     expect(rentaUso({ rentaModo: "pct", rentaPct: "10,5" }, 800e6)).toBe(7e6);
   });
 });
+
+describe("La plata de todas las ventas del año (Santiago 29-dic: «al venderse queda un saldo, ¿ahí qué pasa?»)", () => {
+  it("suma lo disponible, lo usado y lo que queda libre", () => {
+    const v = ventasDelAnio(user, Y, base);
+    const html = renderToStaticMarkup(React.createElement(VentaEnAnio, { activos: v, cfg: { cac: { usos: [{ id: "u", tipo: "invierte", nombre: "BTG", monto: 500e6 }] } }, año: Y, deudas: [], onChange: () => {} }));
+    expect(html).toContain("La plata de tus ventas de " + Y);
+    expect(html).toContain("$500.000.000");
+    expect(html).toContain("$200.000.000"); // 700 disponible − 500
+    expect(html).toContain("Lo libre se queda en tus cuentas");
+  });
+  it("cada activo puede mostrar adentro su renta, gastos y deuda", () => {
+    const html = renderToStaticMarkup(React.createElement(VentaEnAnio, { activos: activosDelAnio(user, Y, base), cfg: {}, año: Y, onChange: () => {}, renderLigados: (a) => React.createElement("div", null, "LIGADOS-" + a.id) }));
+    expect(html).toContain("LIGADOS-cac");
+  });
+});
+
+import { hiloVenta } from "../../src/lib/ventaEnAnio.js";
+describe("El hilo de la plata (Santiago 29-dic: «vendí Cacadas en enero… le invierto 437 MM al local en noviembre»)", () => {
+  it("cada uso va en su mes; el saldo se lleva mes a mes y lo que hace empieza ese mes", () => {
+    const v = ventasDelAnio(user, Y, base);
+    const lc = base.find((b) => b.nombre === "Crédito local").key;
+    const cfg = { cac: { usos: [{ id: "a", tipo: "deuda", ref: lc, nombre: "Crédito local", monto: 437e6, saldo: 437e6, mes: 11 }, { id: "b", tipo: "invierte", nombre: "BTG", monto: 200e6, renta: 2e6, mes: 3 }] } };
+    const h = hiloVenta(v[0], cfg.cac);
+    expect(h.map((e) => [e.mes, e.saldo])).toEqual([[1, 700e6], [3, 500e6], [11, 63e6]]);
+    const f = aplicarVentas(filas0, v, cfg);
+    const cuota = f.find((x) => x.key === lc).meses;
+    expect(cuota.slice(0, 10).every((m) => m > 0)).toBe(true);
+    expect(cuota.slice(10).every((m) => m === 0)).toBe(true);
+    const btg = f.find((x) => x.key === "b").meses;
+    expect(btg.slice(0, 3)).toEqual([0, 0, 0]);
+    expect(btg[3]).toBe(2e6);
+  });
+});

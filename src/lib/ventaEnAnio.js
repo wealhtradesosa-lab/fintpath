@@ -66,6 +66,20 @@ export function pagaCompleta(u) {
   return !(num(u.saldo) > 0) || num(u.monto) >= num(u.saldo) - 1;
 }
 
+/** Mes en que se usa la plata (nunca antes de la venta). */
+export function mesUso(u = {}, v = {}) {
+  return Math.min(12, Math.max(v.mes || 1, Math.round(num(u.mes)) || v.mes || 1));
+}
+
+/** El hilo de la plata de una venta, mes a mes: llega, la usas, y el saldo que va quedando. */
+export function hiloVenta(v, cfgVenta = {}) {
+  const ev = [{ mes: v.mes, tipo: "llega", nombre: v.nombre, monto: v.disponible }];
+  (cfgVenta.usos || []).forEach((u) => ev.push({ mes: mesUso(u, v), tipo: u.tipo, nombre: u.nombre, monto: -Math.max(0, num(u.monto)) }));
+  ev.sort((a, b) => a.mes - b.mes || (a.tipo === "llega" ? -1 : 1));
+  let saldo = 0;
+  return ev.map((e) => { saldo += e.monto; return { ...e, saldo }; });
+}
+
 /** Cuánto usaste de la plata de una venta y cuánto queda libre. */
 export function resumenUsos(venta, cfgVenta = {}) {
   const usado = (cfgVenta.usos || []).reduce((s, u) => s + Math.max(0, num(u.monto)), 0);
@@ -90,10 +104,13 @@ export function aplicarVentas(filas = [], ventas = [], cfg = {}) {
     v.ligados.forEach((l) => corta(l.key, v.mes, motivo));
     v.deudas.filter((d) => d.pagada).forEach((d) => corta(d.key, v.mes, { ...motivo, pagada: true }));
     (c.usos || []).forEach((u) => {
+      // 29-dic-2026 (Santiago: «vendí Cacadas en enero… de ahí le invierto 437 MM al local comercial en noviembre»). Cada uso
+      // tiene su mes (desde el de la venta); lo que hace (cuota que se acaba, renta que entra) empieza ahí.
+      const mesU = mesUso(u, v);
       // Un abono menor que el saldo no acaba la deuda: la cuota sigue.
-      if (u.tipo === "deuda" && u.ref && pagaCompleta(u)) corta(u.ref, v.mes, { ...motivo, pagada: true });
+      if (u.tipo === "deuda" && u.ref && pagaCompleta(u)) corta(u.ref, mesU, { nombre: v.nombre, mes: mesU, pagada: true });
       if (u.tipo === "invierte" && num(u.renta) > 0) {
-        const desde = Math.min(12, Math.max(v.mes, Math.round(num(u.rentaDesde)) || v.mes + 1));
+        const desde = Math.min(12, Math.max(mesU, Math.round(num(u.rentaDesde)) || mesU + 1));
         if (desde > 12) return;
         out.push({
           key: u.id, kind: "ing", nombre: u.nombre || "Inversión nueva", cat: u.cat || "Rendimiento", origen: "venta",
