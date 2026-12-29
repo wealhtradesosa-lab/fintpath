@@ -21,8 +21,10 @@
 // - Prima de servicios (Art. 306 CST): medio salario por semestre, a más tardar
 //   el 30 de junio y el 20 de diciembre. Base: salario + auxilio de transporte.
 // - Aportes del empleado: salud 4 %, pensión 4 % y Fondo de Solidaridad
-//   Pensional desde 4 mínimos (1 %; 1,5 % desde 16) — solo para mostrar el neto.
+//   Pensional desde 4 mínimos (1 %, y de 1,2 % a 2 % desde 16, con pctFSP) — solo para mostrar el neto.
 // ════════════════════════════════════════════════════════════════════════════
+
+import { pctFSP } from "./pensionColpensiones.js";
 
 export const SMMLV_POR_AÑO = { 2026: 1750905, 2027: 1927746 };
 export const AUXILIO_TRANSPORTE_POR_AÑO = { 2026: 249095, 2027: 294254 };
@@ -67,7 +69,7 @@ export function costoNomina(n, año) {
     icbf: exonerado ? 0 : basico * 0.03,
   };
   const totalAportes = Object.values(aportes).reduce((a, b) => a + b, 0);
-  const fsp = basico >= 16 * smmlv ? 0.015 : basico >= 4 * smmlv ? 0.01 : 0;
+  const fsp = pctFSP(basico / smmlv); // tabla graduada del Fondo de Solidaridad (lib/pensionColpensiones.js)
   const neto = basico * (1 - 0.08 - fsp) + auxilio;
   const mensual = basico + auxilio + totalAportes;
   const prima = (basico + auxilio) / 2;

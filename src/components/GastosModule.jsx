@@ -347,6 +347,8 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
   const [modoIngreso, setModoIngreso] = useState("porPago");
   // UX simplificación (18-jul-2026 tarde): plantilla elegida.
   const [templateElegido, setTemplateElegido] = useState(null);
+  // 29-dic-2026 (Codex #257): con la nómina activa el monto, la moneda y las partes los pone el cálculo.
+  const nominaOn = form.cat === "Nómina" && !!form.nomina?.activa;
   const mostrarCampo = (campo) => {
     // 29-dic-2026: con «Es el salario de un empleado» el monto sale de la nómina (lib/nomina.js).
     if (form.cat === "Nómina" && form.nomina?.activa && ["monto", "frecuencia", "mesPago", "tablaMensual", "modoIngreso", "guiado"].includes(campo)) return false;
@@ -1344,8 +1346,8 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                     </div>
                   )}
 
-                  {/* Ocultar input MONTO cuando el template es variable (la tabla lo reemplaza) */}
-                  {!mostrarCampo("tablaMensual") && !mostrarCampo("guiado") && (
+                  {/* Ocultar input MONTO cuando el template es variable (la tabla lo reemplaza) o la nómina lo calcula (29-dic-2026) */}
+                  {!nominaOn && !mostrarCampo("tablaMensual") && !mostrarCampo("guiado") && (
                   <div style={{gridColumn:"1/-1"}}>
                     <In
                       l={(() => {
@@ -1398,7 +1400,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                   </div>
                   )}
                   {/* Partes del presupuesto (tiquetes, hotel, viáticos…): opcional; el monto es la suma. */}
-                  {!mostrarCampo("tablaMensual") && !mostrarCampo("guiado") && form.montoModo !== "tasa" && (() => {
+                  {!nominaOn && !mostrarCampo("tablaMensual") && !mostrarCampo("guiado") && form.montoModo !== "tasa" && (() => {
                     const partes = Array.isArray(form.partes) ? form.partes : null;
                     const sumar = (ps) => String(ps.reduce((t, x) => t + (Number(x.monto) || 0), 0) || "");
                     const setPartes = (ps) => setForm((p) => ({ ...p, partes: ps, m: ps ? sumar(ps) : p.m }));

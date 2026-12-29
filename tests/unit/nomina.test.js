@@ -80,3 +80,11 @@ describe("Guardia del salario mínimo", () => {
     expect(normasPendientes(new Date("2028-01-05T12:00:00")).find((p) => p.id === "smmlv")?.gravedad).toBe("alta");
   });
 });
+
+describe("Fondo de Solidaridad en el neto (Codex #257)", () => {
+  it("usa la tabla graduada: 1 % desde 4 mínimos, 2 % por encima de 20", () => {
+    expect(costoNomina({ salarioBasico: 5 * 1750905 }, 2026).fsp).toBe(0.01);
+    expect(costoNomina({ salarioBasico: 21 * 1750905 }, 2026).fsp).toBe(0.02);
+    expect(costoNomina({ salarioBasico: 16 * 1750905 }, 2026).fsp).toBe(0.012);
+  });
+});
