@@ -1139,16 +1139,16 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           <Sec n={tx("3 · Mes a mes", "3 · Month by month")} titulo={tx(`¿Cómo te va cada mes de ${año}?`, `How does each month of ${año} go?`)} />
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 0, flexWrap: "wrap" }}>
             <div style={{ display: "flex", gap: 10, ...F.caption }}>
-              <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.ok, borderRadius: 3, marginRight: 4 }} />{co ? "Te llega" : tx("Ingresos", "Income")}</span>
-              <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.danger, borderRadius: 3, marginRight: 4 }} />{esUS() ? tx("Sale: gastos + cuotas + impuestos", "Goes out: expenses + loan payments + taxes") : "Sale: gastos + cuotas + declaración de renta"}</span>
+              <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.ok, borderRadius: 3, marginRight: 4 }} />{co ? "Barra verde: te llega" : tx("Green bar: income", "Green bar: income")}</span>
+              <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.danger, borderRadius: 3, marginRight: 4 }} />{esUS() ? tx("Barra roja: sale (gastos + cuotas + impuestos)", "Red bar: goes out (expenses + loan payments + taxes)") : "Barra roja: sale (gastos + cuotas + declaración de renta)"}</span>
               <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.warn, borderRadius: "50%", marginRight: 4 }} />{tx("algo entra, termina o cambia", "something starts, ends or changes")}</span>
             </div>
             {mesFoco && <button style={{ ...btn(false), padding: "3px 10px", fontSize: 12, marginLeft: "auto" }} onClick={() => setMesFoco(null)}>{tx("← volver al mes típico", "← back to the typical month")}</button>}
           </div>
           <div style={{ ...F.caption, marginTop: 4 }}>
             {mesesIguales
-              ? tx("El número sobre cada mes es lo que te sobra: lo que te llega menos lo que sale. En este escenario todos los meses salen iguales porque nada entra, termina ni cambia a mitad de año.", "The number above each month is what's left over: what comes in minus what goes out. Every month comes out the same in this scenario: nothing starts, ends or changes mid-year.")
-              : tx("El número sobre cada mes es lo que te sobra: lo que te llega menos lo que sale. Pásate por encima de un mes para ver la cuenta, y haz clic para que el resumen de arriba muestre ese mes.", "The number above each month is what's left over: what comes in minus what goes out. Hover a month to see the math and click so the summary above shows that month.")}
+              ? tx("El número blanco sobre cada mes es lo que te sobra: lo que te llega menos lo que sale. En este escenario todos los meses salen iguales porque nada entra, termina ni cambia a mitad de año.", "The number above each month is what's left over: what comes in minus what goes out. Every month comes out the same in this scenario: nothing starts, ends or changes mid-year.")
+              : tx("El número blanco sobre cada mes es lo que te sobra: lo que te llega menos lo que sale. Pásate por encima de un mes para ver la cuenta, y haz clic para que el resumen de arriba muestre ese mes.", "The number above each month is what's left over: what comes in minus what goes out. Hover a month to see the math and click so the summary above shows that month.")}
           </div>
           <div style={{ display: "flex", alignItems: "flex-end", gap: 6, marginTop: 10, height: 128 }} onMouseLeave={() => setMesHover(null)}>
             {porMes.map((m, i) => {
@@ -1159,7 +1159,10 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                 <div key={m.mes} onClick={() => setMesFoco(sel ? null : m.mes)} onMouseEnter={() => setMesHover(m.mes)}
                   style={{ flex: 1, cursor: "pointer", display: "flex", flexDirection: "column", justifyContent: "flex-end", height: "100%", minWidth: 0,
                     background: sel || hov ? C.raised : "transparent", borderRadius: R.md, border: `1px solid ${sel ? C.text : "transparent"}`, padding: "4px 2px 2px" }}>
-                  <div style={{ ...F.mono, fontSize: 11, textAlign: "center", color: pos ? C.ok : C.danger, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 3 }}>{fmC(m.queda)}</div>
+                  {/* 29-dic-2026 (Santiago): el número de arriba NO es lo que llega, es lo que
+                      sobra. No va en verde (el verde es «te llega»): blanco, con su rótulo. */}
+                  <div style={{ ...F.caption, fontSize: 10, textAlign: "center", color: pos ? C.muted : C.danger, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pos ? tx("te sobra", "left over") : tx("te falta", "short")}</div>
+                  <div style={{ ...F.mono, fontSize: 11, fontWeight: 700, textAlign: "center", color: pos ? C.text : C.danger, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 3 }}>{fmC(Math.abs(m.queda))}</div>
                   <div style={{ display: "flex", alignItems: "flex-end", gap: 2, flex: 1 }}>
                     <div style={{ flex: 1, height: `${Math.max(3, hi)}%`, background: C.ok, opacity: sel || hov ? 1 : 0.6, borderRadius: 3 }} />
                     <div style={{ flex: 1, height: `${Math.max(3, he)}%`, background: C.danger, opacity: sel || hov ? 1 : 0.6, borderRadius: 3 }} />
@@ -1185,7 +1188,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                     resultado del mes y debajo la cuenta completa, con sus signos. */}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
                   <div style={F.label}>{mesL(mm)} {año}:</div>
-                  <div style={{ ...F.mono, fontSize: 16, fontWeight: 700, color: m.queda >= 0 ? C.ok : C.danger }}>
+                  <div style={{ ...F.mono, fontSize: 16, fontWeight: 700, color: m.queda >= 0 ? C.text : C.danger }}>
                     {m.queda >= 0 ? tx("te sobran ", "left over ") : tx("te faltan ", "short ")}{fm(Math.abs(m.queda))}
                   </div>
                 </div>
@@ -1198,7 +1201,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                   <div style={{ ...F.mono, color: C.muted, paddingBottom: 2 }}>−</div>
                   <Celda etiqueta={co ? "Declaración de renta" : tx("Impuestos", "Taxes")} valor={co ? m.impuesto : m.impuesto + m.retencion} color={C.purple} />
                   <div style={{ ...F.mono, color: C.muted, paddingBottom: 2 }}>=</div>
-                  <Celda etiqueta={m.queda >= 0 ? tx("Te sobra", "Left over") : tx("Te falta", "Short")} valor={m.queda} color={m.queda >= 0 ? C.ok : C.danger} />
+                  <Celda etiqueta={m.queda >= 0 ? tx("Te sobra", "Left over") : tx("Te falta", "Short")} valor={m.queda} color={m.queda >= 0 ? C.text : C.danger} />
                 </div>
                 {co && (m.retencion || 0) > 0 && <div style={{ ...F.caption, marginTop: 6 }}>A lo que te llega ya le restamos la retención que te hacen al pagarte ({fm(m.retencion)}). No es un gasto: es parte de tu renta, pagada por adelantado, y se descuenta cuando declaras.</div>}
                 <div style={{ ...F.caption, marginTop: 6 }}>
