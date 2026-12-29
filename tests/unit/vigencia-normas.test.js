@@ -8,10 +8,12 @@ describe("Vigencia de normas", () => {
     expect(ids("2026-10-28")).toEqual([]);
   });
   it("desde el 10 de diciembre pide la UVT del año siguiente", () => {
-    expect(ids("2026-12-15")).toContain("uvt");
+    // 29-dic-2026: la UVT 2027 ya está cargada (Res. DIAN 000045 de 2026).
+    expect(ids("2026-12-15")).not.toContain("uvt");
+    expect(ids("2027-12-15")).toContain("uvt");
   });
-  it("en 2027 sin UVT 2027 es alerta alta", () => {
-    const p = normasPendientes(new Date("2027-01-05T12:00:00")).find((x) => x.id === "uvt");
+  it("en 2028 sin UVT 2028 es alerta alta", () => {
+    const p = normasPendientes(new Date("2028-01-05T12:00:00")).find((x) => x.id === "uvt");
     expect(p.gravedad).toBe("alta");
   });
   it("después de junio pide el reajuste y la tabla del año anterior", () => {
@@ -41,5 +43,13 @@ describe("Vigencia de normas", () => {
 describe("Guardia de hoy", () => {
   it("no hay normas vencidas de gravedad alta", () => {
     expect(normasPendientes().filter((p) => p.gravedad === "alta")).toEqual([]);
+  });
+});
+
+import { uvtForYear } from "../../src/lib/taxCO.js";
+describe("UVT 2027", () => {
+  it("Resolución DIAN 000045 del 23-dic-2026: $55.673", () => {
+    expect(uvtForYear(2027)).toBe(55673);
+    expect(uvtForYear(2026)).toBe(52374);
   });
 });

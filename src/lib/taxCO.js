@@ -52,6 +52,8 @@ export const UVT_BY_AG = {
   2024: 47065,
   2025: 49799,
   2026: 52374,
+  // 29-dic-2026: Resolución DIAN 000045 del 23-dic-2026 (UVT 2027 = $55.673, +6,30 %).
+  2027: 55673,
 };
 // 12-oct-2026: el año que la app planea es el año calendario en curso (lo que
 // estás ganando ahora, que declaras el año siguiente). Antes era un 2025 fijo:
