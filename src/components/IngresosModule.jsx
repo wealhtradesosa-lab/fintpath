@@ -28,6 +28,7 @@ import { grupoIngreso, GRUPOS_INGRESO, PREGUNTA_RENTA } from "../lib/metrics.js"
 import ConfirmarIngresos from "./ConfirmarIngresos";
 import { CorteTrabajo } from "./LecturasListado";
 import { textoRevisarPrima, MARCA_REVISAR_PRIMA, MARCA_SUGERIR_PRIMA, debeSugerirPrimaBono, descartarSugerenciaPrimaBono, esPrimaBono, normalizarPrimaBono, mensualPrimaBono, notaPrimaBono, ayudaPrimaBono, labelCategoria } from "../lib/primaBono.js";
+import IngresosMesAMes from "./infografia/IngresosMesAMes.jsx";
 import { togglePagado, getFrecuencia, estaPagadoEnAño, factorDeFrecuencia, labelVigenciaBadge, totalAnualItem, getMontosMensuales, promedioMesActivo, mesesVaciosFuturos, montoPromedioMensual, montoDelMes } from "../lib/flowHelpers.js";
 import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 import { getFiscalWarnings } from "../lib/normalize.js";
@@ -480,6 +481,19 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
   const _añoHoy = new Date().getFullYear();
   const totalEsteMes = activos.reduce((s, i) => s + (montoDelMes(i, _añoHoy, _mesHoy) * (i.moneda === "USD" ? (trm || 4200) : 1)) + extrasIngresoDelMes(i, _añoHoy, _mesHoy, trm), 0);
   const totalExtrasAño = activos.reduce((s, i) => s + extrasIngresoDelAño(i, _añoHoy, trm), 0);
+  // 28-dic-2026: lo que entra en cada mes del año, fuente por fuente (gráfica «Lo que te entra cada mes»).
+  const mesesDelAño = Array.from({ length: 12 }, (_, k) => {
+    const mes = k + 1; const its = [];
+    activos.forEach((i) => {
+      const fxI = i.moneda === "USD" ? (trm || 4200) : 1;
+      const rec = montoDelMes(i, _añoHoy, mes) * fxI;
+      if (rec > 0) its.push({ id: i.id, nombre: i.nombre || "(sin nombre)", monto: rec });
+      const ex = extrasIngresoDelMes(i, _añoHoy, mes, trm);
+      if (ex > 0) its.push({ id: i.id, nombre: i.nombre || "(sin nombre)", monto: ex, unico: true });
+    });
+    return { mes, items: its, total: its.reduce((s, x) => s + x.monto, 0) };
+  });
+  const totalAñoMeses = mesesDelAño.reduce((s, m) => s + m.total, 0);
   const _MESES_L = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
   const fijos = activos.filter((i) => i.tipo === "fijo").reduce((s, i) => s + (montoPromedioMensual(i) * (i.moneda === "USD" ? (trm || 4200) : 1)), 0);
   const variables = totalMes - fijos;
@@ -801,7 +815,7 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
       <PageHeader
         label="Ingresos"
         title="Tus fuentes"
-        subtitle={`${activos.length}${activos.length !== allItems.length ? ` de ${allItems.length}` : ""} fuente${activos.length !== 1 ? "s" : ""} activa${activos.length !== 1 ? "s" : ""} · Total: ${fm(totalMes)}/mes${totalExtrasAño > 0 ? ` · más ${fm(totalExtrasAño)} de ingresos únicos este año` : ""}`}
+        subtitle={`${activos.length}${activos.length !== allItems.length ? ` de ${allItems.length}` : ""} fuente${activos.length !== 1 ? "s" : ""} activa${activos.length !== 1 ? "s" : ""} · Promedio: ${fm(totalMes)} al mes · en ${_MESES_L[_mesHoy - 1]} te entran ${fm(totalEsteMes)}`}
         rightSlot={<>
           {onImport && <button onClick={onImport}
             title="Cargar ingresos desde una tabla de Excel"
@@ -899,16 +913,22 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
 
       {/* KPIs */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 20 }}>
-        {[{ l: `Entra en ${_MESES_L[_mesHoy - 1]}`, v: fm(totalEsteMes), c: T.green },
-          { l: "Promedio mensual del año", v: fm(totalMes), c: T.blue },
-          { l: "Total del año", v: fm(totalMes * 12 + totalExtrasAño), c: T.blue },
-          { l: "Fijos", v: fm(fijos), c: T.txt }].map((m) => (
+        {/* 28-dic-2026 (Santiago: "¿el ingreso al mes que veo es el mes
+            actual o el promedio?"). Cada cifra dice qué es; los saldos van en el color del texto. */}
+        {[{ l: "Promedio al mes", v: fm(totalMes), d: "Lo de todo el año dividido entre 12, sin ingresos únicos" },
+          { l: `Entra en ${_MESES_L[_mesHoy - 1]}`, v: fm(totalEsteMes), d: "Lo que te llega este mes" },
+          { l: `Total de ${_añoHoy}`, v: fm(totalAñoMeses), d: totalExtrasAño > 0 ? `Incluye ${fm(totalExtrasAño)} de ingresos únicos` : "La suma de los 12 meses" },
+          { l: "Fijos al mes", v: fm(fijos), d: "Promedio de lo que no cambia" }].map((m) => (
           <div key={m.l} style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: "16px 20px" }}>
-            <div style={{ fontSize: 11, color: T.txt3, fontWeight: 600 }}>{m.l}</div>
-            <div style={{ fontSize: 22, fontWeight: 700, color: m.c, marginTop: 4 }}>{m.v}</div>
+            <div style={{ fontSize: 13, color: T.txt2, fontWeight: 500 }}>{m.l}</div>
+            <div style={{ fontSize: 24, fontWeight: 600, color: T.txt, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>{m.v}</div>
+            <div style={{ fontSize: 12, color: T.txt3, marginTop: 4, lineHeight: 1.4 }}>{m.d}</div>
           </div>
         ))}
       </div>
+
+      <IngresosMesAMes meses={mesesDelAño} promedio={totalMes} mesActual={_mesHoy} año={_añoHoy} fm={fm}
+        fuentes={activos.filter((i) => !i.soloExtras).map((i) => ({ id: i.id, nombre: i.nombre || "(sin nombre)" }))} />
 
       {/* 31-oct-2026 — Lo que depende de tu trabajo contra lo que no. */}
       <CorteTrabajo T={T} fm={fm} r={corteTrabajo(activos, trm)} />
