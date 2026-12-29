@@ -43,7 +43,7 @@ const KNOWLEDGE_CO = `
   · Impuesto al patrimonio de personas: derogado desde 2027 (el causado el 1-ene-2026 sí se paga).
   · Ya no declaran renta las personas con ingresos brutos menores de 1.040 UVT (antes 1.400), si además cumplen los demás topes.
   · Sociedades: sobretasa de 5 puntos (40% total) en 2027-2028 para renta líquida desde 38.000 UVT; en 2029-2030 depende del PIB.
-  · La UVT 2027 aún no es oficial: la DIAN propuso $55.673 (proyecto de resolución). No la des como definitiva.
+  · UVT 2027: $55.673 (Resolución DIAN 000045 del 23-dic-2026).
 - GANANCIA OCASIONAL EN VENTA DE INMUEBLES (verificado 28-oct-2026):
   · Art. 300: activo fijo poseído 2 años o más → GO al 15% (Arts. 313-314, Ley 2277/2022). Menos de 2 años → renta ordinaria (persona natural hasta 39%, sociedad 35%).
   · Costo fiscal: se elige el MAYOR entre (a) Art. 69: compra + mejoras + contribuciones por valorización (+ reajuste Art. 70: 5,81% AG 2025, Decreto 449/2026); (b) Art. 73 SOLO personas naturales: costo de compra × factor de la tabla del Decreto 449/2026 (ej. urbano comprado en 2008 ×4,16; 2010 ×3,12; 2015 ×1,68; 2020 ×1,22); (c) Art. 72: avalúo catastral o autoavalúo del AÑO ANTERIOR a la venta que figure en predial o renta (personas y sociedades). No sirve avalúo de perito ni corregir declaraciones para subir valores. Si el inmueble no está en la renta, la DIAN (Oficio 561/2021) no admite el avalúo.

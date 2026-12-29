@@ -4,7 +4,7 @@
 // del 25 % topada en 630 UVT, tope Art. 336 de 1.180 UVT, dividendos de
 // persona natural al 10 % sobre 300 UVT y fin del impuesto al patrimonio.
 // Los años gravables hasta 2026 siguen con la norma anterior.
-// La UVT 2027 aún no es oficial: las pruebas trabajan en UVT o con la UVT
+// UVT 2027 = $55.673 (Res. DIAN 000045 de 2026); las pruebas trabajan en UVT o con la UVT
 // que el motor tenga cargada para 2027.
 // ═════════════════════════════════════════════════════════════════════════
 import { describe, it, expect } from "vitest";
