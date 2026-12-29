@@ -179,3 +179,21 @@ describe("Activo apagado del simulador (Santiago 29-dic: «local comercial… so
     expect(a[0].ligados.map((l) => l.nombre)).toEqual(["Arriendo local"]);
   });
 });
+
+describe("Inversión nueva con la plata de una venta (Santiago 29-dic: «vendí Orlando y creé BTG… no queda como ingreso nuevo de 2027»)", () => {
+  it("se ve como activo nuevo del año, con su renta y desde qué mes", () => {
+    const v = ventasDelAnio(user, Y, base);
+    const cfg = { cac: { usos: [{ id: "btg", tipo: "invierte", nombre: "BTG", monto: 600e6, renta: 6e6, mes: 3, rentaDesde: 4 }] } };
+    const html = renderToStaticMarkup(React.createElement(VentaEnAnio, { activos: activosDelAnio(user, Y, base, undefined, cfg), cfg, año: Y, onChange: () => {} }));
+    expect(html).toContain("Nueva en " + Y);
+    expect(html).toContain("Renta de BTG · desde abril");
+    expect(html).toContain("+$6.000.000");
+    const f = aplicarVentas(filas0, v, cfg).find((x) => x.key === "btg");
+    expect(f.meses.slice(0, 3)).toEqual([0, 0, 0]);
+    expect(f.meses.slice(3).every((m) => m === 6e6)).toBe(true);
+  });
+  it("«No» en renta no suma ingreso", () => {
+    expect(rentaUso({ rentaModo: "no", renta: "5.000.000" }, 1e9)).toBe(0);
+    expect(rentaUso({ rentaModo: "valor", renta: "5.000.000" }, 1e9)).toBe(5e6);
+  });
+});
