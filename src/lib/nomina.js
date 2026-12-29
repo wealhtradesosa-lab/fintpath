@@ -48,14 +48,17 @@ export const nominaActiva = (n) => !!n && num(n.salarioBasico) > 0;
 
 /**
  * Costo de un empleado en un año.
- * @param {object} n { salarioBasico, claseRiesgo (1-5), exonerado (bool, por defecto true),
+ * @param {object} n { salarioBasico, claseRiesgo (1-5), exonerado (bool, por defecto true), auxilio ("auto" | "si" | "no"),
  *                     liquidacionAnual, mesLiquidacion (1-12, por defecto 12) }
  * @param {number} año
  */
 export function costoNomina(n, año) {
   const basico = num(n?.salarioBasico);
   const smmlv = smmlvDe(año);
-  const auxilio = basico > 0 && basico <= 2 * smmlv ? auxilioTransporteDe(año) : 0;
+  // 29-dic-2026 (Santiago: «opción de quitar o poner auxilio de transporte»). auxilio: "auto" (por
+  // defecto: hasta 2 mínimos), "si" o "no" (p. ej. el mayordomo que vive en la finca no tiene derecho).
+  const modoAux = n?.auxilio === "si" || n?.auxilio === "no" ? n.auxilio : "auto";
+  const auxilio = basico <= 0 || modoAux === "no" ? 0 : modoAux === "si" || basico <= 2 * smmlv ? auxilioTransporteDe(año) : 0;
   const arlTasa = ARL_POR_CLASE[Number(n?.claseRiesgo)] ?? ARL_POR_CLASE[1];
   const puedeExonerar = n?.exonerado !== false;
   const bajoTope = Number(año) >= 2027 ? basico <= topeExoneracionSMMLV(año) * smmlv : basico < topeExoneracionSMMLV(año) * smmlv;

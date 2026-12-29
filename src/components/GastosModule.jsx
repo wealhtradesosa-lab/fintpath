@@ -528,7 +528,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
       // en curso; el motor los recalcula para cada año con su salario mínimo (getMontosMensuales).
       if (form.cat === "Nómina" && form.nomina?.activa && Number(form.nomina.salarioBasico) > 0) {
         const nom = { salarioBasico: Number(form.nomina.salarioBasico), claseRiesgo: Number(form.nomina.claseRiesgo) || 1,
-          exonerado: form.nomina.exonerado !== false, liquidacionAnual: Number(form.nomina.liquidacionAnual) || 0, mesLiquidacion: Number(form.nomina.mesLiquidacion) || 12 };
+          exonerado: form.nomina.exonerado !== false, auxilio: ["si", "no"].includes(form.nomina.auxilio) ? form.nomina.auxilio : undefined, liquidacionAnual: Number(form.nomina.liquidacionAnual) || 0, mesLiquidacion: Number(form.nomina.mesLiquidacion) || 12 };
         const cn = costoNomina(nom, getMesActual().año);
         Object.assign(base, { nomina: nom, frecuencia: "variable", montosMensuales: cn.montos, m: Math.round(cn.mensual), moneda: undefined, partes: undefined, prepago: undefined, guiado: undefined });
       } else {

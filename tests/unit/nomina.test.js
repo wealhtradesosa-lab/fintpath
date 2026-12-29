@@ -88,3 +88,15 @@ describe("Fondo de Solidaridad en el neto (Codex #257)", () => {
     expect(costoNomina({ salarioBasico: 16 * 1750905 }, 2026).fsp).toBe(0.012);
   });
 });
+
+describe("Auxilio de transporte: automático, sí o no", () => {
+  it("automático hasta 2 mínimos; «no» lo quita; «sí» lo pone aunque gane más", () => {
+    expect(costoNomina({ salarioBasico: 1927746 }, 2027).auxilio).toBe(294254);
+    expect(costoNomina({ salarioBasico: 1927746, auxilio: "no" }, 2027).auxilio).toBe(0);
+    expect(costoNomina({ salarioBasico: 5000000 }, 2027).auxilio).toBe(0);
+    expect(costoNomina({ salarioBasico: 5000000, auxilio: "si" }, 2027).auxilio).toBe(294254);
+  });
+  it("sin auxilio, la prima se calcula solo sobre el salario", () => {
+    expect(costoNomina({ salarioBasico: 1927746, auxilio: "no" }, 2027).prima).toBeCloseTo(1927746 / 2, 0);
+  });
+});
