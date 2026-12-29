@@ -13,5 +13,7 @@ describe("Mes a mes: la cuenta del detalle cierra", () => {
     const m = cuadro(filas, [0], { rete: 12 * 15e6, neto: 0 }, Array(12).fill(0));
     const llega = m.ingresos - m.retencion;
     expect(llega - m.gastos - m.cuotas - m.impuesto).toBeCloseTo(m.queda, 2);
+    // Ingreso − Gastos (egresos: gastos + cuotas + renta) = Sobrante
+    expect(llega - m.egresos).toBeCloseTo(m.queda, 2);
   });
 });
