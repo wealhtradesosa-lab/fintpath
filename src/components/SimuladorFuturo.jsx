@@ -552,7 +552,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const co = !esUS();
   const llega = (m) => (co ? m.ingresos - (m.retencion || 0) : m.ingresos);
   const sale = (m) => (co ? m.egresos : m.egresos + (m.retencion || 0));
-  const maxBar = Math.max(1, ...porMes.map((m) => Math.max(llega(m), sale(m))));
+  const maxQueda = Math.max(1, ...porMes.map((m) => Math.abs(m.queda)));
   // Qué pasa en cada mes: lo que entra, termina o cambia justo ahí.
   const eventosMes = useMemo(() => {
     const ev = MESES.map(() => []);
@@ -1138,34 +1138,32 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           {/* ── 3 · Mes a mes ── */}
           <Sec n={tx("3 · Mes a mes", "3 · Month by month")} titulo={tx(`¿Cómo te va cada mes de ${año}?`, `How does each month of ${año} go?`)} />
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 0, flexWrap: "wrap" }}>
-            <div style={{ display: "flex", gap: 10, ...F.caption }}>
-              <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.ok, borderRadius: 3, marginRight: 4 }} />{co ? "Barra verde: te llega" : tx("Green bar: income", "Green bar: income")}</span>
-              <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.danger, borderRadius: 3, marginRight: 4 }} />{esUS() ? tx("Barra roja: sale (gastos + cuotas + impuestos)", "Red bar: goes out (expenses + loan payments + taxes)") : "Barra roja: sale (gastos + cuotas + declaración de renta)"}</span>
-              <span><span style={{ display: "inline-block", width: 9, height: 9, background: C.warn, borderRadius: "50%", marginRight: 4 }} />{tx("algo entra, termina o cambia", "something starts, ends or changes")}</span>
-            </div>
             {mesFoco && <button style={{ ...btn(false), padding: "3px 10px", fontSize: 12, marginLeft: "auto" }} onClick={() => setMesFoco(null)}>{tx("← volver al mes típico", "← back to the typical month")}</button>}
           </div>
           <div style={{ ...F.caption, marginTop: 4 }}>
             {mesesIguales
-              ? tx("El número blanco sobre cada mes es lo que te sobra: lo que te llega menos lo que sale. En este escenario todos los meses salen iguales porque nada entra, termina ni cambia a mitad de año.", "The number above each month is what's left over: what comes in minus what goes out. Every month comes out the same in this scenario: nothing starts, ends or changes mid-year.")
-              : tx("El número blanco sobre cada mes es lo que te sobra: lo que te llega menos lo que sale. Pásate por encima de un mes para ver la cuenta, y haz clic para que el resumen de arriba muestre ese mes.", "The number above each month is what's left over: what comes in minus what goes out. Hover a month to see the math and click so the summary above shows that month.")}
+              ? tx("Cada barra es lo que te sobra ese mes: en verde hacia arriba si sobra, en rojo hacia abajo si falta. Pásate por encima de un mes para ver ingreso, gastos y sobrante. En este escenario todos los meses salen iguales.", "The number above each month is what comes in. Hover a month to see what goes out and what's left over. Every month comes out the same in this scenario: nothing starts, ends or changes mid-year.")
+              : tx("Cada barra es lo que te sobra ese mes: en verde hacia arriba si sobra, en rojo hacia abajo si falta. Pásate por encima de un mes para ver ingreso, gastos y sobrante. El punto naranja marca un mes en que algo entra, termina o cambia.", "The number above each month is what comes in. Hover a month to see what goes out and what's left over, and click so the summary above shows that month.")}
           </div>
-          <div style={{ display: "flex", alignItems: "flex-end", gap: 6, marginTop: 10, height: 128 }} onMouseLeave={() => setMesHover(null)}>
-            {porMes.map((m, i) => {
-              const hi = (llega(m) / maxBar) * 100, he = (sale(m) / maxBar) * 100;
+          {/* 29-dic-2026 (Santiago: «mire las barras de resultados del 2026, eso está bueno,
+              hágalo así para 2027»). Igual que «Cómo va 2026»: una barra por mes con lo que
+              sobra (verde hacia arriba) o falta (rojo hacia abajo). Sin leyenda de colores. */}
+          <div style={{ display: "flex", alignItems: "stretch", gap: 6, marginTop: 10, height: 128 }} onMouseLeave={() => setMesHover(null)}>
+            {porMes.map((m) => {
+              const alto = (Math.abs(m.queda) / maxQueda) * 100;
               const sel = mesFoco === m.mes, hov = mesHover === m.mes, pos = m.queda >= 0;
-              const ev = eventosMes[i];
+              const c = pos ? C.ok : C.danger, op = sel || hov ? 1 : 0.7;
               return (
                 <div key={m.mes} onClick={() => setMesFoco(sel ? null : m.mes)} onMouseEnter={() => setMesHover(m.mes)}
-                  style={{ flex: 1, cursor: "pointer", display: "flex", flexDirection: "column", justifyContent: "flex-end", height: "100%", minWidth: 0,
+                  title={`${mesL(m.mes)}: ${pos ? tx("sobran", "left over") : tx("faltan", "short")} ${fm(Math.abs(m.queda))}`}
+                  style={{ flex: 1, cursor: "pointer", display: "flex", flexDirection: "column", minWidth: 0,
                     background: sel || hov ? C.raised : "transparent", borderRadius: R.md, border: `1px solid ${sel ? C.text : "transparent"}`, padding: "4px 2px 2px" }}>
-                  {/* 29-dic-2026 (Santiago): el número de arriba NO es lo que llega, es lo que
-                      sobra. No va en verde (el verde es «te llega»): blanco, con su rótulo. */}
-                  <div style={{ ...F.caption, fontSize: 10, textAlign: "center", color: pos ? C.muted : C.danger, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pos ? tx("te sobra", "left over") : tx("te falta", "short")}</div>
-                  <div style={{ ...F.mono, fontSize: 11, fontWeight: 700, textAlign: "center", color: pos ? C.text : C.danger, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 3 }}>{fmC(Math.abs(m.queda))}</div>
-                  <div style={{ display: "flex", alignItems: "flex-end", gap: 2, flex: 1 }}>
-                    <div style={{ flex: 1, height: `${Math.max(3, hi)}%`, background: C.ok, opacity: sel || hov ? 1 : 0.6, borderRadius: 3 }} />
-                    <div style={{ flex: 1, height: `${Math.max(3, he)}%`, background: C.danger, opacity: sel || hov ? 1 : 0.6, borderRadius: 3 }} />
+                  <div style={{ flex: 1, display: "flex", alignItems: "flex-end" }}>
+                    {pos && <div style={{ width: "100%", height: `${Math.max(2, alto)}%`, background: c, opacity: op, borderRadius: "3px 3px 0 0" }} />}
+                  </div>
+                  <div style={{ height: 1, background: C.border }} />
+                  <div style={{ flex: 1, display: "flex", alignItems: "flex-start" }}>
+                    {!pos && <div style={{ width: "100%", height: `${Math.max(2, alto)}%`, background: c, opacity: op, borderRadius: "0 0 3px 3px" }} />}
                   </div>
                 </div>
               );
@@ -1184,26 +1182,19 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             const m = porMes[mm - 1], ev = eventosMes[mm - 1];
             return (
               <div style={{ marginTop: 10, padding: "10px 12px", background: C.raised, borderRadius: R.md, border: `1px solid ${C.border}` }}>
-                {/* 28-dic-2026 (Santiago: «no se entiende qué es lo que sobra»): primero el
-                    resultado del mes y debajo la cuenta completa, con sus signos. */}
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
-                  <div style={F.label}>{mesL(mm)} {año}:</div>
-                  <div style={{ ...F.mono, fontSize: 16, fontWeight: 700, color: m.queda >= 0 ? C.text : C.danger }}>
-                    {m.queda >= 0 ? tx("te sobran ", "left over ") : tx("te faltan ", "short ")}{fm(Math.abs(m.queda))}
-                  </div>
-                </div>
-                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginTop: 8 }}>
-                  <Celda etiqueta={co ? "Te llega" : tx("Ingresos", "Income")} valor={llega(m)} color={C.ok} />
+                {/* 29-dic-2026 (Santiago: «no concuerda nada»): el detalle usa las mismas
+                    tres palabras y colores de las barras: Ingreso − Gastos = Sobrante. */}
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+                  <div style={{ ...F.label, minWidth: 90, paddingBottom: 2 }}>{mesL(mm)} {año}</div>
+                  <Celda etiqueta={tx("Ingreso", "Income")} valor={llega(m)} color={C.ok} />
                   <div style={{ ...F.mono, color: C.muted, paddingBottom: 2 }}>−</div>
-                  <Celda etiqueta={tx("Gastos", "Expenses")} valor={m.gastos} color={C.danger} />
-                  <div style={{ ...F.mono, color: C.muted, paddingBottom: 2 }}>−</div>
-                  <Celda etiqueta={tx("Cuotas de deudas", "Loan payments")} valor={m.cuotas} color={C.warn} />
-                  <div style={{ ...F.mono, color: C.muted, paddingBottom: 2 }}>−</div>
-                  <Celda etiqueta={co ? "Declaración de renta" : tx("Impuestos", "Taxes")} valor={co ? m.impuesto : m.impuesto + m.retencion} color={C.purple} />
+                  <Celda etiqueta={tx("Gastos", "Expenses")} valor={sale(m)} color={C.danger} />
                   <div style={{ ...F.mono, color: C.muted, paddingBottom: 2 }}>=</div>
-                  <Celda etiqueta={m.queda >= 0 ? tx("Te sobra", "Left over") : tx("Te falta", "Short")} valor={m.queda} color={m.queda >= 0 ? C.text : C.danger} />
+                  <Celda etiqueta={m.queda >= 0 ? tx("Sobrante", "Left over") : tx("Faltante", "Short")} valor={Math.abs(m.queda)} color={m.queda >= 0 ? C.ok : C.danger} />
                 </div>
-                {co && (m.retencion || 0) > 0 && <div style={{ ...F.caption, marginTop: 6 }}>A lo que te llega ya le restamos la retención que te hacen al pagarte ({fm(m.retencion)}). No es un gasto: es parte de tu renta, pagada por adelantado, y se descuenta cuando declaras.</div>}
+                <div style={{ ...F.caption, marginTop: 6 }}>
+                  {tx("Gastos", "Expenses")} = {tx("gastos del mes", "monthly expenses")} {fm(m.gastos)} + {tx("cuotas de deudas", "loan payments")} {fm(m.cuotas)} + {co ? "declaración de renta" : tx("impuestos", "taxes")} {fm(co ? m.impuesto : m.impuesto + m.retencion)}
+                </div>
                 <div style={{ ...F.caption, marginTop: 6 }}>
                   {ev.length === 0
                     ? (mm === 1 ? tx("Arranca el año con todo lo que está activo.", "The year starts with everything that's active.") : tx(`Igual que ${mesL(mm - 1).toLowerCase()}: nada entra ni termina este mes.`, `Same as ${mesL(mm - 1)}: nothing starts or ends this month.`))
