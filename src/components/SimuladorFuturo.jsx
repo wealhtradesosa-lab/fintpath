@@ -840,6 +840,9 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                               <button type="button" onClick={() => quitarCambio(c.id)} style={{ background: "none", border: "none", color: C.accent, cursor: "pointer", fontSize: 12, padding: "2px 0", fontWeight: 600 }}>{tx("Usar el de hoy", "Use today's")}</button>
                             </div>
                           )}
+                          {f.ref && !clavesDeActivo.has(f.key) && (f.ref.activoId || f.ref.la || f.ref.link) && (
+                            <div style={{ ...F.caption, marginTop: 2 }}>{tx("Está conectado a un activo que no aparece en Patrimonio (quizá se borró o es una compra de «Próximos 10 años»). Puedes conectarlo a otro.", "Linked to an asset that isn't in Net worth.")}</div>
+                          )}
                           {/* 29-dic-2026: conectar a un activo desde aquí (se guarda en tus datos: Ingresos, Egresos o Deudas). */}
                           {onConectar && f.ref && f.origen !== "nuevo" && !clavesDeActivo.has(f.key) && activosAnio.length > 0 && (
                             conectando === f.key ? (

@@ -170,3 +170,12 @@ describe("El hilo de la plata (Santiago 29-dic: «vendí Cacadas en enero… le 
     expect(btg[3]).toBe(2e6);
   });
 });
+
+describe("Activo apagado del simulador (Santiago 29-dic: «local comercial… solo se le ve el ingreso, no se ve como activo»)", () => {
+  it("se muestra si tiene algo conectado; si no, no", () => {
+    const u = { ...user, inv: [{ id: "loc", n: "Local comercial", va: 437e6, sim: false }, { id: "x", n: "Otro apagado", va: 1, sim: false }], ingresos: [{ id: "rl", nombre: "Arriendo local", categoria: "Arriendo", m: 4e6, frecuencia: "mensual", activoId: "loc" }] };
+    const a = activosDelAnio(u, Y, construirBase(u));
+    expect(a.map((x) => [x.id, x.oculto])).toEqual([["loc", true]]);
+    expect(a[0].ligados.map((l) => l.nombre)).toEqual(["Arriendo local"]);
+  });
+});

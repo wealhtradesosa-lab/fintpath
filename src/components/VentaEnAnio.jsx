@@ -87,7 +87,7 @@ export default function VentaEnAnio({ activos = [], cfg = {}, año, deudas = [],
         </div>
         {v.estado === "sigue" && (
           <div style={{ marginTop: 6 }}>
-            <div style={F.caption}>{tx(`Vale hoy ${plata(v.valorHoy)}.`, `Worth ${plata(v.valorHoy)} today.`)}{c.noVende ? tx(` En Patrimonio está su venta en ${año}; en este escenario no lo vendes: su renta, sus gastos y su deuda siguen.`, ` Net worth has it sold in ${año}; in this scenario you keep it.`) : ""}</div>
+            <div style={F.caption}>{v.oculto ? tx("En Patrimonio está apagado del simulador (no suma a tu patrimonio aquí); se muestra porque tiene cosas conectadas. ", "Hidden from the simulator in Net worth; shown because it has linked items. ") : ""}{tx(`Vale hoy ${plata(v.valorHoy)}.`, `Worth ${plata(v.valorHoy)} today.`)}{c.noVende ? tx(` En Patrimonio está su venta en ${año}; en este escenario no lo vendes: su renta, sus gastos y su deuda siguen.`, ` Net worth has it sold in ${año}; in this scenario you keep it.`) : ""}</div>
             {!soloResumen && form && form.ventaId === v.id && form.tipo === "vender" && (
               <div style={{ marginTop: 10, padding: 12, borderRadius: R.md, border: `1px solid ${C.border}`, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
                 <label><div style={F.label}>{tx(`En qué mes de ${año}`, `Which month of ${año}`)}</div>

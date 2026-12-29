@@ -23,14 +23,14 @@ const mesDe = (v) => Math.min(12, Math.max(1, Math.round(num(v)) || 1));
  */
 export function activosDelAnio(user = {}, año, base = [], fx = () => 1, cfg = {}) {
   const Y = Number(año);
-  return (user.inv || [])
-    .filter((a) => a && a.sim !== false && a.id != null)
+  const todos = (user.inv || [])
+    .filter((a) => a && a.id != null)
     .map((a) => {
       const c = cfg[a.id] || {};
       const k = fx(a.moneda);
       const valorHoy = num(a.va) * k;
-      const vence = num(a.venceAnio) > 0 && Math.round(num(a.venceAnio)) === Y;
-      const ventaPatrimonio = !(num(a.venceAnio) > 0) && Math.round(num(a.ventaAnio)) === Y;
+      const vence = a.sim !== false && num(a.venceAnio) > 0 && Math.round(num(a.venceAnio)) === Y;
+      const ventaPatrimonio = a.sim !== false && !(num(a.venceAnio) > 0) && Math.round(num(a.ventaAnio)) === Y;
       const deEscenario = !!c.vende;
       const estado = c.noVende ? "sigue" : deEscenario || ventaPatrimonio ? "vende" : vence ? "vence" : "sigue";
       const origen = deEscenario ? "escenario" : ventaPatrimonio || vence ? "patrimonio" : null;
@@ -49,11 +49,16 @@ export function activosDelAnio(user = {}, año, base = [], fx = () => 1, cfg = {
       const costo = (num(a.costoFiscal) > 0 ? num(a.costoFiscal) : num(a.vc)) * k;
       const ganancia = estado === "vende" && costo > 0 ? Math.max(0, precio - costo) : null;
       return {
+        // 29-dic-2026 (Santiago: «veo un activo llamado local comercial y solo se le ve el ingreso, no se ve como activo»). Un
+        // activo apagado del simulador en Patrimonio igual se muestra si tiene renta, gastos o deudas conectadas.
+        oculto: a.sim === false,
         id: a.id, nombre: a.n || a.nombre || "Activo", estado, origen, mes, precio, conPrecio, valorHoy,
         deudas, pagoDeudas, ligados, disponible: Math.max(0, precio - pagoDeudas), costo, ganancia,
         impuestoGO: ganancia == null ? null : ganancia * TARIFA_GO,
       };
     });
+  // Lo apagado del simulador sin nada conectado no se muestra (no mueve nada en el año); con algo conectado, sí.
+  return todos.filter((a) => !a.oculto || a.ligados.length + a.deudas.length > 0);
 }
 
 /** Lo que vendes o vence ese año (las que mueven plata y apagan lo conectado). */
