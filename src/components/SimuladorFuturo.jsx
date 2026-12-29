@@ -40,6 +40,8 @@ import { montoDelMes, promedioMesActivo, getFrecuencia, getMonto, MESES, getMesA
 import { cuotaDeudaDelMes, retencionDelMes, Slider, FreedomBarLive } from "./SimuladorAvanzado";
 import { metricasPromedioAño } from "../lib/nivelVista.js";
 import { nivelLibertad } from "../lib/metrics.js";
+import { ventasDelAnio, aplicarVentas } from "../lib/ventaEnAnio.js";
+import VentaEnAnio from "./VentaEnAnio";
 
 // 3-nov-2026: cifras y meses según la región de la sesión (region.js). Colombia
 // sale igual que antes; EE. UU. con formato $1,234 / $2.5M y meses en el idioma.
@@ -484,7 +486,13 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
     return !b.vig?.termina;
   };
   const incluidosSet = useMemo(() => new Set(base.filter(incluido).map((b) => b.key)), [base, esc]);
-  const filasEsc = useMemo(() => aplicarCambios(base, cambios, año, incluidosSet), [base, cambios, año, incluidosSet]);
+  // 29-dic-2026 (Santiago: «en Patrimonio puse que un activo lo vendo en 2027… Año entrante debía mostrarme el saldo a favor
+  // y con ese saldo definir qué hacer»). Las ventas estimadas de este año y lo que el escenario decide con esa plata.
+  const ventas = useMemo(() => ventasDelAnio(user, año, base, (m) => aBase(m, user?.trm || 4200)), [user, año, base]);
+  const cfgVentas = useMemo(() => esc?.ventas || {}, [esc]);
+  const filasEsc = useMemo(() => aplicarVentas(aplicarCambios(base, cambios, año, incluidosSet), ventas, cfgVentas), [base, cambios, año, incluidosSet, ventas, cfgVentas]);
+  const deudasParaPagar = useMemo(() => base.filter((b) => b.kind === "deu" && incluidosSet.has(b.key)).map((b) => ({ key: b.key, nombre: b.nombre, saldo: (Number(b.ref?.mt) || 0) * aBase(b.ref?.moneda, user?.trm || 4200) })), [base, incluidosSet, user]);
+  const tarjetasVenta = (soloResumen) => <VentaEnAnio ventas={ventas} cfg={cfgVentas} año={año} deudas={deudasParaPagar} soloResumen={soloResumen} onChange={(v) => actualizar({ ventas: v, cambios })} />;
   const filas = filasEsc;
   // 10-dic-2026 (Santiago: "hacen lo mismo pero funcionan diferente; eso está confuso"). Un solo
   // mecanismo: el slider de cada fila ES «cambia desde enero» y se guarda en el escenario como un
@@ -737,6 +745,11 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                             <div style={F.caption}>
                               {f.capital > 0 && f.tasa > 0 ? <>Capital <b style={{ color: C.text }}>{fm(f.capital)}</b> × {fmtTasa(f.tasa)} {anualMensualTxt(f.tasaModo)} → </> : ""}
                               {pagoDe(f, año) ? f.supuesto : <>{tx(`${fm(f.montoTipico)}/mes · ${fm(anual)} en ${año}`, `${fm(f.montoTipico)}/mo · ${fm(anual)} in ${año}`)}{f.supuesto ? ` · ${f.supuesto}` : (f.meses.every((v) => v > 0) ? tx(" · todo el año", " · all year") : "")}</>}
+                            </div>
+                          )}
+                          {f.vendido && (
+                            <div style={{ marginTop: 4, display: "inline-flex", padding: "2px 10px", borderRadius: R.pill, background: Cα.warn15, color: C.warn, fontSize: 12, fontWeight: 700 }}>
+                              {f.vendido.pagada ? (f.vendido.mes <= 1 ? tx(`se paga con la venta de ${f.vendido.nombre}: no pagas cuota en ${año}`, `paid off with the sale of ${f.vendido.nombre}: no payments in ${año}`) : tx(`se paga con la venta de ${f.vendido.nombre}: su cuota sale hasta ${mesL(f.vendido.mes - 1).toLowerCase()}`, `paid off with the sale of ${f.vendido.nombre}: payments through ${mesL(f.vendido.mes - 1)}`)) : tx(`deja de contar desde ${mesL(f.vendido.mes).toLowerCase()}: vendes ${f.vendido.nombre}`, `stops from ${mesL(f.vendido.mes)}: you sell ${f.vendido.nombre}`)}
                             </div>
                           )}
                           {estado && (
@@ -1331,6 +1344,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           </div>
         </div>
 
+        {tarjetasVenta(true)}
+
         {/* ── 4 · El año completo ── */}
         <div style={card}>
           <Sec n={tx("4 · El año completo", "4 · The full year")} titulo={tx(`Lo que suma ${año} y a dónde llega tu patrimonio`, `${año} totals and where your net worth ends up`)} sub={tx("Los 12 meses del escenario sumados, comparados con tu vida de hoy llevada a un año completo.", "The scenario's 12 months added up, compared with your life today over a full year.")} />
@@ -1414,6 +1429,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         </>)}
 
         {paso === "ajustar" && (<>
+        {tarjetasVenta(false)}
         {/* ── Base: la vida de hoy ── */}
         <div style={card}>
           <Sec n={tx("A · Lo que tienes hoy", "A · What you have today")} titulo={tx(`¿Qué cuenta en ${año} y cuánto vale?`, `What counts in ${año} and how much?`)} sub={tx(`El interruptor dice si cuenta en ${año}. El slider dice cuánto vale al mes desde enero. Si cambia a mitad de año, usa «Cambia desde un mes», «Unos meses» o «Termina». Todo se guarda en este escenario; tus datos reales no se tocan.`, `The switch says whether it counts in ${año}. The slider says how much it is per month from January. If it changes mid-year, use "Changes from a month", "Some months" or "Ends". Everything is saved in this scenario; your real data isn't touched.`)} />
