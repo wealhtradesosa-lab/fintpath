@@ -3,7 +3,7 @@ import { useState, useMemo } from "react";
 import { fmtNumEs, fmtPctEs, fmtPlataEs } from "../lib/formato.js";
 import NumberInput from "./NumberInput";
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from "recharts";
-import { estimarImpuesto, UVT, DEFAULT_AG } from "../lib/taxCO.js";
+import { estimarImpuesto, UVT, DEFAULT_AG, topeArt336UVT } from "../lib/taxCO.js";
 import { textoSugerenciaPvAfc, textoTopePvAfc } from "../lib/sugerenciaPvAfc.js";
 import { adapterOwnerPlan, ahorroPvAfc, saldoResumen, etiquetaAG } from "../lib/ownerPlanAdapter.js";
 import { getFiscalWarnings } from "../lib/normalize.js";
@@ -468,7 +468,7 @@ function OwnerPlan({ owner, ingresos, gastos, inv, deu, trm, isJ, mb, componente
                 texto = "El ajuste automático sugiere aportes a pensión voluntaria + AFC hasta llenar el tope 40%. Estos aportes solo reducen la cédula laboral (salario + honorarios). Como tus ingresos son de capital/arrendamientos/dividendos, no hay base donde aplicar la estrategia.";
               } else {
                 titulo = "Ya aprovechas el máximo legal de deducciones";
-                texto = "Entre tus aportes obligatorios, exenta 25%, dependientes, intereses de vivienda, salud prepagada y pensión voluntaria ya capturada, llenaste el tope 40% / 1340 UVT (Art. 336 ET). No hay espacio adicional de ajuste automático. Si quieres reducir más, mira las recomendaciones estratégicas abajo.";
+                texto = "Entre tus aportes obligatorios, exenta 25%, dependientes, intereses de vivienda, salud prepagada y pensión voluntaria ya capturada, llenaste el tope 40% / " + topeArt336UVT(DEFAULT_AG).toLocaleString("es-CO") + " UVT (Art. 336 ET). No hay espacio adicional de ajuste automático. Si quieres reducir más, mira las recomendaciones estratégicas abajo.";
               }
 
               return (

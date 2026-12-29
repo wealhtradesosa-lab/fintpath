@@ -143,3 +143,11 @@ describe("Estimado 2027 desde la declaración 2026 (Ley 2646)", () => {
     expect(fila.impuesto).toBeCloseTo(0.10 * 4700 * uvt27, -2);
   });
 });
+
+import { uvtDependiente } from "../../src/lib/rentaDesdeDeclaracion.js";
+describe("Dependientes (Art. 336 num. 3)", () => {
+  it("72 UVT hasta AG 2026; 40 UVT desde AG 2027 (Ley 2646, art. 52)", () => {
+    expect(uvtDependiente(2026)).toBe(72);
+    expect(uvtDependiente(2027)).toBe(40);
+  });
+});

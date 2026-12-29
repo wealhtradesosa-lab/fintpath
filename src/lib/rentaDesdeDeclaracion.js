@@ -301,6 +301,9 @@ export function baseDesdeImpuesto241(imp, uvt, ag) {
   return lo;
 }
 export const impuesto241 = (base, uvt, ag) => Math.max(0, calcImpRenta(Math.max(0, base) / uvt, uvt, ag));
+// Deducción por dependiente (Art. 336 num. 3): 72 UVT hasta AG 2026; 40 UVT desde
+// AG 2027 (Ley 2646 de 2026, art. 52), hasta 4 dependientes, por fuera del tope.
+export const uvtDependiente = (ag) => (Number(ag) >= AG_DESDE_LEY_2646 ? 40 : 72);
 export function tarifaMarginal241(base, uvt, ag) {
   return tarifaMarginalArt241(base / uvt, ag);
 }
@@ -574,7 +577,7 @@ export function oportunidades(owner, e) {
     if (espacio > 3e6) ops.push({ id: "afc", titulo: "Aportes voluntarios a pensión o cuenta AFC", campo: "Cuánto aportarías antes del 31 de diciembre",
       sugerido: Math.round(Math.min(espacio, 0.3 * num(R.ingresosBrutos)) / 1e6) * 1e6,
       ahorro: (v) => Math.min(num(v), espacio, 0.3 * num(R.ingresosBrutos)) * t,
-      porque: `Aún te quedan unos ${mm(espacio)} de espacio en el tope de exentas y deducciones (40% o 1.340 UVT). Lo que aportes ahí deja de pagar renta a tu tarifa marginal del ${Math.round(t * 100)}%.`,
+      porque: `Aún te quedan unos ${mm(espacio)} de espacio en el tope de exentas y deducciones (40% o ${topeArt336UVT(e.anoEst).toLocaleString("es-CO")} UVT). Lo que aportes ahí deja de pagar renta a tu tarifa marginal del ${Math.round(t * 100)}%.`,
       norma: "Arts. 126-1, 126-4 y 336 del Estatuto Tributario", ojo: "La plata tiene reglas de permanencia: si la retiras antes, se devuelve el beneficio." });
     else ops.push({ id: "afc_info", info: true, titulo: "Aportes voluntarios a pensión o AFC: ya usas el tope",
       porque: `En ${e.ano} usaste ${mm(usado)} en exentas y deducciones y el tope de este año es ${mm(tope)}. Aportar más no te bajaría la renta: mira los beneficios que van por fuera del tope.`,
@@ -584,9 +587,9 @@ export function oportunidades(owner, e) {
       porque: `Va por fuera del tope. El 1% de lo que compres con factura electrónica a tu nombre (hasta 240 UVT, ${mm(240 * uvt)}) se resta de la base.`,
       norma: "Art. 336, numeral 5 (Ley 2277 de 2022)", ojo: "Pagadas con tarjeta, transferencia u otro medio electrónico, y que no las hayas restado ya como costo." });
     ops.push({ id: "dep", titulo: "Dependientes adicionales", campo: "Dependientes que no declaraste el año pasado (máx. 4)", entero: true,
-      ahorro: (v) => Math.min(4, num(v)) * 72 * uvt * t,
-      porque: `Cada dependiente resta 72 UVT (${mm(72 * uvt)}) por fuera del tope, además del 10% que ya pudiste tomar.`,
-      norma: "Art. 336, numeral 3 (Ley 2277 de 2022)", ojo: "Hijos menores o estudiando, padres o cónyuge que dependan económicamente de ti, con certificado." });
+      ahorro: (v) => Math.min(4, num(v)) * uvtDependiente(e.anoEst) * uvt * t,
+      porque: `Cada dependiente resta ${uvtDependiente(e.anoEst)} UVT (${mm(uvtDependiente(e.anoEst) * uvt)}) por fuera del tope, además del 10% que ya pudiste tomar.`,
+      norma: e.anoEst >= AG_DESDE_LEY_2646 ? "Art. 336, numeral 3 (Ley 2646 de 2026)" : "Art. 336, numeral 3 (Ley 2277 de 2022)", ojo: "Hijos menores o estudiando, padres o cónyuge que dependan económicamente de ti, con certificado." });
     ops.push({ id: "arr", titulo: "Costos de los arriendos o rentas de capital", campo: "Costos que no se restaron (predial, administración, intereses, mantenimiento)",
       ahorro: (v) => num(v) * t,
       porque: "Si recibes arriendos, sus costos se restan del ingreso. Suelen quedarse por fuera cuando los paga otra persona o no se guardan los soportes.",

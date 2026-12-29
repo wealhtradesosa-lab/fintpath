@@ -33,6 +33,9 @@ const POR_AÑO = {
   2026: { SALT_CAP: 40400, SALT_CAP_MFS: 20200, SALT_MAGI_THRESHOLD: 505000, SALT_MAGI_THRESHOLD_MFS: 252500,
           STUDENT_LOAN_PO_START: 85000, STUDENT_LOAN_PO_END: 100000, EDUCATOR_MAX: 350, SECTION_179_LIMIT: 2560000,
           MILEAGE_BUSINESS: 0.725, MILEAGE_MEDICAL: 0.205, MILEAGE_NOTICE: "IRS Notice 2026-10",
+          // 28-dic-2026: IRS Announcement 2026-11 (IRB 2026-29) subió el millaje para
+          // gastos desde el 1-jul-2026: negocio 76¢, médico y mudanza 23,5¢.
+          MILEAGE_BUSINESS_H2: 0.76, MILEAGE_MEDICAL_H2: 0.235, MILEAGE_H2_NOTICE: "IRS Announcement 2026-11",
           CHILD_TAX_CREDIT: 2200, CHILD_TAX_CREDIT_REFUND: 1700, EITC_MAX_3: 8231 },
   2027: { SALT_CAP: 40804, SALT_CAP_MFS: 20402, SALT_MAGI_THRESHOLD: 510050, SALT_MAGI_THRESHOLD_MFS: 255025,
           STUDENT_LOAN_PO_START: 90000, STUDENT_LOAN_PO_END: 105000, EDUCATOR_MAX: 350, SECTION_179_LIMIT: 2640000,
@@ -40,6 +43,16 @@ const POR_AÑO = {
           CHILD_TAX_CREDIT: 2300, CHILD_TAX_CREDIT_REFUND: 1800, EITC_MAX_3: 8496 }, // EITC: Rev. Proc. 2026-35 § 3.06
 };
 const Y = POR_AÑO[US_TAX_YEAR] || POR_AÑO[Math.max(...Object.keys(POR_AÑO).map(Number))];
+// Deducción por millaje de negocio. Si el año tiene tarifa de segundo semestre
+// (2026: Announcement 2026-11), las millas desde el 1-jul van a esa tarifa.
+export function deduccionMillaje(millas, millasH2 = 0, y = Y) {
+  const total = Math.max(0, Number(millas) || 0);
+  if (!y.MILEAGE_BUSINESS_H2) return total * y.MILEAGE_BUSINESS;
+  const h2 = Math.min(total, Math.max(0, Number(millasH2) || 0));
+  return (total - h2) * y.MILEAGE_BUSINESS + h2 * y.MILEAGE_BUSINESS_H2;
+}
+export const MILLAJE_POR_AÑO = POR_AÑO;
+
 const C = {
   STANDARD_DEDUCTION_SINGLE:  STANDARD_DEDUCTION.single,
   STANDARD_DEDUCTION_MFJ:     STANDARD_DEDUCTION.married_jointly,
@@ -179,7 +192,8 @@ const EMPTY_FORM = {
   // Schedule C business deductions
   businessExpenses:      0,  // Ordinary & necessary IRC § 162
   homeOfficeSqFt:        0,  // IRC § 280A — simplified $5/sqft, max 300
-  businessMiles:         0,  // IRS Notice 2026-10 — $0.725/mile
+  businessMiles:         0,  // tarifa del año fiscal (POR_AÑO.MILEAGE_BUSINESS)
+  businessMilesH2:       0,  // 2026: millas desde el 1-jul (Announcement 2026-11, $0.76)
   businessMeals:         0,  // IRC § 274 — 50% deductible
   section179:            0,  // IRC § 179 — immediate asset expensing
   professionalDev:       0,  // IRC § 162 — education maintaining skills
@@ -258,7 +272,7 @@ export default function ExpensesModuleUS({ gastos = {}, onUpdate, agi: agiProp =
   // ── Schedule C (Business) deductions ────────────────────────────────────
   const schedC = useMemo(() => {
     const homeOffice  = Math.min(form.homeOfficeSqFt, 300) * 5;   // simplified method
-    const mileage     = form.businessMiles * C.MILEAGE_BUSINESS;
+    const mileage     = deduccionMillaje(form.businessMiles, form.businessMilesH2);
     const meals       = form.businessMeals * 0.50;                 // 50% rule
     const s179        = Math.min(form.section179, C.SECTION_179_LIMIT);
     const profDev     = form.professionalDev;
@@ -578,7 +592,12 @@ export default function ExpensesModuleUS({ gastos = {}, onUpdate, agi: agiProp =
               hint={`IRC § 280A. Simplified method: $5/sq ft × up to 300 sq ft = max $1,500/yr. Must be used regularly and exclusively for business. Your deduction: ${fm(schedC.homeOffice)}.`} />
             <Field l="Business Miles (annual)" value={form.businessMiles}
               onChange={v=>sf("businessMiles",v)}
-              hint={`${Y.MILEAGE_NOTICE}: $${C.MILEAGE_BUSINESS}/mile for business (${US_TAX_YEAR}). Your deduction: ${fm(schedC.mileage)}. Keep a mileage log — IRS requires contemporaneous records.`} />
+              hint={Y.MILEAGE_BUSINESS_H2
+                ? `${Y.MILEAGE_NOTICE}: $${C.MILEAGE_BUSINESS}/mile Jan–Jun ${US_TAX_YEAR}; ${Y.MILEAGE_H2_NOTICE}: $${Y.MILEAGE_BUSINESS_H2}/mile from Jul 1. Your deduction: ${fm(schedC.mileage)}. Keep a mileage log — IRS requires contemporaneous records.`
+                : `${Y.MILEAGE_NOTICE}: $${C.MILEAGE_BUSINESS}/mile for business (${US_TAX_YEAR}). Your deduction: ${fm(schedC.mileage)}. Keep a mileage log — IRS requires contemporaneous records.`} />
+            {Y.MILEAGE_BUSINESS_H2 && <Field l={`Of those, miles driven on or after Jul 1, ${US_TAX_YEAR}`} value={form.businessMilesH2 || 0}
+              onChange={v=>sf("businessMilesH2",v)}
+              hint={`${Y.MILEAGE_H2_NOTICE}: these miles use $${Y.MILEAGE_BUSINESS_H2}/mile instead of $${C.MILEAGE_BUSINESS}. If you leave it at 0, all miles use $${C.MILEAGE_BUSINESS}.`} />}
             <Field l="Business Meals (total, before 50% limit)" value={form.businessMeals}
               onChange={v=>sf("businessMeals",v)}
               hint={`IRC § 274(n). 50% deductible. Must have business purpose and document: who, where, business discussed. Deductible: ${fm(schedC.meals)}. Entertainment is no longer deductible (TCJA 2017).`} />
@@ -593,7 +612,9 @@ export default function ExpensesModuleUS({ gastos = {}, onUpdate, agi: agiProp =
             <div style={{fontSize:12,fontWeight:700,color:T.or,marginBottom:12}}>Schedule C Deductions Summary</div>
             {schedC.bizExpenses > 0 && <DeductRow label={`Business Expenses (${fm(form.businessExpenses)}/mo × 12)`} amount={schedC.bizExpenses} irc="§ 162" />}
             {schedC.homeOffice  > 0 && <DeductRow label="Home Office (simplified method)"    amount={schedC.homeOffice}    irc="§ 280A" />}
-            {schedC.mileage     > 0 && <DeductRow label={`Mileage (${form.businessMiles.toLocaleString("en-US")} mi × $0.725)`} amount={schedC.mileage} irc="§ 162" />}
+            {schedC.mileage     > 0 && <DeductRow label={Y.MILEAGE_BUSINESS_H2 && form.businessMilesH2 > 0
+              ? `Mileage (${form.businessMiles.toLocaleString("en-US")} mi; ${Math.min(form.businessMiles, form.businessMilesH2).toLocaleString("en-US")} at $${Y.MILEAGE_BUSINESS_H2})`
+              : `Mileage (${form.businessMiles.toLocaleString("en-US")} mi × $${C.MILEAGE_BUSINESS})`} amount={schedC.mileage} irc="§ 162" />}
             {schedC.meals       > 0 && <DeductRow label="Business Meals (50% of total)"     amount={schedC.meals}         irc="§ 274(n)" />}
             {schedC.s179        > 0 && <DeductRow label="Section 179 Expensing"              amount={schedC.s179}          irc="§ 179" />}
             {schedC.profDev     > 0 && <DeductRow label="Professional Development"           amount={schedC.profDev}       irc="§ 162" />}
