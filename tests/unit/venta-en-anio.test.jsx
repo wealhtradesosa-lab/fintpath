@@ -58,6 +58,22 @@ describe("Venta estimada en el Año entrante", () => {
     expect(total(f, "ing")).toBe(total(filas0, "ing"));
     expect(total(f, "deu")).toBe(total(filas0, "deu"));
   });
+  it("Codex #262: si la venta no alcanza para la deuda conectada, la cuota sigue; un abono parcial tampoco la acaba", () => {
+    const u2 = { ...user, inv: [{ ...user.inv[0], ventaPrecio: 80e6 }] };
+    const b2 = construirBase(u2);
+    const v = ventasDelAnio(u2, Y, b2);
+    expect(v[0].deudas[0].pagada).toBe(false);
+    expect(v[0].disponible).toBe(80e6);
+    const f0 = aplicarCambios(b2, [], Y);
+    const lc = b2.find((b) => b.nombre === "Crédito local").key;
+    const f = aplicarVentas(f0, v, { cac: { usos: [{ id: "a", tipo: "deuda", ref: lc, monto: 50e6, saldo: 437e6 }] } });
+    expect(f.find((x) => x.nombre === "Hipoteca Cacadas").meses.every((m) => m > 0)).toBe(true);
+    expect(f.find((x) => x.key === lc).meses.every((m) => m > 0)).toBe(true);
+  });
+  it("Codex #262: el costo fiscal escrito en Patrimonio manda sobre el valor de compra", () => {
+    const u3 = { ...user, inv: [{ ...user.inv[0], costoFiscal: 700e6 }] };
+    expect(ventasDelAnio(u3, Y, construirBase(u3))[0].impuestoGO).toBeCloseTo(15e6, 0);
+  });
   it("la tarjeta muestra lo disponible, la ganancia ocasional estimada y qué hacer con la plata", () => {
     const v = ventasDelAnio(user, Y, base);
     const html = renderToStaticMarkup(React.createElement(VentaEnAnio, { ventas: v, cfg: {}, año: Y, deudas: [], onChange: () => {} }));

@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { tx, plata, nombreMes } from "../lib/region.js";
 import { C, F, R } from "../lib/designTokens";
-import { resumenUsos } from "../lib/ventaEnAnio.js";
+import { resumenUsos, pagaCompleta } from "../lib/ventaEnAnio.js";
 
 const uid = () => "uv_" + Math.random().toString(36).slice(2, 10);
 const num = (v) => { const x = Number(String(v ?? "").replace(/[^\d.-]/g, "")); return Number.isFinite(x) ? x : 0; };
@@ -26,7 +26,7 @@ export default function VentaEnAnio({ ventas = [], cfg = {}, año, deudas = [], 
   const guardarUso = () => {
     const f = form, c = cfg[f.ventaId] || {};
     const uso = f.tipo === "deuda"
-      ? { id: f.id || uid(), tipo: "deuda", ref: f.ref, nombre: (deudas.find((d) => d.key === f.ref) || {}).nombre || "", monto: num(f.monto) }
+      ? { id: f.id || uid(), tipo: "deuda", ref: f.ref, nombre: (deudas.find((d) => d.key === f.ref) || {}).nombre || "", monto: num(f.monto), saldo: (deudas.find((d) => d.key === f.ref) || {}).saldo || num(f.saldo) || undefined }
       : { id: f.id || uid(), tipo: "invierte", nombre: f.nombre || tx("Inversión nueva", "New investment"), monto: num(f.monto), renta: num(f.renta), cat: f.cat || "Rendimiento", rentaDesde: num(f.rentaDesde) || undefined };
     if (!(uso.monto > 0) || (uso.tipo === "deuda" && !uso.ref)) return;
     const usos = (c.usos || []).filter((u) => u.id !== uso.id);
@@ -53,12 +53,14 @@ export default function VentaEnAnio({ ventas = [], cfg = {}, año, deudas = [], 
         ) : (<>
           <div style={{ marginTop: 12 }}>
             {fila(v.conPrecio ? tx("Precio estimado de venta", "Estimated sale price") : tx("Lo que vale hoy (no escribiste precio de venta)", "What it's worth today (no sale price entered)"), plata(v.precio))}
-            {v.deudas.map((d) => fila(tx(`− Se paga ${d.nombre} (deuda de este activo, saldo de hoy)`, `− ${d.nombre} is paid off (this asset's debt, today's balance)`), plata(-Math.min(d.saldo, v.precio)), C.warn))}
+            {v.deudas.map((d) => (d.pagada
+              ? fila(tx(`− Se paga ${d.nombre} (deuda de este activo, saldo de hoy)`, `− ${d.nombre} is paid off (this asset's debt, today's balance)`), plata(-d.saldo), C.warn)
+              : fila(tx(`${d.nombre} (deuda de este activo): la venta no alcanza para pagarla completa; sigue con su cuota`, `${d.nombre} (this asset's debt): the sale doesn't cover it; its payment continues`), plata(d.saldo), C.danger)))}
             {fila(tx("Te queda disponible", "Available to you"), plata(v.disponible), C.ok, true)}
             {(c.usos || []).map((u) => (
               <div key={u.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "6px 0", borderTop: `1px solid ${C.border}` }}>
                 <span style={{ ...F.body, color: C.muted }}>
-                  {u.tipo === "deuda" ? tx(`− Pagas ${u.nombre}: su cuota deja de salir desde ${mesTxt(v.mes)}`, `− You pay off ${u.nombre}: its payment stops from ${nombreMes(v.mes)}`)
+                  {u.tipo === "deuda" ? (pagaCompleta(u) ? tx(`− Pagas ${u.nombre}: su cuota deja de salir desde ${mesTxt(v.mes)}`, `− You pay off ${u.nombre}: its payment stops from ${nombreMes(v.mes)}`) : tx(`− Abonas a ${u.nombre} (no la pagas completa: la cuota sigue igual)`, `− Partial payment to ${u.nombre} (not paid off: the payment stays the same)`))
                     : tx(`− ${u.nombre}${u.renta > 0 ? ` · te paga ${plata(u.renta)}/mes` : ""}`, `− ${u.nombre}${u.renta > 0 ? ` · pays you ${plata(u.renta)}/mo` : ""}`)}
                   {!soloResumen && <>{" "}<button type="button" onClick={() => setForm({ ventaId: v.id, ...u })} style={{ background: "none", border: "none", color: C.accent, cursor: "pointer", fontSize: 12, padding: "4px 2px" }}>{tx("Cambiar", "Edit")}</button>
                   <button type="button" onClick={() => quitarUso(v.id, u.id)} aria-label={tx(`Quitar ${u.nombre}`, `Remove ${u.nombre}`)} style={{ background: "none", border: "none", color: C.accent, cursor: "pointer", fontSize: 12, padding: "4px 2px" }}>{tx("Quitar", "Remove")}</button></>}
@@ -74,8 +76,8 @@ export default function VentaEnAnio({ ventas = [], cfg = {}, año, deudas = [], 
           </div>
           <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: R.md, border: `1px solid ${C.border}`, background: C.raised, ...F.caption, lineHeight: 1.5 }}>
             {v.ganancia != null
-              ? tx(`Ganancia ocasional estimada: (${plata(v.precio)} − lo que te costó ${plata(v.costo)}) × 15 % ≈ ${plata(v.impuestoGO)}. Se paga en la declaración de ${año} (en ${año + 1}). Es una estimación: el costo fiscal puede ser mayor (reajuste del Art. 73); valídalo con tu contador.`, `Estimated capital gains tax: (${plata(v.precio)} − cost ${plata(v.costo)}) × 15 % ≈ ${plata(v.impuestoGO)}, paid in the ${año} return (in ${año + 1}). Estimate only; check with your accountant.`)
-              : tx(`Sobre la ganancia de la venta pagarías ganancia ocasional (15 %) en la declaración de ${año}. Para estimarla escribe en Patrimonio lo que te costó. Valídalo con tu contador.`, `You'd pay capital gains tax (15 %) on the gain in the ${año} return. Enter the purchase cost in Net worth to estimate it.`)}
+              ? tx(`Ganancia ocasional estimada: (${plata(v.precio)} − costo fiscal ${plata(v.costo)}) × 15 % ≈ ${plata(v.impuestoGO)}. Se paga en la declaración de ${año} (en ${año + 1}). Es una estimación: el costo fiscal puede ser mayor (reajuste del Art. 73); valídalo con tu contador.`, `Estimated capital gains tax: (${plata(v.precio)} − cost ${plata(v.costo)}) × 15 % ≈ ${plata(v.impuestoGO)}, paid in the ${año} return (in ${año + 1}). Estimate only; check with your accountant.`)
+              : tx(`Sobre la ganancia de la venta pagarías ganancia ocasional (15 %) en la declaración de ${año}. Para estimarla escribe en Patrimonio el costo fiscal o el valor de compra. Valídalo con tu contador.`, `You'd pay capital gains tax (15 %) on the gain in the ${año} return. Enter the purchase cost in Net worth to estimate it.`)}
           </div>
           {!soloResumen && !enForm && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>

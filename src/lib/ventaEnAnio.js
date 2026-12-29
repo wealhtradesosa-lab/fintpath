@@ -28,10 +28,13 @@ export function ventasDelAnio(user = {}, año, base = [], fx = () => 1) {
       const precio = conPrecio ? num(a.ventaPrecio) : valorHoy;
       const deudas = base.filter((b) => b.kind === "deu" && b.ref && b.ref.la === a.id)
         .map((b) => ({ key: b.key, nombre: b.nombre, saldo: num(b.ref.mt) * fx(b.ref.moneda) }));
-      const saldoDeudas = deudas.reduce((s, d) => s + d.saldo, 0);
-      const pagoDeudas = Math.min(precio, saldoDeudas);
+      // Codex #262: una deuda solo se da por pagada (y su cuota deja de salir) si la venta alcanza para pagarla completa.
+      let resta = precio;
+      deudas.forEach((d) => { d.pagada = resta >= d.saldo - 1; if (d.pagada) resta -= d.saldo; });
+      const pagoDeudas = precio - resta;
       const ligados = base.filter((b) => b.kind !== "deu" && b.ref && b.ref.activoId === a.id).map((b) => ({ key: b.key, nombre: b.nombre, kind: b.kind }));
-      const costo = num(a.vc) * k;
+      // Codex #262: el costo fiscal escrito en Patrimonio manda; si no hay, el valor de compra.
+      const costo = (num(a.costoFiscal) > 0 ? num(a.costoFiscal) : num(a.vc)) * k;
       const ganancia = costo > 0 ? Math.max(0, precio - costo) : null;
       return {
         id: a.id, nombre: a.n || a.nombre || "Activo", mes: mesDe(a.ventaMes), precio, conPrecio, valorHoy,
@@ -39,6 +42,11 @@ export function ventasDelAnio(user = {}, año, base = [], fx = () => 1) {
         impuestoGO: ganancia == null ? null : ganancia * TARIFA_GO,
       };
     });
+}
+
+/** ¿El pago cubre todo el saldo de la deuda? (sin saldo guardado, se toma como pago completo) */
+export function pagaCompleta(u) {
+  return !(num(u.saldo) > 0) || num(u.monto) >= num(u.saldo) - 1;
 }
 
 /** Cuánto usaste de la plata de una venta y cuánto queda libre. */
@@ -63,9 +71,10 @@ export function aplicarVentas(filas = [], ventas = [], cfg = {}) {
     if (c.noVende) return;
     const motivo = { nombre: v.nombre, mes: v.mes };
     v.ligados.forEach((l) => corta(l.key, v.mes, motivo));
-    v.deudas.forEach((d) => corta(d.key, v.mes, { ...motivo, pagada: true }));
+    v.deudas.filter((d) => d.pagada).forEach((d) => corta(d.key, v.mes, { ...motivo, pagada: true }));
     (c.usos || []).forEach((u) => {
-      if (u.tipo === "deuda" && u.ref) corta(u.ref, v.mes, { ...motivo, pagada: true });
+      // Un abono menor que el saldo no acaba la deuda: la cuota sigue.
+      if (u.tipo === "deuda" && u.ref && pagaCompleta(u)) corta(u.ref, v.mes, { ...motivo, pagada: true });
       if (u.tipo === "invierte" && num(u.renta) > 0) {
         const desde = Math.min(12, Math.max(v.mes, Math.round(num(u.rentaDesde)) || v.mes + 1));
         if (desde > 12) return;
