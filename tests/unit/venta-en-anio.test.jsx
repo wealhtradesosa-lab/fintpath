@@ -124,3 +124,16 @@ describe("Venta estimada en el Año entrante", () => {
     expect(resumen).not.toContain("Pagar una deuda");
   });
 });
+
+import { montoUso, rentaUso } from "../../src/components/VentaEnAnio.jsx";
+describe("Qué haces con la plata: valor o porcentaje (Santiago 29-dic: «que separe por miles y permita poner valor o porcentaje»)", () => {
+  it("cuánto pones: en pesos (con puntos de miles) o en % de lo disponible", () => {
+    expect(montoUso({ monto: "800.000.000" }, 814e6)).toBe(800e6);
+    expect(montoUso({ montoModo: "pct", montoPct: "50" }, 814e6)).toBe(407e6);
+  });
+  it("la renta: valor al mes o % anual sobre lo que pones", () => {
+    expect(rentaUso({ renta: "4.000.000" }, 800e6)).toBe(4e6);
+    expect(rentaUso({ rentaModo: "pct", rentaPct: "12" }, 800e6)).toBe(8e6);
+    expect(rentaUso({ rentaModo: "pct", rentaPct: "10,5" }, 800e6)).toBe(7e6);
+  });
+});

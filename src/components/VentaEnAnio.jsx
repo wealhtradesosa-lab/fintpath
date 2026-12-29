@@ -10,7 +10,14 @@ import { C, F, R } from "../lib/designTokens";
 import { resumenUsos, pagaCompleta } from "../lib/ventaEnAnio.js";
 
 const uid = () => "uv_" + Math.random().toString(36).slice(2, 10);
-const num = (v) => { const x = Number(String(v ?? "").replace(/[^\d.-]/g, "")); return Number.isFinite(x) ? x : 0; };
+const num = (v) => { if (typeof v === "number") return Number.isFinite(v) ? v : 0; const x = Number(String(v ?? "").replace(/\D/g, "")); return Number.isFinite(x) ? x : 0; };
+// 29-dic-2026 (Santiago: «que separe por miles y que además permita poner valor o porcentaje»).
+const miles = (v) => { const d = String(v ?? "").replace(/\D/g, ""); return d ? Number(d).toLocaleString("es-CO") : ""; };
+const pctNum = (v) => { const x = Number(String(v ?? "").replace(",", ".").replace(/[^\d.]/g, "")); return Number.isFinite(x) ? x : 0; };
+/** Monto de un uso: en pesos, o en % de lo disponible. */
+export const montoUso = (f, disponible) => (f.montoModo === "pct" ? Math.round(disponible * pctNum(f.montoPct) / 100) : num(f.monto));
+/** Renta al mes: en pesos, o % de rentabilidad anual sobre lo que pones. */
+export const rentaUso = (f, monto) => (f.rentaModo === "pct" ? Math.round(monto * pctNum(f.rentaPct) / 100 / 12) : num(f.renta));
 const mesTxt = (m) => nombreMes(m).toLowerCase();
 
 export default function VentaEnAnio({ activos = [], cfg = {}, año, deudas = [], onChange, soloResumen = false }) {
@@ -31,12 +38,20 @@ export default function VentaEnAnio({ activos = [], cfg = {}, año, deudas = [],
     const f = form, c = cfg[f.ventaId] || {};
     const uso = f.tipo === "deuda"
       ? { id: f.id || uid(), tipo: "deuda", ref: f.ref, nombre: (deudas.find((d) => d.key === f.ref) || {}).nombre || "", monto: num(f.monto), saldo: (deudas.find((d) => d.key === f.ref) || {}).saldo || num(f.saldo) || undefined }
-      : { id: f.id || uid(), tipo: "invierte", nombre: f.nombre || tx("Inversión nueva", "New investment"), monto: num(f.monto), renta: num(f.renta), cat: f.cat || "Rendimiento", rentaDesde: num(f.rentaDesde) || undefined };
+      : (() => { const v = ventas.find((x) => x.id === f.ventaId) || {}; const monto = montoUso(f, v.disponible || 0); return { id: f.id || uid(), tipo: "invierte", nombre: f.nombre || tx("Inversión nueva", "New investment"), monto, renta: rentaUso(f, monto), rentaModo: f.rentaModo, rentaPct: f.rentaModo === "pct" ? pctNum(f.rentaPct) : undefined, montoModo: f.montoModo, montoPct: f.montoModo === "pct" ? pctNum(f.montoPct) : undefined, cat: f.cat || "Rendimiento", rentaDesde: num(f.rentaDesde) || undefined }; })();
     if (!(uso.monto > 0) || (uso.tipo === "deuda" && !uso.ref)) return;
     const usos = (c.usos || []).filter((u) => u.id !== uso.id);
     poner(f.ventaId, { usos: [...usos, uso] });
     setForm(null);
   };
+  const modo = (campo, a, b) => (
+    <span role="group" style={{ display: "inline-flex", gap: 4, textTransform: "none", letterSpacing: 0 }}>
+      {[["", a], ["pct", b]].map(([m, l]) => (
+        <button key={m || "v"} type="button" aria-pressed={(form?.[campo] || "") === m} onClick={() => setForm({ ...form, [campo]: m || undefined })}
+          style={{ fontSize: 11, padding: "2px 8px", borderRadius: R.pill, cursor: "pointer", border: `1px solid ${(form?.[campo] || "") === m ? C.text : C.border}`, background: (form?.[campo] || "") === m ? C.raised : "transparent", color: (form?.[campo] || "") === m ? C.text : C.muted, fontWeight: (form?.[campo] || "") === m ? 700 : 500 }}>{l}</button>
+      ))}
+    </span>
+  );
   const quitarUso = (vid, id) => poner(vid, { usos: ((cfg[vid] || {}).usos || []).filter((u) => u.id !== id) });
 
   const KIND = { ing: tx("ingreso", "income"), gas: tx("gasto", "expense") };
@@ -81,7 +96,7 @@ export default function VentaEnAnio({ activos = [], cfg = {}, año, deudas = [],
                   <select style={input} value={form.mes} onChange={(e) => setForm({ ...form, mes: Number(e.target.value) })}>
                     {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <option key={m} value={m}>{nombreMes(m)}</option>)}
                   </select></label>
-                <label><div style={F.label}>{tx("Precio estimado de venta", "Estimated sale price")}</div><input style={input} inputMode="numeric" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} /></label>
+                <label><div style={F.label}>{tx("Precio estimado de venta", "Estimated sale price")}</div><input style={input} inputMode="numeric" value={miles(form.precio)} onChange={(e) => setForm({ ...form, precio: e.target.value.replace(/\D/g, "") })} /></label>
                 <div style={{ ...F.caption, gridColumn: "1 / -1" }}>{tx("Desde ese mes se apagan solos su renta, sus gastos y su deuda conectados. Solo en este escenario: Patrimonio no cambia.", "From that month its linked income, expenses and debt turn off. Only in this scenario.")}</div>
                 <div style={{ display: "flex", gap: 8 }}>
                   <button type="button" style={btn(true)} onClick={venderAqui}>{tx("Vender en este escenario", "Sell in this scenario")}</button>
@@ -137,12 +152,22 @@ export default function VentaEnAnio({ activos = [], cfg = {}, año, deudas = [],
                     <option value="">{tx("Elige una deuda", "Choose a debt")}</option>
                     {deudasLibres.map((d) => <option key={d.key} value={d.key}>{d.nombre} · {tx("saldo", "balance")} {plata(d.saldo)}</option>)}
                   </select></label>
-                <label><div style={F.label}>{tx("Cuánto pagas (saldo de hoy)", "How much (today's balance)")}</div><input style={input} inputMode="numeric" value={form.monto} onChange={(e) => setForm({ ...form, monto: e.target.value })} /></label>
+                <label><div style={F.label}>{tx("Cuánto pagas (saldo de hoy)", "How much (today's balance)")}</div><input style={input} inputMode="numeric" value={miles(form.monto)} onChange={(e) => setForm({ ...form, monto: e.target.value.replace(/\D/g, "") })} /></label>
               </>) : (<>
                 <label><div style={F.label}>{tx("¿En qué? (nombre)", "In what? (name)")}</div><input style={input} placeholder={tx("Ej.: construir la bodega", "E.g.: build the warehouse")} value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} /></label>
-                <label><div style={F.label}>{tx("Cuánto pones", "How much")}</div><input style={input} inputMode="numeric" value={form.monto} onChange={(e) => setForm({ ...form, monto: e.target.value })} /></label>
-                <label><div style={F.label}>{tx("¿Te paga una renta al mes? (opcional)", "Monthly income from it? (optional)")}</div><input style={input} inputMode="numeric" value={form.renta} onChange={(e) => setForm({ ...form, renta: e.target.value })} /></label>
-                {num(form.renta) > 0 && (<>
+                <div><div style={{ ...F.label, display: "flex", justifyContent: "space-between", gap: 8 }}>{tx("Cuánto pones", "How much")}{modo("montoModo", tx("Valor", "Amount"), tx("% de lo disponible", "% of available"))}</div>
+                  {form.montoModo === "pct"
+                    ? <><input style={input} inputMode="decimal" placeholder="Ej.: 50" value={form.montoPct ?? ""} onChange={(e) => setForm({ ...form, montoPct: e.target.value })} aria-label={tx("Porcentaje de lo disponible", "Percent of available")} />
+                      <div style={{ ...F.caption, marginTop: 4 }}>{pctNum(form.montoPct)} % × {plata(v.disponible)} = <b style={{ color: C.text }}>{plata(montoUso(form, v.disponible))}</b></div></>
+                    : <input style={input} inputMode="numeric" placeholder="Ej.: 350.000.000" value={miles(form.monto)} onChange={(e) => setForm({ ...form, monto: e.target.value.replace(/\D/g, "") })} />}
+                </div>
+                <div><div style={{ ...F.label, display: "flex", justifyContent: "space-between", gap: 8 }}>{tx("¿Te paga una renta? (opcional)", "Does it pay you? (optional)")}{modo("rentaModo", tx("Valor al mes", "Monthly amount"), tx("% anual", "% yearly"))}</div>
+                  {form.rentaModo === "pct"
+                    ? <><input style={input} inputMode="decimal" placeholder="Ej.: 12" value={form.rentaPct ?? ""} onChange={(e) => setForm({ ...form, rentaPct: e.target.value })} aria-label={tx("Rentabilidad anual en %", "Yearly return %")} />
+                      <div style={{ ...F.caption, marginTop: 4 }}>{plata(montoUso(form, v.disponible))} × {pctNum(form.rentaPct)} % ÷ 12 = <b style={{ color: C.text }}>{plata(rentaUso(form, montoUso(form, v.disponible)))}{tx("/mes", "/mo")}</b></div></>
+                    : <input style={input} inputMode="numeric" placeholder="Ej.: 4.000.000" value={miles(form.renta)} onChange={(e) => setForm({ ...form, renta: e.target.value.replace(/\D/g, "") })} />}
+                </div>
+                {rentaUso(form, montoUso(form, v.disponible)) > 0 && (<>
                   <label><div style={F.label}>{tx("¿Qué tipo de renta?", "Income type")}</div>
                     <select style={input} value={form.cat} onChange={(e) => setForm({ ...form, cat: e.target.value })}>
                       <option value="Rendimiento">{tx("Rendimientos", "Returns")}</option>
