@@ -1,6 +1,6 @@
-// 30-dic-2026 (Santiago, con captura de Deudas: «¿por qué me carga que la Ford debe 81 MM si ya se pagó esa deuda?… vea que
-// sí está pagada en dic… es un bug»). «Crédito de Consumo Sufi» tenía la marca «✓ Pagada · diciembre» y conservaba escrito su
-// saldo viejo ($81.647.916): Año entrante la contaba viva y la descontaba de la venta de la Ford Ranger.
+// 30-dic-2026 (Santiago, con captura de Deudas: «ya se pagó esa deuda… vea que sí está pagada en dic… es un bug»). Una deuda
+// tenía la marca «✓ Pagada · diciembre» y conservaba escrito su saldo viejo: Año entrante la contaba viva y la descontaba de la
+// venta de su activo. Los nombres y las cifras de estas pruebas son inventados.
 // Regla (src/lib/deudaPagada.js): una deuda marcada como pagada no debe nada y no vuelve a contar después del año del pago.
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -14,10 +14,10 @@ import { conexionesActivo } from "../../src/lib/conexionesActivo.js";
 import { activosDelAnio } from "../../src/lib/ventaEnAnio.js";
 import { calcularBase } from "../../src/lib/metrics.js";
 
-// Tal como estaba en sus datos: pagada en diciembre de 2026, con el saldo viejo todavía escrito y sin año en la marca.
-const sufi = { id: "sufi", n: "Crédito de Consumo Sufi", tp: "vehiculo", mt: 81_647_916, pg: 4_410_128, ts: 23, la: "ford", owner: "own_1", pagada: true, pagadaMes: 12, pagadaEl: "2026-12-10", hastaMes: 12 };
-// Otra pagada antes, bien guardada (saldo en 0), pero sin año: «carro mani», pagada en noviembre.
-const mani = { id: "mani", n: "carro mani", tp: "vehiculo", mt: 0, pg: 3_000_000, ts: 18, pagada: true, pagadaMes: 11, pagadaEl: "2026-11-12", hastaMes: 11 };
+// Como quedaba guardada: pagada en diciembre de 2026, con el saldo viejo todavía escrito y sin año en la marca.
+const credito = { id: "cred", n: "Crédito de la camioneta", tp: "vehiculo", mt: 83_250_000, pg: 4_150_000, ts: 21, la: "cam", owner: "own_1", pagada: true, pagadaMes: 12, pagadaEl: "2026-12-15", hastaMes: 12 };
+// Otra pagada antes, bien guardada (saldo en 0), pero sin año: pagada en noviembre.
+const carro = { id: "carro", n: "Crédito del carro", tp: "vehiculo", mt: 0, pg: 3_000_000, ts: 18, pagada: true, pagadaMes: 11, pagadaEl: "2026-11-20", hastaMes: 11 };
 const viva = { id: "hip", n: "Hipoteca", tp: "mortgage", mt: 300e6, pg: 5e6, ts: 12 };
 const cuotas = (d, año) => Array.from({ length: 12 }, (_, i) => cuotaDeudaDelMes(d, d.pg, año, i + 1, 4200));
 
@@ -25,31 +25,31 @@ describe("en qué año se pagó una deuda", () => {
   it("sale del año guardado al marcarla; si no, del abono que la dejó en cero; si no, de la fecha en que se marcó", () => {
     expect(anioEnQueSePago({ pagada: true, pagadaAnio: 2025, pagadaEl: "2026-01-03" })).toBe(2025);
     expect(anioEnQueSePago({ pagada: true, pagadaMes: 12, pagadaEl: "2027-01-05", abonos: [{ año: 2026, mes: 12, monto: 10e6, saldoDespues: 0 }] })).toBe(2026);
-    expect(anioEnQueSePago(sufi)).toBe(2026);
+    expect(anioEnQueSePago(credito)).toBe(2026);
   });
   it("un abono que no la dejó en cero (o sin ese dato) no dice el año", () => {
-    expect(anioEnQueSePago({ pagada: true, pagadaMes: 12, pagadaEl: "2026-12-10", abonos: [{ año: 2025, mes: 12, monto: 5e6, saldoDespues: 40e6 }, { año: 2024, mes: 12, monto: 5e6 }] })).toBe(2026);
+    expect(anioEnQueSePago({ pagada: true, pagadaMes: 12, pagadaEl: "2026-12-15", abonos: [{ año: 2025, mes: 12, monto: 5e6, saldoDespues: 40e6 }, { año: 2024, mes: 12, monto: 5e6 }] })).toBe(2026);
   });
   it("sin marca de pagada, o sin fecha, no hay año", () => {
     expect(anioEnQueSePago(viva)).toBeNull();
     expect(anioEnQueSePago({ pagada: true, pagadaMes: 4 })).toBeNull();
     expect(anioEnQueSePago(null)).toBeNull();
-    expect(estaPagada(sufi)).toBe(true);
+    expect(estaPagada(credito)).toBe(true);
     expect(estaPagada(viva)).toBe(false);
   });
 });
 
 describe("una deuda pagada queda sin saldo y cerrada en el año del pago", () => {
   it("la que conservó su saldo viejo queda en 0; el saldo que tenía se guarda aparte", () => {
-    const [d] = cerrarDeudasPagadas([sufi]);
+    const [d] = cerrarDeudasPagadas([credito]);
     expect(d.mt).toBe(0);
-    expect(d.saldoAlPagar).toBe(81_647_916);
+    expect(d.saldoAlPagar).toBe(83_250_000);
     expect(d.hastaAnio).toBe(2026);
     // Lo demás no se toca: sigue siendo la misma deuda, con su marca, su cuota y su activo.
-    expect(d).toMatchObject({ id: "sufi", pagada: true, pagadaMes: 12, pagadaEl: "2026-12-10", hastaMes: 12, pg: 4_410_128, la: "ford" });
+    expect(d).toMatchObject({ id: "cred", pagada: true, pagadaMes: 12, pagadaEl: "2026-12-15", hastaMes: 12, pg: 4_150_000, la: "cam" });
   });
   it("la que ya estaba en 0 solo recibe el año", () => {
-    const [d] = cerrarDeudasPagadas([mani]);
+    const [d] = cerrarDeudasPagadas([carro]);
     expect(d.mt).toBe(0);
     expect(d.saldoAlPagar).toBeUndefined();
     expect(d.hastaAnio).toBe(2026);
@@ -57,18 +57,18 @@ describe("una deuda pagada queda sin saldo y cerrada en el año del pago", () =>
   it("las que no están pagadas no se tocan, y si no hay nada que corregir devuelve la misma lista", () => {
     const lista = [viva, { ...viva, id: "otra", sim: false }];
     expect(cerrarDeudasPagadas(lista)).toBe(lista);
-    const arreglada = cerrarDeudasPagadas([viva, sufi, mani]);
+    const arreglada = cerrarDeudasPagadas([viva, credito, carro]);
     expect(arreglada[0]).toBe(viva);
     // Ya corregida, otra pasada no cambia nada (no dispara guardados de más).
     expect(cerrarDeudasPagadas(arreglada)).toBe(arreglada);
   });
   it("si ya traía un saldo guardado aparte, no se pisa", () => {
-    const [d] = cerrarDeudasPagadas([{ ...sufi, mt: 5e6, saldoAlPagar: 81_647_916 }]);
+    const [d] = cerrarDeudasPagadas([{ ...credito, mt: 5e6, saldoAlPagar: 83_250_000 }]);
     expect(d.mt).toBe(0);
-    expect(d.saldoAlPagar).toBe(81_647_916);
+    expect(d.saldoAlPagar).toBe(83_250_000);
   });
   it("una fecha de fin que tenía de antes se reemplaza por el año en que se pagó", () => {
-    expect(cerrarDeudasPagadas([{ ...mani, hastaAnio: 2030 }])[0].hastaAnio).toBe(2026);
+    expect(cerrarDeudasPagadas([{ ...carro, hastaAnio: 2030 }])[0].hastaAnio).toBe(2026);
   });
   it("sin año conocido solo se quita el saldo; lo que no es una lista se devuelve igual", () => {
     const [d] = cerrarDeudasPagadas([{ id: "x", mt: 9e6, pg: 1e6, pagada: true, pagadaMes: 3 }]);
@@ -96,29 +96,29 @@ describe("«Marcar pagada» guarda el mes y el año del último pago", () => {
 describe("al cambiar de año, la cuota de una deuda pagada no vuelve", () => {
   it("antes: «pagada en noviembre» sin año volvía a cobrar de enero a noviembre del año siguiente", () => {
     // Esto es lo que hacía la cuenta del simulador y del mes a mes con los datos tal como estaban.
-    expect(cuotas(mani, 2027).slice(0, 11).every((v) => v === 3_000_000)).toBe(true);
-    expect(cuotas(sufi, 2027).every((v) => v === 4_410_128)).toBe(true);
+    expect(cuotas(carro, 2027).slice(0, 11).every((v) => v === 3_000_000)).toBe(true);
+    expect(cuotas(credito, 2027).every((v) => v === 4_150_000)).toBe(true);
   });
   it("ahora: en el año del pago cuenta hasta su mes; en los años siguientes, nunca", () => {
-    const [s, m] = cerrarDeudasPagadas([sufi, mani]);
+    const [s, m] = cerrarDeudasPagadas([credito, carro]);
     // 2026 es su historia: se pagó hasta ese mes.
     expect(cuotas(m, 2026)).toEqual([...Array(11).fill(3_000_000), 0]);
-    expect(cuotas(s, 2026)).toEqual(Array(12).fill(4_410_128));
+    expect(cuotas(s, 2026)).toEqual(Array(12).fill(4_150_000));
     // 2027 y después: nada.
     [2027, 2028, 2035].forEach((año) => {
       expect(cuotas(m, año)).toEqual(Array(12).fill(0));
       expect(cuotas(s, año)).toEqual(Array(12).fill(0));
     });
     // Los años anteriores al pago no cambian (todavía se pagaba).
-    expect(cuotas(s, 2025)).toEqual(Array(12).fill(4_410_128));
+    expect(cuotas(s, 2025)).toEqual(Array(12).fill(4_150_000));
     // El motor de montos da lo mismo (lo usan el promedio y el total del año).
     expect(montoDelMes({ ...m, mensual: m.pg }, 2027, 3)).toBe(0);
     expect(montoDelMes({ ...m, mensual: m.pg }, 2026, 3)).toBe(3_000_000);
   });
   it("en las listas: el año en que se pagó todavía sale (como terminada); desde el año siguiente, no", () => {
-    expect(pagadaAntesDe(mani, 2026)).toBe(false);
-    expect(pagadaAntesDe(mani, 2027)).toBe(true);
-    expect(pagadaAntesDe(mani, 2025)).toBe(false);
+    expect(pagadaAntesDe(carro, 2026)).toBe(false);
+    expect(pagadaAntesDe(carro, 2027)).toBe(true);
+    expect(pagadaAntesDe(carro, 2025)).toBe(false);
     // Una deuda viva, o una pagada sin año conocido, sigue en la lista.
     expect(pagadaAntesDe(viva, 2030)).toBe(false);
     expect(pagadaAntesDe({ pagada: true, pagadaMes: 4 }, 2030)).toBe(false);
@@ -146,34 +146,34 @@ describe("el nivel de libertad del Dashboard tampoco vuelve a cobrar una deuda p
   const mes = (deu, anio, m) => calcularBase(datos(deu), { base: "mes", anio, mes: m });
   it("antes: en cualquier año siguiente volvía a cobrar la cuota de enero al mes del pago", () => {
     // Con los datos tal como estaban (sin año en la marca): marzo de 2027 cobraba las dos deudas ya pagadas.
-    expect(mes([sufi, mani], 2027, 3).sd).toBe(7_410_128);
+    expect(mes([credito, carro], 2027, 3).sd).toBe(7_150_000);
   });
   it("ahora: en el año del pago cuenta hasta su mes; al año siguiente, ningún mes", () => {
-    const pagadas = cerrarDeudasPagadas([sufi, mani]);
-    expect(mes(pagadas, 2026, 6).sd).toBe(7_410_128);
-    expect(mes(pagadas, 2026, 12).sd).toBe(4_410_128);
+    const pagadas = cerrarDeudasPagadas([credito, carro]);
+    expect(mes(pagadas, 2026, 6).sd).toBe(7_150_000);
+    expect(mes(pagadas, 2026, 12).sd).toBe(4_150_000);
     [1, 3, 6, 11, 12].forEach((m) => expect(mes(pagadas, 2027, m).sd).toBe(0));
     // Una deuda viva sigue contando igual en los dos años.
     expect(mes([viva], 2027, 3).sd).toBe(5e6);
     expect(mes([...pagadas, viva], 2027, 3).sd).toBe(5e6);
   });
   it("dejar el saldo en 0 no cambia el resultado del año del pago: el interés se sigue partiendo con el saldo que tenía", () => {
-    const antes = mes([sufi], 2026, 12);                         // como estaba: con el saldo viejo escrito
-    const ahora = mes(cerrarDeudasPagadas([sufi]), 2026, 12);    // corregida: saldo 0, saldoAlPagar 81.647.916
+    const antes = mes([credito], 2026, 12);                         // como estaba: con el saldo viejo escrito
+    const ahora = mes(cerrarDeudasPagadas([credito]), 2026, 12);    // corregida: saldo 0, saldoAlPagar 83.250.000
     expect(ahora.sd).toBe(antes.sd);
     expect(ahora.ob).toBeCloseTo(antes.ob, 0);
     expect(ahora.obCaja).toBeCloseTo(antes.obCaja, 0);
     // Y no toda la cuota es interés (eso pasaría si el saldo se perdiera).
-    expect(ahora.ob).toBeLessThan(4_410_128);
+    expect(ahora.ob).toBeLessThan(4_150_000);
   });
 });
 
-describe("Año entrante: una deuda pagada no existe, aunque conserve escrito un saldo (el caso de la Ford Ranger)", () => {
+describe("Año entrante: una deuda pagada no existe, aunque conserve escrito un saldo (pagada, con su activo apagado y vendido)", () => {
   const Y = new Date().getFullYear() + 1;
   const user = {
     trm: 4200, owners: [{ id: "own_1", name: "Santiago", type: "natural" }],
-    inv: [{ id: "ford", n: "FORD RANGER", tp: "Vehículo", va: 220e6, sim: false }, { id: "volvo", n: "VOLVO E60", tp: "Vehículo", va: 190e6 }],
-    deudas: [sufi, mani, { ...viva, la: "volvo" }],
+    inv: [{ id: "cam", n: "CAMIONETA", tp: "Vehículo", va: 170e6, sim: false }, { id: "auto", n: "AUTOMÓVIL", tp: "Vehículo", va: 190e6 }],
+    deudas: [credito, carro, { ...viva, la: "auto" }],
     ingresos: [], gastos: {},
   };
   const base = construirBase(user);
@@ -181,49 +181,49 @@ describe("Año entrante: una deuda pagada no existe, aunque conserve escrito un 
     expect(base.map((b) => b.nombre)).toEqual(["Hipoteca"]);
   });
   it("la venta de su activo no la paga: queda todo el precio como capital disponible", () => {
-    const activos = activosDelAnio(user, Y, base, () => 1, { ford: { vende: true, mes: 1, precio: 200e6 } });
-    const ford = activos.find((a) => a.id === "ford");
-    // La Ford sigue en la lista si se vende en el escenario, pero ya sin deuda conectada.
-    expect(ford).toMatchObject({ estado: "vende", mes: 1, precio: 200e6, pagoDeudas: 0, disponible: 200e6 });
-    expect(ford.deudas).toEqual([]);
-    // Antes: $200.000.000 − $81.647.916 = $118.352.084.
-    expect(ford.disponible).not.toBe(118_352_084);
+    const activos = activosDelAnio(user, Y, base, () => 1, { cam: { vende: true, mes: 1, precio: 150e6 } });
+    const camioneta = activos.find((a) => a.id === "cam");
+    // La camioneta sigue en la lista si se vende en el escenario, pero ya sin deuda conectada.
+    expect(camioneta).toMatchObject({ estado: "vende", mes: 1, precio: 150e6, pagoDeudas: 0, disponible: 150e6 });
+    expect(camioneta.deudas).toEqual([]);
+    // Antes: $150.000.000 − $83.250.000 = $66.750.000.
+    expect(camioneta.disponible).not.toBe(66_750_000);
   });
   it("una deuda viva conectada a otro activo sigue igual: la venta sí la paga", () => {
-    const activos = activosDelAnio(user, Y, base, () => 1, { volvo: { vende: true, mes: 3, precio: 400e6 } });
-    expect(activos.find((a) => a.id === "volvo")).toMatchObject({ pagoDeudas: 300e6, disponible: 100e6 });
+    const activos = activosDelAnio(user, Y, base, () => 1, { auto: { vende: true, mes: 3, precio: 400e6 } });
+    expect(activos.find((a) => a.id === "auto")).toMatchObject({ pagoDeudas: 300e6, disponible: 100e6 });
   });
 });
 
 describe("Año entrante compara con «hoy»: las cuotas que sí pagaste este año siguen contando en «hoy»", () => {
-  const u = { trm: 4200, deudas: cerrarDeudasPagadas([sufi, mani, viva]) };
+  const u = { trm: 4200, deudas: cerrarDeudasPagadas([credito, carro, viva]) };
   it("la deuda pagada sale de la base del año entrante, pero sus cuotas reales del año en curso quedan en «hoy»", () => {
     expect(construirBase({ ...u, ingresos: [], gastos: {} }).map((b) => b.nombre)).toEqual(["Hipoteca"]);
     const hoy = deudasPagadasHoy(u, 2026);
-    expect(hoy.map((f) => f.nombre)).toEqual(["Crédito de Consumo Sufi", "carro mani"]);
-    expect(hoy[0]).toMatchObject({ kind: "deu", origen: "hoy", meses: Array(12).fill(4_410_128) });
+    expect(hoy.map((f) => f.nombre)).toEqual(["Crédito de la camioneta", "Crédito del carro"]);
+    expect(hoy[0]).toMatchObject({ kind: "deu", origen: "hoy", meses: Array(12).fill(4_150_000) });
     expect(hoy[1].meses).toEqual([...Array(11).fill(3_000_000), 0]);
     // Para el impuesto de hoy, el saldo que tenía cuando la pagó (no 0).
-    expect(hoy[0].ref.mt).toBe(81_647_916);
+    expect(hoy[0].ref.mt).toBe(83_250_000);
   });
   it("al año siguiente ya no pesan en «hoy», y una deuda pagada apagada no cuenta", () => {
     expect(deudasPagadasHoy(u, 2027)).toEqual([]);
-    expect(deudasPagadasHoy({ trm: 4200, deudas: cerrarDeudasPagadas([{ ...sufi, sim: false }]) }, 2026)).toEqual([]);
+    expect(deudasPagadasHoy({ trm: 4200, deudas: cerrarDeudasPagadas([{ ...credito, sim: false }]) }, 2026)).toEqual([]);
     expect(deudasPagadasHoy({ trm: 4200, deudas: [viva] }, 2026)).toEqual([]);
   });
 });
 
 describe("las demás pantallas que leían la cuota escrita tampoco cuentan una deuda pagada", () => {
-  const user = { trm: 4200, inv: [{ id: "ford", n: "FORD RANGER", va: 220e6 }], deu: cerrarDeudasPagadas([sufi, { ...viva, la: "ford" }]), ingresos: [], gas: {} };
-  it("Ecosistema y la tabla de Próximos 10 años (mapaConexiones): la Ford ya no carga la cuota de la deuda pagada", () => {
+  const user = { trm: 4200, inv: [{ id: "cam", n: "CAMIONETA", va: 170e6 }], deu: cerrarDeudasPagadas([credito, { ...viva, la: "cam" }]), ingresos: [], gas: {} };
+  it("Ecosistema y la tabla de Próximos 10 años (mapaConexiones): la camioneta ya no carga la cuota de la deuda pagada", () => {
     const m = mapaConexiones(user);
     expect(m.deudas.map((d) => d.nombre)).toEqual(["Hipoteca"]);
-    expect(m.activos.ford.deudas.map((d) => d.nombre)).toEqual(["Hipoteca"]);
+    expect(m.activos.cam.deudas.map((d) => d.nombre)).toEqual(["Hipoteca"]);
     // La posición de cada deuda en tus datos no cambia (se usa para conectarla).
     expect(m.deudas[0].k).toBe(1);
   });
   it("la ficha del activo en Patrimonio (conexionesActivo) no lista la deuda pagada", () => {
-    expect(conexionesActivo(user, user.deu, "ford").deudas.map((d) => d.nombre)).toEqual(["Hipoteca"]);
+    expect(conexionesActivo(user, user.deu, "cam").deudas.map((d) => d.nombre)).toEqual(["Hipoteca"]);
   });
   it("el reporte en PDF, la ficha del activo y su calculadora de renta la dejan por fuera", () => {
     const app = readFileSync(new URL("../../src/App.jsx", import.meta.url), "utf8");
@@ -237,7 +237,7 @@ describe("quitar un abono viejo de una deuda que después se marcó como pagada"
   it("la deuda sigue pagada y en $0; solo cambia cuánto debía cuando se pagó", () => {
     const conAbono = registrarAbono({ ...viva, mt: 100e6 }, { año: 2026, mes: 6, monto: 20e6, hoy: new Date("2026-06-10T12:00:00Z") });
     expect(conAbono.mt).toBe(80e6);
-    const pagada = marcarPagada(conAbono, 12, 2026, new Date("2026-12-10T12:00:00Z"));
+    const pagada = marcarPagada(conAbono, 12, 2026, new Date("2026-12-15T12:00:00Z"));
     expect(pagada).toMatchObject({ mt: 0, saldoAlPagar: 80e6, pagada: true });
     const sinAbono = eliminarAbono(pagada, pagada.abonos[0].id);
     expect(sinAbono).toMatchObject({ pagada: true, pagadaMes: 12, pagadaAnio: 2026, hastaAnio: 2026, mt: 0, saldoAlPagar: 100e6 });
@@ -271,9 +271,9 @@ describe("la regla vale en toda la aplicación, no solo en Año entrante", () =>
 describe("al cargar la cuenta, los datos que quedaron a medias se corrigen solos", async () => {
   const { _sanitize } = await import("../../src/App.jsx");
   it("su caso: «pagada en diciembre» con el saldo viejo escrito queda en $0 y cerrada en 2026; las demás deudas no cambian", () => {
-    const d = _sanitize({ deu: [{ ...sufi }, { ...mani }, { ...viva }] });
-    expect(d.deu[0]).toMatchObject({ n: "Crédito de Consumo Sufi", pagada: true, pagadaMes: 12, mt: 0, saldoAlPagar: 81_647_916, hastaAnio: 2026 });
-    expect(d.deu[1]).toMatchObject({ n: "carro mani", pagada: true, mt: 0, hastaAnio: 2026 });
+    const d = _sanitize({ deu: [{ ...credito }, { ...carro }, { ...viva }] });
+    expect(d.deu[0]).toMatchObject({ n: "Crédito de la camioneta", pagada: true, pagadaMes: 12, mt: 0, saldoAlPagar: 83_250_000, hastaAnio: 2026 });
+    expect(d.deu[1]).toMatchObject({ n: "Crédito del carro", pagada: true, mt: 0, hastaAnio: 2026 });
     expect(d.deu[2]).toMatchObject({ n: "Hipoteca", mt: 300e6, pg: 5e6 });
     expect(d.deu[2].pagada).toBeUndefined();
     expect(d.deu[2].hastaAnio).toBeUndefined();

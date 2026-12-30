@@ -281,7 +281,7 @@ const sanitize=(d)=>{if(!d||typeof d!=="object")return null;if(d.trm!=null&&!trm
 // campo tp (mortgage→VIVIENDA_HABITACIONAL, otros→CONSUMO) cuando falta.
 // Esto es DEFENSIVO: si el campo ya existe, no se toca. Sin riesgo de regresión.
 d.deu=d.deu.map(deuda=>{if(deuda.fiscalCode)return deuda;const fcInferido=deuda.tp==="mortgage"?"DEU_NAT_VIVIENDA_HABITACIONAL":"DEU_NAT_CONSUMO";return {...deuda,fiscalCode:fcInferido}});
-// 30-dic-2026 (Santiago: «¿por qué me carga que la Ford debe 81 MM si ya se pagó esa deuda?… es un bug»). Una deuda marcada
+// 30-dic-2026 (Santiago: «ya se pagó esa deuda… es un bug»). Una deuda marcada
 // como pagada queda sin saldo y con su vigencia cerrada en el año del pago, aunque haya quedado a medias (lib/deudaPagada.js).
 d.deu=cerrarDeudasPagadas(d.deu);
 if(!d.gas)d.gas={};
@@ -677,7 +677,7 @@ export default function FinPath(){
   useEffect(()=>{try{window.__fpPg=pg}catch{}},[pg]);
   // 9-dic-2026: un gasto que se paga con un crédito vuelve a contar si la deuda se borra, se apaga o se paga (lib/financiado.js).
   useEffect(()=>{if(!u||!u.gas)return;if(limpiarFinanciados(u.gas,u.deu||[])!==u.gas)_setU(p=>p&&p.gas?{...p,gas:limpiarFinanciados(p.gas,p.deu||[])}:p);},[u&&u.deu,u&&u.gas]);
-  // 30-dic-2026 (Santiago: «¿por qué me carga que la Ford debe 81 MM si ya se pagó esa deuda?… es un bug»). Una deuda marcada
+  // 30-dic-2026 (Santiago: «ya se pagó esa deuda… es un bug»). Una deuda marcada
   // como pagada queda sin saldo y cerrada en el año del pago, se haya guardado desde donde sea (lib/deudaPagada.js): así ninguna
   // pantalla la cuenta como deuda viva ni vuelve a cobrar su cuota al cambiar de año. cerrarDeudasPagadas devuelve la misma
   // lista si no hay nada que corregir.

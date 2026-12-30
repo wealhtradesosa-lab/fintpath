@@ -1,10 +1,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // deudaPagada.js — Una deuda marcada como pagada no debe nada y no vuelve.
 //
-// 30-dic-2026 (Santiago, con captura de Deudas: «¿por qué me carga que la Ford debe 81 MM si ya se pagó esa deuda?…
-// vea que sí está pagada en dic… es un bug»). «Crédito de Consumo Sufi» tenía la marca «✓ Pagada · diciembre» y conservaba
-// escrito su saldo viejo ($81.647.916). Año entrante decidía si una deuda existe mirando solo el saldo: la contaba viva
-// todo 2027 y la descontaba de la venta de su activo.
+// 30-dic-2026 (Santiago, con captura de Deudas: «ya se pagó esa deuda… vea que sí está pagada en dic… es un bug»). Una deuda
+// tenía la marca «✓ Pagada · diciembre» y conservaba escrito su saldo viejo. Año entrante decidía si una deuda existe mirando
+// solo el saldo: la contaba viva todo el año siguiente y la descontaba de la venta de su activo.
 //
 // Además la marca no tenía año: «pagada en noviembre» dejaba la cuota de enero a noviembre, y eso se repetía en cualquier
 // año. Desde enero, la cuota de las deudas pagadas el año anterior habría vuelto a contar en el simulador y el mes a mes.

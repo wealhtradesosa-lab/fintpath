@@ -197,7 +197,7 @@ export function construirBase(user) {
     });
   });
   (user.deudas || []).forEach((d, idx) => {
-    // 30-dic-2026 (Santiago: «¿por qué me carga que la Ford debe 81 MM si ya se pagó esa deuda?… es un bug»). Una deuda marcada
+    // 30-dic-2026 (Santiago: «ya se pagó esa deuda… es un bug»). Una deuda marcada
     // como pagada no existe el año entrante, aunque conserve escrito un saldo: antes solo se miraba el saldo.
     if ((d.mt || 0) <= 0 || d.pagada === true) return;
     const cuota = d.pago || d.pg || 0;
