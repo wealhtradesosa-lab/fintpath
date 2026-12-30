@@ -898,6 +898,38 @@ describe("Lo que se ve en un renglón cuadra con lo que dice", () => {
   });
 });
 
+describe("El caso de Santiago: quedaron $683.420 sueltos de una venta", () => {
+  // Captura del 29-dic-2026: vende en agosto por $1.914.683.420, se paga el mortgage ($1.100.000.000), le quedan
+  // $814.683.420, invirtió $814.000.000 en «btg» y quedaron $683.420 «ahí como pendientes». Esa decisión está guardada
+  // dentro de la venta (versión anterior).
+  const u = { trm: 4200, owners: [{ id: "own_1", name: "Santiago", type: "natural" }],
+    inv: [{ id: "or", n: "Casa orlando", tp: "Real Estate", va: 1914683420, vc: 1573034400, ventaAnio: Y, ventaMes: 8 }],
+    deudas: [{ id: "mo", n: "mortage orlando", mt: 1100e6, pg: 11.172e6, la: "or", owner: "own_1" }],
+    ingresos: [{ id: "ro", nombre: "RENTA ORLANDO", categoria: "Arriendo", m: 29.4e6, frecuencia: "mensual", activoId: "or", owner: "own_1" }], gastos: {} };
+  const btg = { id: "u1", tipo: "invierte", nombre: "btg", monto: 814e6, renta: 9496667, mes: 8 };
+  const esc = { ventas: { or: { usos: [btg] } } };
+  it("la decisión guardada con la versión anterior se lee igual: capital, lo decidido y lo que quedó suelto", () => {
+    const html = pinta(armar(esc, u).props, { sub: 2 }).replace(/<[^>]+>/g, " ");
+    expect(html).toContain("$814.683.420");
+    expect(html).toContain("Creas la inversión btg. Te paga $9.496.667 al mes desde septiembre.");
+    expect(html).toContain("te quedan $683.420");
+  });
+  it("al cambiarla, un toque carga todo lo que queda ($814.683.420) y no queda nada suelto", () => {
+    const { props } = armar(esc, u);
+    const html = pinta(props, { sub: 2, inicial: { fu: { ...props.usos[0], rentaModo: "valor" } } });
+    expect(html).toContain("Tienes $814.683.420 por usar.");
+    expect(html).toContain(">Usar todo lo que queda: $814.683.420</button>");
+    // Con todo usado: por usar $0.
+    const todo = armar({ ventas: { or: {} }, usosCapital: [{ ...btg, monto: 814683420 }] }, u);
+    expect(pinta(todo.props, { sub: 2 }).replace(/<[^>]+>/g, " ")).toContain("te quedan $0");
+  });
+  it("una decisión nueva abre con todo cargado: no hay que escribir el monto", () => {
+    const { props } = armar({ ventas: { or: {} } }, u);
+    const html = pinta(props, { sub: 2, inicial: { fu: formularioDeCapital("invierte", 814683420, 8) } });
+    expect(html).toContain('value="814.683.420"');
+  });
+});
+
 describe("El filtro del paso 3 no deja la pantalla vacía", () => {
   it("con «Ver solo lo que cambiaste» prendido y ningún cambio, se ve todo (el botón ya no está para apagarlo)", () => {
     const html = pinta(armar().props, { sub: 3, inicial: { soloCambios: true } });
