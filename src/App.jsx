@@ -25,6 +25,7 @@ const GastosModule = lazy(() => import("./components/GastosModule"));
 const DeudasModule = lazy(() => import("./components/DeudasModule"));
 import { sincronizarGastosActivo, conectar, sincronizarUnidades, sincronizarIngresosActivo, fijarInicio } from "./lib/planActivo.js";
 import { limpiarFinanciados, gastosQuePaga } from "./lib/financiado.js";
+import { cerrarDeudasPagadas } from "./lib/deudaPagada.js";
 const InversionesModule = lazy(() => import("./components/InversionesModule"));
 const MiCuenta = lazy(() => import("./components/MiCuenta"));
 const TarjetaMP = lazy(() => import("./components/TarjetaMP"));
@@ -280,6 +281,9 @@ const sanitize=(d)=>{if(!d||typeof d!=="object")return null;if(d.trm!=null&&!trm
 // campo tp (mortgage→VIVIENDA_HABITACIONAL, otros→CONSUMO) cuando falta.
 // Esto es DEFENSIVO: si el campo ya existe, no se toca. Sin riesgo de regresión.
 d.deu=d.deu.map(deuda=>{if(deuda.fiscalCode)return deuda;const fcInferido=deuda.tp==="mortgage"?"DEU_NAT_VIVIENDA_HABITACIONAL":"DEU_NAT_CONSUMO";return {...deuda,fiscalCode:fcInferido}});
+// 30-dic-2026 (Santiago: «ya se pagó esa deuda… es un bug»). Una deuda marcada
+// como pagada queda sin saldo y con su vigencia cerrada en el año del pago, aunque haya quedado a medias (lib/deudaPagada.js).
+d.deu=cerrarDeudasPagadas(d.deu);
 if(!d.gas)d.gas={};
 // Commit 22 Tarea 3: migración silenciosa para gastos legacy sin fiscalCode.
 // Mismo patrón que Commit 18 (deudas) y Commit 16 (UI fallback). Items
@@ -673,6 +677,11 @@ export default function FinPath(){
   useEffect(()=>{try{window.__fpPg=pg}catch{}},[pg]);
   // 9-dic-2026: un gasto que se paga con un crédito vuelve a contar si la deuda se borra, se apaga o se paga (lib/financiado.js).
   useEffect(()=>{if(!u||!u.gas)return;if(limpiarFinanciados(u.gas,u.deu||[])!==u.gas)_setU(p=>p&&p.gas?{...p,gas:limpiarFinanciados(p.gas,p.deu||[])}:p);},[u&&u.deu,u&&u.gas]);
+  // 30-dic-2026 (Santiago: «ya se pagó esa deuda… es un bug»). Una deuda marcada
+  // como pagada queda sin saldo y cerrada en el año del pago, se haya guardado desde donde sea (lib/deudaPagada.js): así ninguna
+  // pantalla la cuenta como deuda viva ni vuelve a cobrar su cuota al cambiar de año. cerrarDeudasPagadas devuelve la misma
+  // lista si no hay nada que corregir.
+  useEffect(()=>{if(!u||!Array.isArray(u.deu))return;if(cerrarDeudasPagadas(u.deu)!==u.deu)_setU(p=>p&&Array.isArray(p.deu)?{...p,deu:cerrarDeudasPagadas(p.deu)}:p);},[u&&u.deu]);
   // 5-nov-2026 · Ganchos para la auditoría automática en celular (Playwright): ir a una sección y
   // cargar los datos de ejemplo (solo en memoria; el modo demo no guarda nada).
   useEffect(()=>{try{window.__fpQA={ir:(x)=>setPg(x),demo:()=>demoRef.current&&demoRef.current()}}catch{}},[]);
@@ -1755,7 +1764,8 @@ export default function FinPath(){
     // Para gastos también se filtran categorías vacías (donde todos los
     // items quedaron apagados) para no imprimir headers vacíos.
     const inv=((u&&u.inv)||[]).filter(i=>i.sim!==false);
-    const deu=((u&&u.deu)||[]).filter(d=>d.sim!==false);
+    // 30-dic-2026: y las deudas marcadas como pagadas tampoco (igual que en la página Deudas): ni su cuota ni su fila.
+    const deu=((u&&u.deu)||[]).filter(d=>d.sim!==false&&d.pagada!==true);
     const gasRaw=(u&&u.gas)||{};
     const gas=Object.fromEntries(
       Object.entries(gasRaw)

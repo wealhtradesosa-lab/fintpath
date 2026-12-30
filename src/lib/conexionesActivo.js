@@ -31,7 +31,8 @@ export function conexionesActivo(user = {}, deudas = [], activoId) {
   const ing = user.ingresos || [], gas = user.gas || user.gastos || {}, inv = user.inv || [];
   ing.forEach((i, k) => { if (i && i.activoId === activoId) out.ingresos.push({ k, nombre: i.nombre || i.categoria || "Ingreso", mensual: montoPromedioMensual(sinAnios(i)), moneda: i.moneda || "COP", cuando: cuandoCuenta(i), desdeAnio: Number(i.desdeAnio) || "", apagado: i.sim === false, dePatrimonio: !!i.desdePatrimonio }); });
   Object.entries(gas).forEach(([cat, items]) => (items || []).forEach((g, idx) => { if (g && g.activoId === activoId) out.gastos.push({ cat, idx, nombre: g.c || g.n || g.nombre || cat, mensual: montoPromedioMensual(sinAnios(g)), moneda: g.moneda || "COP", cuando: cuandoCuenta(g), desdeAnio: Number(g.desdeAnio) || "", apagado: g.sim === false, dePatrimonio: !!g.desdePatrimonio }); }));
-  (deudas || []).forEach((d, k) => { if (d && (d.la || d.link) === activoId) out.deudas.push({ k, nombre: d.n || d.nombre || "Deuda", cuota: Number(d.pg ?? d.pago) || 0, saldo: Number(d.mt ?? d.monto) || 0, moneda: d.moneda || "COP" }); });
+  // 30-dic-2026: una deuda marcada como pagada ya no cuenta como deuda del activo (lib/deudaPagada.js).
+  (deudas || []).forEach((d, k) => { if (d && !d.pagada && (d.la || d.link) === activoId) out.deudas.push({ k, nombre: d.n || d.nombre || "Deuda", cuota: Number(d.pg ?? d.pago) || 0, saldo: Number(d.mt ?? d.monto) || 0, moneda: d.moneda || "COP" }); });
   // Sueltos que por el nombre parecen de este activo (la misma regla que usa Mi futuro para «¿qué se va con la venta?»).
   const sug = sugerirVinculados(user, activoId);
   const kIng = Object.fromEntries(ing.map((_, k) => [claveIngreso(ing, k), k]));
