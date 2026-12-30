@@ -12,6 +12,7 @@ import { estimarImpuestoReferente, mesesDePago, saldoImpuestoAnual } from "../li
 import SankeyFlujo from "./SankeyFlujo";
 import FlujoMesVsPromedio, { promedioFilas } from "./FlujoMesVsPromedio";
 import { cuotaDeudaDelMes, retencionDelMes, deudaViva } from "../lib/flujoMes.js";
+import { pagadaAntesDe } from "../lib/deudaPagada.js";
 import { aportesInversionDelMes } from "../lib/aportesInversion.js";
 import { extrasCajaDelMes } from "../lib/gastosExtra.js";
 import { extrasIngresoDelMes } from "../lib/ingresosExtra.js";
@@ -1960,7 +1961,9 @@ ${(() => { const av = [];
             const owners = (user.owners || [{id:"own_1",name:"Personal",type:"natural"}]);
             const allIng = (user.ingresos || []).map((ing, i) => ({...ing, _idx: i}));
             const allGas = user.gastos || {};
-            const allDeu = ((user&&user.deudas) || []).map((d, i) => ({...d, _idx: i}));
+            // 30-dic-2026: una deuda que se terminó de pagar en un año anterior ya no sale en la lista (lib/deudaPagada.js): su
+            // cuota tampoco cuenta en los totales. En el año en que se pagó sigue saliendo, como «Terminada».
+            const allDeu = ((user&&user.deudas) || []).map((d, i) => ({...d, _idx: i})).filter((d) => !pagadaAntesDe(d, getMesActual().año));
             const gasFlat = [];
             Object.entries(allGas).forEach(([cat, items]) => (items||[]).forEach((g, gi) => gasFlat.push({...g, cat, _gkey: "gf_"+cat+"_"+gi})));
             

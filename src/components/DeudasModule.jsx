@@ -25,7 +25,8 @@ import TablaMensual from "./TablaMensual";
 import AbonoDeudaModal from "./AbonoDeudaModal";
 import MarcarPagadaModal from "./MarcarPagadaModal";
 import BarraComposicion from "./BarraComposicion";
-import { MESES, costoCredito, montoPromedioMensual, montoDelMes, cuotaFija, tasaDesdeCuota } from "../lib/flowHelpers.js";
+import { MESES, costoCredito, montoPromedioMensual, montoDelMes, cuotaFija, tasaDesdeCuota, getMesActual } from "../lib/flowHelpers.js";
+import { marcarPagada } from "../lib/deudaPagada.js";
 import { tx, esUS, plata, pct as pctR, monedaBase, nombreMes } from "../lib/region.js";
 import { esDeudaUSD, factorCOP, sumaCOP, resumenDeudasPantalla, deudasParaPlan, etiquetaTrmHoy, subLineaDeudaUSD, LINEA_TRM_DECLARACION, NOTA_TOTAL_PENDIENTE_TASA, usdTxt } from "../lib/deudasPantalla.js";
 import PreguntaActivo from "./PreguntaActivo.jsx";
@@ -1133,9 +1134,9 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
         <MarcarPagadaModal deuda={d} fm={fm} T={T}
           onCerrar={() => setPagadaDe(null)}
           onGuardar={(ultimoMes) => {
-            onUpdate(deudas.map((x) => (x.id === d.id
-              ? { ...x, pagada: true, pagadaMes: ultimoMes, pagadaEl: new Date().toISOString().slice(0, 10), hastaMes: ultimoMes, mt: 0 }
-              : x)));
+            // 30-dic-2026: la marca lleva el año del último pago y cierra la vigencia en ese año (lib/deudaPagada.js), para
+            // que la cuota no vuelva a contar en enero. La ventana pregunta por un mes del año en curso.
+            onUpdate(deudas.map((x) => (x.id === d.id ? marcarPagada(x, ultimoMes, getMesActual().año) : x)));
             setPagadaDe(null);
           }} />
       );
