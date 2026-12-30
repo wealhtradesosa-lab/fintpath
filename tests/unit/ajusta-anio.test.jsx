@@ -452,9 +452,10 @@ describe("Paso 2 · Tu capital: lo que queda de las ventas y qué haces con él,
     expect(html).not.toContain(">Pagar una deuda</button>");
   });
   it("mes a mes: llega la venta, cada decisión en su mes, y lo que queda por usar al final", () => {
+    const ref = armar().clave("Crédito local");
     const { props, clave } = armar({ usosCapital: [
       { id: "btg", tipo: "invierte", nombre: "Fondo BTG", monto: 250e6, mes: 3, renta: 2.5e6, rentaDesde: 4 },
-      { id: "p", tipo: "deuda", ref: "x", nombre: "Crédito local", monto: 437e6, saldo: 437e6, mes: 11 },
+      { id: "p", tipo: "deuda", ref, nombre: "Crédito local", monto: 437e6, saldo: 437e6, mes: 11 },
     ] });
     const html = pinta(props, { sub: 2 });
     expect(clave("Crédito local")).toBeTruthy();
@@ -469,8 +470,13 @@ describe("Paso 2 · Tu capital: lo que queda de las ventas y qué haces con él,
     expect(html.indexOf("Creas la inversión Fondo BTG")).toBeLessThan(html.indexOf("Pagas Crédito local"));
   });
   it("un abono que no cubre la deuda lo dice, con lo que queda debiendo: la cuota sigue igual", () => {
-    const html = pinta(armar({ usosCapital: [{ id: "p", tipo: "deuda", ref: "x", nombre: "Crédito local", monto: 100e6, saldo: 437e6, mes: 2 }] }).props, { sub: 2 });
+    const html = pinta(armar({ usosCapital: [{ id: "p", tipo: "deuda", ref: armar().clave("Crédito local"), nombre: "Crédito local", monto: 100e6, saldo: 437e6, mes: 2 }] }).props, { sub: 2 });
     expect(html).toContain("Abonas a Crédito local. Te faltan $337.000.000 para pagarla: la cuota sigue igual.");
+  });
+  it("pagar con tu capital una deuda que ya no está en tus datos (la marcaste como pagada o la borraste) no cuenta: ese capital queda por usar", () => {
+    const html = pinta(armar({ usosCapital: [{ id: "p", tipo: "deuda", ref: "deu:id:ya-no-existe", nombre: "Crédito viejo", monto: 100e6, saldo: 100e6, mes: 2 }] }).props, { sub: 2 });
+    expect(html).not.toContain("Crédito viejo");
+    expect(html).toContain("¿Qué haces con los $700.000.000 que te quedan por usar?");
   });
   it("dos abonos a la misma deuda se suman: el segundo la termina de pagar y la cuota se acaba ese mes", () => {
     const { clave } = armar();
@@ -1106,5 +1112,48 @@ describe("Reglas de la pantalla (sistema de diseño)", () => {
       const texto = dentro.replace(/<[^>]+>/g, "").trim();
       expect(texto.length > 0 || /aria-label="[^"]+"/.test(attrs)).toBe(true);
     });
+  });
+});
+
+// 30-dic-2026 (Santiago, con captura: «ya se pagó esa deuda… vea que sí está pagada en dic… es un bug»). La deuda tenía la
+// marca «✓ Pagada · diciembre» y conservaba escrito su saldo viejo. Nombres y cifras inventados.
+describe("Una deuda marcada como pagada no existe el año entrante (pagada, con su activo apagado y vendido)", () => {
+  const credito = { id: "cred", n: "Crédito de la camioneta", tp: "vehiculo", mt: 83_250_000, pg: 4_150_000, ts: 21, la: "cam", owner: "own_1", pagada: true, pagadaMes: 12, pagadaEl: "2026-12-15", hastaMes: 12 };
+  const u = {
+    ...user,
+    inv: [...user.inv, { id: "cam", n: "CAMIONETA", tp: "Vehículo", va: 170e6, sim: false }],
+    deudas: [...user.deudas, credito],
+  };
+  const esc = { ventas: { cac: { noVende: true }, cam: { vende: true, mes: 1, precio: 150e6 } } };
+  const { props, base } = armar(esc, u);
+  const html = pinta(props, { sub: 1, inicial: { abierto: "cam" } });
+  const camioneta = html.slice(html.indexOf('data-testid="activo-cam"')).replace(/<[^>]+>/g, " ");
+
+  it("no entra a los renglones del año: ni su cuota cuenta en el mes a mes ni se ofrece para pagarla", () => {
+    expect(base.some((b) => b.nombre === "Crédito de la camioneta")).toBe(false);
+    expect(props.deudasParaPagar.some((d) => d.nombre === "Crédito de la camioneta")).toBe(false);
+  });
+  it("la venta de la camioneta deja todo el precio como capital disponible, sin descontar esa deuda", () => {
+    expect(html).toContain(`CAMIONETA: se vende en enero de ${Y}`);
+    expect(camioneta).toContain("$150.000.000");
+    expect(html).not.toContain("Crédito de la camioneta");
+    expect(html).not.toContain("$83.250.000");
+    expect(html).not.toContain("$66.750.000");
+    const panorama = html.slice(html.indexOf('data-testid="panorama"'), html.indexOf('data-testid="seccion-activos"')).replace(/<[^>]+>/g, "");
+    expect(panorama).toContain(`En ${Y} vendes: CAMIONETA (enero). Te quedan $150.000.000 de capital disponible.`);
+  });
+  it("la camioneta sigue en la lista aunque esté apagada en Patrimonio: el escenario ya decidió venderla", () => {
+    expect(html).toContain('data-testid="activo-cam"');
+    expect(camioneta).toContain("Sin nada conectado");
+    expect(camioneta).toContain("Apagado del simulador en Patrimonio");
+  });
+  it("si decides no venderla, no desaparece de la lista (se puede volver a vender)", () => {
+    const sin = pinta(armar({ ventas: { cac: { noVende: true }, cam: { vende: false, mes: 1, precio: 150e6 } } }, u).props, { sub: 1 });
+    expect(sin).toContain('data-testid="activo-cam"');
+    expect(sin).toContain(`aria-label="Vender CAMIONETA en ${Y}"`);
+  });
+  it("un activo apagado en Patrimonio, sin nada conectado y que el escenario no ha tocado, sigue sin mostrarse", () => {
+    const limpio = pinta(armar({ ventas: { cac: { noVende: true } } }, u).props, { sub: 1 });
+    expect(limpio).not.toContain('data-testid="activo-cam"');
   });
 });

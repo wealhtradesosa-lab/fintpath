@@ -114,7 +114,9 @@ export function activosDelAnio(user = {}, año, base = [], fx = () => 1, cfg = {
   const abonos = decisionesGuardadas(todos.filter((a) => a.estado !== "sigue"), cfg, usosCapital);
   todos.forEach((a) => Object.assign(a, cuentaDeVenta(a.deudas, a.precio, a.mes, a.estado === "sigue" ? [] : abonos)));
   // Lo apagado del simulador sin nada conectado no se muestra (no mueve nada en el año); con algo conectado, sí.
-  return todos.filter((a) => !a.oculto || a.ligados.length + a.deudas.length > 0);
+  // 30-dic-2026: y lo que este escenario ya decidió (venderlo, o no venderlo) tampoco desaparece: si lo único que tenía
+  // conectado era una deuda que ya pagaste, la venta que planeaste sigue en pie, ahora sin esa deuda.
+  return todos.filter((a) => !a.oculto || a.ligados.length + a.deudas.length > 0 || cfg[a.id] != null);
 }
 
 /**
@@ -184,6 +186,8 @@ const ventasActivas = (ventas = [], cfg = {}) => ventas.filter((v) => v && v.est
  *  - Invertir en un activo en el mes en que lo vendes (o después) no cuenta: ya no lo tienes.
  *  - Varios abonos a la misma deuda se suman: queda pagada (`completa`) cuando entre todos cubren el saldo.
  *  - El saldo de cada deuda es el de hoy en tus datos (`saldos`), no el del día en que guardaste la decisión.
+ *  - 30-dic-2026: pagar una deuda que ya no está en tus datos (la borraste o la marcaste como pagada en Deudas) no cuenta:
+ *    ese capital vuelve a quedar por usar. Solo se sabe si llegan los saldos de hoy.
  * @param ventas       ventasDelAnio(...)
  * @param cfg          esc.ventas (por compatibilidad: decisiones guardadas dentro de una venta)
  * @param usosCapital  esc.usosCapital
@@ -197,6 +201,7 @@ export function usosDelAnio(ventas = [], cfg = {}, usosCapital = [], saldos = nu
   const mesVenta = Object.fromEntries(activas.map((v) => [String(v.id), v.mes || 1]));
   const abonado = {};
   return decisionesGuardadas(activas, cfg, usosCapital)
+    .filter((u) => !(u.tipo === "deuda" && u.ref && saldos && saldos[u.ref] == null))
     .filter((u) => !(u.tipo === "deuda" && u.ref && pagaLaVenta[u.ref] != null && pagaLaVenta[u.ref] <= u.mes))
     .filter((u) => !(u.tipo === "aporta" && u.activoId != null && mesVenta[String(u.activoId)] != null && mesVenta[String(u.activoId)] <= u.mes))
     .sort((a, b) => a.mes - b.mes)

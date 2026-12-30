@@ -77,7 +77,9 @@ export function registrarAbono(d, { año, mes, monto, efecto = "plazo", saldoYaD
       out.montosMensuales = out.montosMensuales.map((v, i) => (i + 1 > mes && Number(v) > 0 ? s.cuotaDespues : v));
     }
   }
-  if (s.liquida) Object.assign(out, { pagada: true, pagadaMes: Number(mes), pagadaEl: abono.registradoEl, hastaMes: Number(mes) });
+  // 30-dic-2026: la marca lleva también el año (pagadaAnio) y cierra la vigencia en ese año (hastaAnio), para que la cuota
+  // no vuelva a contar en los años siguientes (lib/deudaPagada.js).
+  if (s.liquida) Object.assign(out, { pagada: true, pagadaMes: Number(mes), pagadaEl: abono.registradoEl, hastaMes: Number(mes), ...(Number(año) > 0 ? { pagadaAnio: Number(año), hastaAnio: Number(año) } : {}) });
   return out;
 }
 
@@ -91,7 +93,13 @@ export function eliminarAbono(d, idAbono) {
     if (d.pago != null) out.pago = a.cuotaAntes;
   }
   if (d.pagada && Number(d.pagadaMes) === Number(a.mes) && a.saldoDespues === 0) {
-    delete out.pagada; delete out.pagadaMes; delete out.pagadaEl; delete out.hastaMes;
+    delete out.pagada; delete out.pagadaMes; delete out.pagadaEl; delete out.hastaMes; delete out.pagadaAnio; delete out.hastaAnio; delete out.saldoAlPagar;
+  }
+  // 30-dic-2026: si la deuda sigue marcada como pagada (la cerró «Marcar pagada», no este abono), no vuelve a tener saldo:
+  // lo que cambia es cuánto debía cuando se pagó.
+  if (out.pagada === true) {
+    out.mt = 0;
+    if (Number(d.saldoAlPagar) > 0) out.saldoAlPagar = Number(d.saldoAlPagar) + (Number(a.monto) || 0);
   }
   return out;
 }
