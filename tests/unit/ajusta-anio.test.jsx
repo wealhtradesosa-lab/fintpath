@@ -5,9 +5,9 @@
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import React from "react";
-import { construirBase, aplicarCambios, pagoDe } from "../../src/components/SimuladorFuturo.jsx";
+import { construirBase, aplicarCambios, pagoDe, eventosDeCapital, masPesanYLoNuevo } from "../../src/components/SimuladorFuturo.jsx";
 import { activosDelAnio, aplicarVentas, usosDelAnio } from "../../src/lib/ventaEnAnio.js";
-import AjustaAnio, { TablaCapital, formularioDeCambio, cambioDelFormulario, periodoDe, totalDe, parcheNoVender, formularioDeCapital } from "../../src/components/AjustaAnio.jsx";
+import AjustaAnio, { TablaCapital, formularioDeCambio, cambioDelFormulario, periodoDe, totalDe, parcheNoVender, formularioDeCapital, pagaDesde, alMoverDeMes } from "../../src/components/AjustaAnio.jsx";
 
 const Y = new Date().getFullYear() + 1;
 const user = {
@@ -1106,5 +1106,117 @@ describe("Reglas de la pantalla (sistema de diseño)", () => {
       const texto = dentro.replace(/<[^>]+>/g, "").trim();
       expect(texto.length > 0 || /aria-label="[^"]+"/.test(attrs)).toBe(true);
     });
+  });
+});
+
+// 30-dic-2026 (Santiago: «se crean unas inversiones nuevas… cuando voy al detalle de ese mes no veo ese ingreso nuevo… yo la
+// cambié para octubre y no se ve»). Una inversión creada con el capital de una venta no se veía en el mes en que se crea, y al
+// moverla de mes su renta se quedaba en el mes viejo. Los nombres y las cifras de estas pruebas son inventados.
+describe("Una inversión nueva paga desde el mes en que la creas, y si la mueves de mes, su renta se mueve con ella", () => {
+  it("al crearla propone pagar desde el mismo mes (antes proponía el mes siguiente)", () => {
+    expect(pagaDesde({}, 10)).toBe(10);
+    expect(pagaDesde({ rentaDesde: "" }, 3)).toBe(3);
+    // Lo que elijas se respeta, sin pasar de diciembre ni quedar antes de la inversión.
+    expect(pagaDesde({ rentaDesde: 12 }, 10)).toBe(12);
+    expect(pagaDesde({ rentaDesde: 4 }, 10)).toBe(10);
+    const html = pinta(armar().props, { sub: 2, inicial: { fu: { ...formularioDeCapital("invierte", 700e6, 1), nombre: "Fondo Alfa", mes: 10, rentaPct: "14" } } });
+    const campo = html.slice(html.indexOf("¿Desde qué mes te paga?"));
+    expect(campo.slice(0, campo.indexOf("</select>"))).toContain('<option value="10" selected="">Octubre</option>');
+  });
+  it("creada en noviembre (pagaba desde diciembre) y movida a octubre → paga desde noviembre, no se queda en diciembre", () => {
+    expect(alMoverDeMes({ mes: 11, rentaDesde: 12 }, 10, 11)).toEqual({ mes: 10, rentaDesde: 11 });
+    // Si pagaba desde el mismo mes, sigue pagando desde el mismo mes.
+    expect(alMoverDeMes({ mes: 8, rentaDesde: 8 }, 10, 8)).toEqual({ mes: 10, rentaDesde: 10 });
+    // Al moverla hacia adelante tampoco se pasa de diciembre.
+    expect(alMoverDeMes({ mes: 10, rentaDesde: 12 }, 12, 10)).toEqual({ mes: 12, rentaDesde: 12 });
+    // Sin mes de pago elegido todavía (formulario nuevo, o una deuda) solo cambia el mes.
+    expect(alMoverDeMes({ mes: 3 }, 6, 3)).toEqual({ mes: 6 });
+  });
+  it("la tabla del capital y el mes a mes dicen lo mismo: creada en octubre, paga desde octubre", () => {
+    const { props, fila } = armar({ usosCapital: [{ id: "alfa", tipo: "invierte", nombre: "Fondo Alfa", monto: 600e6, mes: 10, renta: 7e6, rentaDesde: 10 }] });
+    expect(pinta(props, { sub: 2 })).toContain("Creas la inversión Fondo Alfa. Te paga $7.000.000 al mes desde octubre.");
+    expect(fila("Fondo Alfa").meses).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 7e6, 7e6, 7e6]);
+  });
+});
+
+describe("El detalle de cada mes dice lo que pasa con tu capital ese mes", () => {
+  const ventas = [{ id: "ln", nombre: "Lote norte", estado: "vende", mes: 2, disponible: 700e6 }, { id: "cdt", nombre: "CDT", estado: "vence", mes: 6, disponible: 50e6 }, { id: "efe", nombre: "Cuenta", estado: "vende", liquidez: true, mes: 6, disponible: 20e6 }];
+  const usos = [
+    { id: "b", tipo: "invierte", nombre: "Fondo Alfa", monto: 600e6, mes: 10, renta: 7e6, rentaDesde: 12 },
+    { id: "c", tipo: "invierte", nombre: "fondo", monto: 50e6, mes: 3, renta: 500e3, rentaDesde: 3 },
+    { id: "d", tipo: "invierte", nombre: "lote", monto: 20e6, mes: 4, renta: 0 },
+    { id: "e", tipo: "deuda", nombre: "Crédito de consumo", ref: "x", monto: 30e6, saldo: 30e6, mes: 5, completa: true },
+    { id: "f", tipo: "deuda", nombre: "Hipoteca", ref: "y", monto: 10e6, saldo: 90e6, mes: 5, completa: false },
+    { id: "g", tipo: "aporta", nombre: "Apartamento playa", activoId: "ap", monto: 15e6, mes: 7, renta: 100e3, rentaDesde: 8 },
+  ];
+  const ev = eventosDeCapital(ventas, usos);
+  const del = (mes) => ev[mes - 1].map((e) => e.texto);
+  it("son 12 listas, una por mes; un mes sin movimientos de capital queda vacío", () => {
+    expect(ev).toHaveLength(12);
+    expect(del(1)).toEqual([]);
+    expect(del(9)).toEqual([]);
+  });
+  it("el mes en que creas la inversión lo dice, con lo que le pones y desde cuándo te paga (creada en octubre, paga desde diciembre)", () => {
+    expect(del(10)).toEqual(["creas la inversión Fondo Alfa con $600.000.000 de tu capital; te paga $7.000.000 al mes desde diciembre"]);
+    // Y el mes en que empieza a pagar también.
+    expect(del(12)).toEqual(["Fondo Alfa empieza a pagarte $7.000.000 al mes"]);
+    expect(del(11)).toEqual([]);
+  });
+  it("si paga desde el mismo mes, se dice una sola vez; sin renta, también se dice", () => {
+    expect(del(3)).toEqual(["creas la inversión fondo con $50.000.000 de tu capital; te paga $500.000 al mes desde este mes"]);
+    expect(del(4)).toEqual(["creas la inversión lote con $20.000.000 de tu capital; sin renta"]);
+  });
+  it("lo que vendes, usas o se te vence, y lo que pagas o abonas con tu capital", () => {
+    expect(del(2)).toEqual(["vendes Lote norte y te quedan $700.000.000 de capital disponible"]);
+    expect(del(6)).toEqual(["vence CDT y te quedan $50.000.000 de capital disponible", "usas Cuenta y te quedan $20.000.000 de capital disponible"]);
+    expect(del(5)).toEqual(["pagas Crédito de consumo con $30.000.000 de tu capital", "abonas $10.000.000 de tu capital a Hipoteca"]);
+    expect(del(7)).toEqual(["inviertes $15.000.000 de tu capital en Apartamento playa; te paga $100.000 al mes desde agosto"]);
+    expect(del(8)).toEqual(["Apartamento playa empieza a pagarte $100.000 al mes"]);
+  });
+  it("si después vendes el activo en que invertiste antes de que empiece a pagar, se dice y no se anuncia una renta que no llega", () => {
+    const e2 = eventosDeCapital([{ id: "ap", nombre: "Apartamento playa", estado: "vende", mes: 8, disponible: 1e9 }, { id: "ln", nombre: "Lote norte", estado: "vende", mes: 1, disponible: 700e6 }], [usos[5]]);
+    expect(e2[6].map((x) => x.texto)).toEqual(["inviertes $15.000.000 de tu capital en Apartamento playa; no alcanza a pagarte renta antes de la venta"]);
+    expect(e2[7].map((x) => x.texto)).toEqual(["vendes Apartamento playa y te quedan $1.000.000.000 de capital disponible"]);
+  });
+});
+
+describe("La renta de una inversión que arranca después se adelanta de un toque, en su mismo renglón", () => {
+  const nueva = { id: "alfa", tipo: "invierte", nombre: "Fondo Alfa", monto: 600e6, mes: 10, renta: 7e6, rentaDesde: 12 };
+  it("creada en octubre y guardada con «desde diciembre» → el renglón ofrece «Que pague desde octubre»", () => {
+    const html = pinta(armar({ usosCapital: [nueva] }).props, { sub: 2 });
+    expect(html).toContain("Creas la inversión Fondo Alfa. Te paga $7.000.000 al mes desde diciembre.");
+    expect(html).toContain('aria-label="Que Fondo Alfa pague desde octubre"');
+    expect(html).toContain(">Que pague desde octubre</button>");
+  });
+  it("si ya paga desde el mes en que la creas, o no tiene renta, o es el pago de una deuda, no se ofrece", () => {
+    const sin = (uso) => pinta(armar({ usosCapital: [uso] }).props, { sub: 2 });
+    expect(sin({ ...nueva, rentaDesde: 10 })).not.toContain("Que pague desde");
+    expect(sin({ ...nueva, renta: 0, rentaDesde: undefined })).not.toContain("Que pague desde");
+    expect(sin({ id: "p", tipo: "deuda", ref: armar().clave("Crédito local"), nombre: "Crédito local", monto: 100e6, saldo: 100e6, mes: 2 })).not.toContain("Que pague desde");
+  });
+  it("en el resultado (solo lectura) la tabla no trae botones", () => {
+    const { props } = armar({ usosCapital: [nueva] });
+    const html = renderToStaticMarkup(React.createElement(TablaCapital, { ventas: props.activosAnio.filter((a) => a.estado !== "sigue"), usos: props.usos, cfg: props.cfgVentas, año: Y }));
+    expect(html).toContain("desde diciembre");
+    expect(html).not.toContain("<button");
+  });
+});
+
+describe("«¿Por qué cambia frente a hoy?» muestra lo que más pesa y, además, todo lo nuevo que creas", () => {
+  const lista = [
+    { nombre: "Arriendo apartamento", d: -20e6 }, { nombre: "Salario A", d: -15e6 }, { nombre: "Salario B", d: -15e6 },
+    { nombre: "Fondo de crédito", d: 14e6 }, { nombre: "Arriendo casa", d: -13e6 },
+    { nombre: "Fondo Alfa", d: 9e6, nuevo: true }, { nombre: "Honorarios", d: 2e6 }, { nombre: "CDT nuevo", d: 1e6, nuevo: true },
+  ];
+  it("la inversión nueva quedaba de sexta y no salía; ahora sale porque es nueva, sin sacar a las cinco más grandes", () => {
+    const nombres = masPesanYLoNuevo(lista).map((x) => x.nombre);
+    expect(nombres).toEqual(["Arriendo apartamento", "Salario A", "Salario B", "Fondo de crédito", "Arriendo casa", "Fondo Alfa", "CDT nuevo"]);
+    // Lo que no es nuevo y no está entre las cinco más grandes sigue por fuera.
+    expect(nombres).not.toContain("Honorarios");
+  });
+  it("con cinco o menos, o sin nada nuevo, queda igual que antes", () => {
+    expect(masPesanYLoNuevo(lista.slice(0, 4))).toEqual(lista.slice(0, 4));
+    expect(masPesanYLoNuevo(lista.filter((x) => !x.nuevo)).map((x) => x.nombre)).toEqual(["Arriendo apartamento", "Salario A", "Salario B", "Fondo de crédito", "Arriendo casa"]);
+    expect(masPesanYLoNuevo([])).toEqual([]);
   });
 });
