@@ -33,16 +33,21 @@ describe("Año entrante sin escenario", () => {
     gastos: { Vivienda: [{ id: "g1", c: "Hogar", m: 6000000, moneda: "COP", frecuencia: "mensual", owner: "own_1" }] },
     deudas: [], inv: [],
   };
-  it("abre «igual que hoy» con sliders y barra, sin pedir crear un escenario", () => {
+  it("abre «igual que hoy», en el paso 1, sin pedir crear un escenario", () => {
     const html = renderToStaticMarkup(createElement(SimuladorFuturo, { user, escenarios: [], onUpdate: () => {} }));
     expect(html).toContain("igual que hoy");
     expect(html).not.toContain("Crea un escenario para empezar");
-    expect(html).toContain("Cuánto al mes en 2027"); // el slider va en la misma fila del interruptor
-    expect(html).toContain("Arriendo local");
-    expect(html).toContain("Persona natural");
-    expect(html).not.toContain("Sobre qué se calcula y qué puedes mover"); // 14-dic: el impuesto se calcula solo en Impuestos
     expect(html).toContain("Ajusta 2027");
-    expect(html).toContain("Resultado 2027");
+    expect(html).toContain("Paso 1 de 4 · Lo que tienes");
+    expect(html).not.toContain("Sobre qué se calcula y qué puedes mover"); // 14-dic: el impuesto se calcula solo en Impuestos
+  });
+  it("29-dic: cada renglón va en una línea con «Cambiar»; ya no hay deslizador en cada fila (guardaba cambios sin querer)", () => {
+    const html = renderToStaticMarkup(createElement(SimuladorFuturo, { user, escenarios: [], onUpdate: () => {}, pasoInicial: "ajustar", subInicial: 3 }));
+    expect(html).toContain('data-testid="grupo-own_1:ing"');
+    expect(html).toContain('data-testid="grupo-own_1:gas"');
+    expect(html).toContain("$10.000.000");
+    expect(html).not.toContain("Cuánto al mes en 2027");
+    expect(html).not.toContain('type="range"');
   });
   it("«Cómo queda» muestra la respuesta, la barra de bienestar y la gráfica de lo que entra y sale", () => {
     const html = renderToStaticMarkup(createElement(SimuladorFuturo, { user, escenarios: [], onUpdate: () => {}, pasoInicial: "resultado" }));
