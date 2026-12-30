@@ -124,6 +124,21 @@ const FISCAL_ING = {
 // posición en la lista (`gas_Vivienda_3`): al borrar o reordenar un gasto, los ajustes de un escenario
 // caían en OTRO ítem. `oldKey` guarda la clave vieja para migrar escenarios guardados.
 const normK = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+/**
+ * Las deudas que ya terminaste de pagar no existen el año entrante (no entran a construirBase), pero las cuotas que sí
+ * pagaste este año son parte de «hoy» (el año en curso tal como fue): así la comparación muestra lo que te liberas.
+ * 30-dic-2026: antes una deuda pagada con saldo 0 se perdía también de «hoy».
+ * @returns renglones de deuda con sus 12 meses reales del año en curso (solo las que pagaron algo ese año)
+ */
+export function deudasPagadasHoy(user, añoHoy) {
+  const trm = user?.trm || 4200;
+  return (user?.deudas || []).filter((d) => d && d.pagada === true && d.sim !== false).map((d, k) => ({
+    key: `deu:pagada:${d.id ?? k}`, kind: "deu", nombre: d.n || d.nombre || tx("Deuda", "Debt"), cat: d.tipo || "", origen: "hoy",
+    // Para estimar el impuesto de hoy se usa el saldo que tenía cuando la pagaste, si se sabe.
+    ref: { ...d, mt: Number(d.saldoAlPagar) || 0 },
+    meses: MESES.map((m) => cuotaMes(d, d.pago || d.pg || 0, añoHoy, m.v, trm)),
+  })).filter((f) => f.meses.some((v) => v > 0.5));
+}
 export function construirBase(user) {
   const trm = user?.trm || 4200;
   const out = [];
@@ -619,7 +634,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   // 11-oct-2026 (Santiago: "de dónde me gasto yo hoy 115M, no me da"). "Hoy"
   // usaba la proyección a 12 meses completos: las pensiones que en 2026 corren
   // oct–dic contaban como todo el año. Ahora es 2026 tal como fue.
-  const filasHoy = useMemo(() => base.filter((b) => !b.vig?.apagado).map((b) => ({ ...b, meses: b.porMesReal(añoHoy), origen: "hoy" })), [base, añoHoy]);
+  const filasHoy = useMemo(() => [...base.filter((b) => !b.vig?.apagado).map((b) => ({ ...b, meses: b.porMesReal(añoHoy), origen: "hoy" })), ...deudasPagadasHoy(user, añoHoy)], [base, añoHoy, user]);
   const impHoy = useMemo(() => impuestoAnual(usuarioFuturo(user, filasHoy)), [user, filasHoy]);
   // Renta que se paga de un golpe: en el año simulado, la de año−1 (Calculadora de declaración);
   // hoy, la de la declaración del año pasado. Por titular (persona natural y sociedades).

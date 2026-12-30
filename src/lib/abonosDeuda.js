@@ -95,6 +95,12 @@ export function eliminarAbono(d, idAbono) {
   if (d.pagada && Number(d.pagadaMes) === Number(a.mes) && a.saldoDespues === 0) {
     delete out.pagada; delete out.pagadaMes; delete out.pagadaEl; delete out.hastaMes; delete out.pagadaAnio; delete out.hastaAnio; delete out.saldoAlPagar;
   }
+  // 30-dic-2026: si la deuda sigue marcada como pagada (la cerró «Marcar pagada», no este abono), no vuelve a tener saldo:
+  // lo que cambia es cuánto debía cuando se pagó.
+  if (out.pagada === true) {
+    out.mt = 0;
+    if (Number(d.saldoAlPagar) > 0) out.saldoAlPagar = Number(d.saldoAlPagar) + (Number(a.monto) || 0);
+  }
   return out;
 }
 

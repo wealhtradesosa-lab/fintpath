@@ -59,7 +59,8 @@ export function mapaConexiones(user = {}, cfg = {}) {
 
   const deudas = [];
   (user.deu || []).forEach((d, k) => {
-    if (!d || d.sim === false) return;
+    // 30-dic-2026: una deuda marcada como pagada ya no es de ningún activo ni cobra cuota (lib/deudaPagada.js).
+    if (!d || d.sim === false || d.pagada === true) return;
     const nombre = d.n || d.nombre || "", de = deudaActivo(d, cfg), activoId = de && existe.has(de) ? de : null;
     const sg = activoId || d.sinActivo ? null : sugerirActivoDeDeuda(nombre, inv), sugiere = sg ? (typeof sg === "string" ? sg : sg.id) || null : null;
     const x = { k, id: d.id, nombre, saldo: cop(Number(d.mt ?? d.saldo) || 0, d), cuota: cop(Number(d.pg ?? d.pago) || 0, d), pendienteTasa: sinTasa(d, Number(d.mt ?? d.saldo) || 0) || sinTasa(d, Number(d.pg ?? d.pago) || 0), activoId, sugiere: sugiere && existe.has(sugiere) ? sugiere : null,

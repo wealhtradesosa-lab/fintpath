@@ -247,7 +247,9 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
     // Commit 5 Tarea 3 (bugfix): persistir fiscalCode al guardar. Antes el campo
     // se omitía y el motor caía al default vía normalizer, ignorando la elección
     // del usuario en el sub-selector "¿Para qué usaste esta deuda?".
-    const item = { n: form.n || "", tp: form.tp || "loan", fiscalCode: form.fiscalCode || "DEU_NAT_CONSUMO", mt: +form.mt || 0, pg: form.tipoInteres === "sin_interes" ? 0 : +form.pg || 0, ts: form.tipoInteres === "sin_interes" ? 0 : +form.ts || 0, tipoInteres: form.tipoInteres || undefined, pagoUnicoAnio: form.tipoInteres === "sin_interes" && form.pagoUnicoAnio ? Number(form.pagoUnicoAnio) : undefined, plazoMeses: form.plazoMeses ? Number(form.plazoMeses) : undefined, moneda: form.moneda || undefined, la: form.la || null, link: undefined, sinActivo: form.la ? undefined : (form.sinActivo === true ? true : undefined), owner: form.owner || "",
+    // 30-dic-2026: una deuda marcada como pagada no vuelve a tener saldo por editarla (lib/deudaPagada.js). El formulario lo dice.
+    const yaPagada = !!editId && (items.find((i) => i.id === editId) || {}).pagada === true;
+    const item = { n: form.n || "", tp: form.tp || "loan", fiscalCode: form.fiscalCode || "DEU_NAT_CONSUMO", mt: yaPagada ? 0 : +form.mt || 0, pg: form.tipoInteres === "sin_interes" ? 0 : +form.pg || 0, ts: form.tipoInteres === "sin_interes" ? 0 : +form.ts || 0, tipoInteres: form.tipoInteres || undefined, pagoUnicoAnio: form.tipoInteres === "sin_interes" && form.pagoUnicoAnio ? Number(form.pagoUnicoAnio) : undefined, plazoMeses: form.plazoMeses ? Number(form.plazoMeses) : undefined, moneda: form.moneda || undefined, la: form.la || null, link: undefined, sinActivo: form.la ? undefined : (form.sinActivo === true ? true : undefined), owner: form.owner || "",
       // Vigencia de la deuda (20-jul-2026, Santiago): "las deudas también
       // pueden ser hasta X mes" — cuotas solo pesan dentro del rango.
       // 25-jul-2026 (Santiago: "he modificado meses o todo el año y no guarda
@@ -715,6 +717,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
                 para una cuenta de EE. UU.), así que el selector de moneda no aplica. */}
             {!esUS() && <In l={tx("Moneda", "Currency")} value={form.moneda || "COP"} onChange={(v) => setForm((p) => ({ ...p, moneda: v }))} options={[{v:"COP",l:tx("COP (pesos)", "COP (pesos)")},{v:"USD",l:tx("USD (se convierte a la TRM)", "USD (converted at the TRM rate)")}]} />}
               <In l={tx("Saldo", "Balance")} value={form.mt} onChange={(v) => setForm((p) => ({ ...p, mt: v }))} type="number" placeholder="0" />
+              {editId && (items.find((i) => i.id === editId) || {}).pagada === true ? <div data-testid="nota-pagada" style={{ gridColumn: "1/-1", fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 12 }}>{tx("Esta deuda está marcada como pagada: su saldo queda en $0, aunque escribas otro valor.", "This debt is marked as paid off: its balance stays at $0, even if you enter another amount.")}</div> : null}
               {/* 24-jul-2026 — CAUSA RAÍZ del "40,6%" y del "$2.486.712" que
                   reportó Santiago: estos dos campos se auto-calculaban entre sí
                   con cuota = saldo × tasa / 12 (y su inversa). Esa identidad

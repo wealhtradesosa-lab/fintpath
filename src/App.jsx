@@ -1764,7 +1764,8 @@ export default function FinPath(){
     // Para gastos también se filtran categorías vacías (donde todos los
     // items quedaron apagados) para no imprimir headers vacíos.
     const inv=((u&&u.inv)||[]).filter(i=>i.sim!==false);
-    const deu=((u&&u.deu)||[]).filter(d=>d.sim!==false);
+    // 30-dic-2026: y las deudas marcadas como pagadas tampoco (igual que en la página Deudas): ni su cuota ni su fila.
+    const deu=((u&&u.deu)||[]).filter(d=>d.sim!==false&&d.pagada!==true);
     const gasRaw=(u&&u.gas)||{};
     const gas=Object.fromEntries(
       Object.entries(gasRaw)
