@@ -26,8 +26,8 @@
 //   · Conectar algo a un activo SÍ cambia los datos del usuario: va aparte, con su botón y dicho con esas palabras.
 // Este archivo solo pinta: las cuentas vienen de SimuladorFuturo (aplicarCambios) y de lib/ventaEnAnio.js.
 // ═══════════════════════════════════════════════════════════════════════════
-import { useState } from "react";
-import { ChevronRight, ChevronDown } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
+import { ChevronRight, ChevronDown, Plus } from "lucide-react";
 import { tx, esEN, plata, miles, nombreMes } from "../lib/region.js";
 import { C, R } from "../lib/designTokens";
 import { soloDigitos, aNumero, pctNum, montoUso, rentaUso, pagaCompleta, mesRenta, resumenCapital, hiloCapital, cuentaDeVenta, pendienteDeDeuda } from "../lib/ventaEnAnio.js";
@@ -73,25 +73,40 @@ const E = {
   cifra: { fontSize: 15, fontWeight: 600, color: C.text, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" },
   campo: { background: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: R.md, color: C.text, padding: "10px 12px", fontSize: 15, width: "100%", boxSizing: "border-box", minHeight: 42 },
   principal: { background: C.ok, color: "#000", border: "1px solid transparent", borderRadius: R.md, padding: "10px 18px", fontSize: 14, fontWeight: 600, cursor: "pointer", minHeight: 42 },
-  secundario: { background: "transparent", color: C.text, border: `1px solid ${C.borderStrong}`, borderRadius: R.md, padding: "8px 14px", fontSize: 13, fontWeight: 600, cursor: "pointer", minHeight: 36, whiteSpace: "nowrap" },
+  // 29-dic-2026 (Santiago, con captura: «lo de pagar una deuda uno no sabe que es botón»). Un botón secundario era un recuadro
+  // de línea delgada, igual a una caja de cifras. Ahora todo botón lleva relleno; las cajas de datos no llevan borde de botón.
+  secundario: { background: "rgba(var(--fp-ink),0.1)", color: C.text, border: "1px solid rgba(var(--fp-ink),0.28)", borderRadius: R.md, padding: "8px 14px", fontSize: 13, fontWeight: 600, cursor: "pointer", minHeight: 36, whiteSpace: "nowrap" },
+  // Las tres decisiones con el capital: botones grandes, con «+», llenos mientras quede capital por usar.
+  accion: (lleno) => ({ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: R.md, padding: "12px 18px", fontSize: 15, fontWeight: 600, cursor: "pointer", minHeight: 48, whiteSpace: "nowrap",
+    ...(lleno ? { background: C.ok, color: "#000", border: "1px solid transparent" } : { background: "rgba(var(--fp-ink),0.1)", color: C.text, border: "1px solid rgba(var(--fp-ink),0.28)" }) }),
   enlace: { background: "none", border: "none", color: C.text, textDecoration: "underline", cursor: "pointer", fontSize: 13, padding: "4px 0", fontWeight: 500 },
   marca: { fontSize: 12, fontWeight: 600, marginLeft: 8, padding: "2px 8px", borderRadius: R.pill, border: `1px solid ${C.borderStrong}`, color: C.muted, whiteSpace: "nowrap" },
   // Los formularios ocupan el ancho de su tarjeta; los campos no se estiran: columnas de unos 280 px (una sola en el celular)
   // y los botones contra el borde derecho, en la misma columna del «Cambiar» que se acaba de tocar.
-  panel: { marginTop: 12, padding: 16, borderRadius: R.md, border: `1px solid ${C.borderStrong}`, background: C.raised, display: "flex", flexDirection: "column", gap: 14, boxSizing: "border-box" },
+  panel: { marginTop: 12, padding: 16, borderRadius: R.md, border: `1px solid ${C.borderStrong}`, background: C.raised, display: "flex", flexDirection: "column", gap: 14, boxSizing: "border-box", scrollMarginTop: 132, scrollMarginBottom: 96 },
   rejilla: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 280px), 1fr))", gap: 12, alignItems: "start" },
   pie: { display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" },
   linea: { borderTop: `1px solid ${C.border}` },
   // Cada activo y cada grupo es un bloque aparte: tarjeta con su encabezado. El abierto se marca con borde fuerte y su
   // encabezado se queda arriba mientras bajas por lo suyo, para saber siempre en cuál estás.
   bloque: (abierto) => ({ background: C.surface, border: `1px solid ${abierto ? C.text : C.border}`, borderRadius: R.lg, marginBottom: 12 }),
-  bloqueCabeza: (abierto) => ({ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "14px 16px", background: abierto ? C.raised : C.surface,
+  // `fuerte`: el encabezado va resaltado aunque el bloque esté cerrado (un activo que vendes se distingue de los que siguen).
+  bloqueCabeza: (abierto, fuerte = false) => ({ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "14px 16px", background: abierto || fuerte ? C.raised : C.surface,
     borderTopLeftRadius: R.lg, borderTopRightRadius: R.lg, borderBottomLeftRadius: abierto ? 0 : R.lg, borderBottomRightRadius: abierto ? 0 : R.lg,
     borderBottomWidth: 1, borderBottomStyle: "solid", borderBottomColor: abierto ? C.border : "transparent", ...(abierto ? { position: "sticky", top: 52, zIndex: 5 } : {}) }),
   bloqueCuerpo: { padding: "4px 16px 16px" },
 };
 
 // ─── Piezas de formulario ───
+/**
+ * El recuadro de un formulario. Se abre donde se tocó y, si no cabe en la pantalla, la página se mueve lo justo para verlo
+ * completo (29-dic-2026, Santiago: «es un proceso que sube, baja…»: nada se abre lejos de donde uno está).
+ */
+function Panel({ estilo, children, ...resto }) {
+  const ref = useRef(null);
+  useEffect(() => { const el = ref.current; if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, []);
+  return <div ref={ref} style={{ ...E.panel, ...(estilo || {}) }} {...resto}>{children}</div>;
+}
 /** Un campo con su pregunta arriba. `ancho`: ocupa la fila entera (nombres largos), sin pasar de dos columnas. */
 function Campo({ etiqueta, nota, ancho, children }) {
   return (
@@ -170,9 +185,11 @@ function TiraMeses({ meses }) {
 /**
  * El capital de las ventas mes a mes: cuándo llega, en qué lo usas y cuánto va quedando.
  * Con `onCambiar`/`onQuitar` cada decisión trae sus botones (paso 2); sin ellos es solo lectura (resultado).
+ * `formularioDe(uso)` devuelve el formulario de la decisión que se está cambiando: se pinta debajo de su renglón, no en otra
+ * parte de la página.
  * La fila es una rejilla con clases de tema.css: en ancho, una línea; en el celular, mes y monto arriba y lo demás debajo.
  */
-export function TablaCapital({ ventas = [], usos = [], cfg = {}, año, onCambiar = null, onQuitar = null }) {
+export function TablaCapital({ ventas = [], usos = [], cfg = {}, año, onCambiar = null, onQuitar = null, formularioDe = null }) {
   const hilo = hiloCapital(ventas, usos, cfg);
   if (!hilo.length) return null;
   const cap = resumenCapital(ventas, usos, cfg);
@@ -192,18 +209,27 @@ export function TablaCapital({ ventas = [], usos = [], cfg = {}, año, onCambiar
   };
   return (
     <div data-testid="tabla-capital">
-      {hilo.map((e, i) => (
-        <div key={i} className="fp-capital-fila" style={{ padding: "10px 0", ...(i ? E.linea : {}) }}>
-          <span className="fp-cf-mes" style={E.nombre}>{mesL(e.mes)}</span>
-          <span className="fp-cf-txt" style={{ ...E.texto, minWidth: 0 }}>
-            {queHace(e)}
-            {e.uso && onCambiar ? <span className="fp-cf-acc">{" "}<button type="button" style={E.enlace} aria-label={tx(`Cambiar ${e.nombre}`, `Edit ${e.nombre}`)} onClick={() => onCambiar(e.uso)}>{tx("Cambiar", "Edit")}</button><span className="fp-solo-ancho">{" · "}</span><button type="button" style={E.enlace} aria-label={tx(`Quitar ${e.nombre}`, `Remove ${e.nombre}`)} onClick={() => onQuitar(e.uso)}>{tx("Quitar", "Remove")}</button></span> : null}
-          </span>
-          {/* Lo que entra va en verde (sube); lo que sale y los saldos, en el color del texto. */}
-          <span className="fp-cf-monto" style={{ ...E.cifra, color: e.monto >= 0 ? C.ok : C.text, textAlign: "right" }}>{e.monto >= 0 ? "+" : ""}{plata(e.monto)}</span>
-          <span className="fp-cf-queda" style={{ ...E.chico, color: e.saldo < -0.5 ? C.danger : C.muted }}>{e.saldo < -0.5 ? tx(`te faltan ${plata(-e.saldo)}`, `short ${plata(-e.saldo)}`) : tx(`te quedan ${plata(e.saldo)}`, `${plata(e.saldo)} left`)}</span>
-        </div>
-      ))}
+      {hilo.map((e, i) => {
+        const form = e.uso && formularioDe ? formularioDe(e.uso) : null;
+        return (
+          <div key={e.uso ? e.uso.id : `v${i}`} style={i ? E.linea : undefined}>
+            <div className="fp-capital-fila" style={{ padding: "10px 0" }}>
+              <span className="fp-cf-mes" style={E.nombre}>{mesL(e.mes)}</span>
+              <span className="fp-cf-txt" style={{ ...E.texto, minWidth: 0 }}>{queHace(e)}</span>
+              {/* Lo que entra va en verde (sube); lo que sale y los saldos, en el color del texto. */}
+              <span className="fp-cf-monto" style={{ ...E.cifra, color: e.monto >= 0 ? C.ok : C.text, textAlign: "right" }}>{e.monto >= 0 ? "+" : ""}{plata(e.monto)}</span>
+              <span className="fp-cf-queda" style={{ ...E.chico, color: e.saldo < -0.5 ? C.danger : C.muted }}>{e.saldo < -0.5 ? tx(`te faltan ${plata(-e.saldo)}`, `short ${plata(-e.saldo)}`) : tx(`te quedan ${plata(e.saldo)}`, `${plata(e.saldo)} left`)}</span>
+            </div>
+            {e.uso && onCambiar && !form ? (
+              <div className="fp-cf-acc" style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingBottom: 12 }}>
+                <button type="button" style={E.secundario} aria-label={tx(`Cambiar ${e.nombre}`, `Edit ${e.nombre}`)} onClick={() => onCambiar(e.uso)}>{tx("Cambiar", "Edit")}</button>
+                <button type="button" style={E.secundario} aria-label={tx(`Quitar ${e.nombre}`, `Remove ${e.nombre}`)} onClick={() => onQuitar(e.uso)}>{tx("Quitar", "Remove")}</button>
+              </div>
+            ) : null}
+            {form ? <div style={{ paddingBottom: 12 }}>{form}</div> : null}
+          </div>
+        );
+      })}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "2px 12px", flexWrap: "wrap", padding: "12px 0 0", ...E.linea }}>
         <span style={E.nombre}>{cap.porUsar >= -0.5 ? tx(`= Por usar al terminar ${año}`, `= Left to use at the end of ${año}`) : tx(`= Te faltan en ${año}`, `= Short in ${año}`)}</span>
         <span style={{ ...E.cifra, fontSize: 20, marginLeft: "auto", color: cap.porUsar >= -0.5 ? C.text : C.danger }}>{plata(Math.abs(cap.porUsar))}</span>
@@ -300,7 +326,7 @@ export default function AjustaAnio({
   const cap = resumenCapital(ventas, usos, cfgVentas);
   const primerMes = ventas.length ? Math.min(...ventas.map((v) => v.mes || 1)) : 1;
   const filaDe = (key) => filas.find((f) => f.key === key) || (() => { const b = excluidos.find((x) => x.key === key); return b ? { ...b, excluido: true, meses: ceros() } : null; })();
-  const irA = (n) => { setSub(n); setEd(null); setFv(null); setFu(null); setFn(null); if (typeof window !== "undefined" && window.scrollTo) window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const irA = (n) => { setSub(n); setEd(null); setFv(null); setFu(null); setFn(null); };
   const TIPO = { ing: tx("Ingreso", "Income"), gas: tx("Gasto", "Expense"), deu: tx("Deuda", "Debt") };
   const chico = (t) => <span style={{ ...E.chico, fontWeight: 400 }}>{t}</span>;
   /** «$X al mes» o, si los meses no son iguales, «en promedio $X al mes»: siempre la misma unidad en negrilla. */
@@ -361,7 +387,7 @@ export default function AjustaAnio({
     const etqValor = f.kind === "deu" ? tx("¿De cuánto queda la cuota al mes?", "New monthly payment?") : p ? (p.n === 1 ? tx(`¿De cuánto queda el pago de ${mesF(p.mes)}?`, `New amount for the ${mesL(p.mes)} payment?`) : tx("¿De cuánto queda cada pago?", "New amount per payment?")) : tx("¿Cuánto pasa a valer al mes?", "New monthly amount?");
     const conCapital = f.kind === "ing" && Number(f.capital) > 0 && !p;
     return (
-      <div style={E.panel} data-testid={`editor-${f.key}`}>
+      <Panel data-testid={`editor-${f.key}`}>
         <div>
           {de ? <div style={E.chico}>{de}</div> : null}
           <div style={E.nombre}>{tx(`¿Qué pasa con «${f.nombre}» en ${año}?`, `What happens to "${f.nombre}" in ${año}?`)}</div>
@@ -430,7 +456,7 @@ export default function AjustaAnio({
             </div>
           </div>
         )}
-      </div>
+      </Panel>
     );
   };
 
@@ -486,14 +512,11 @@ export default function AjustaAnio({
       <p style={E.sub}>{intro}</p>
     </div>
   );
-  /** Título de sección (20/600, fuera de las tarjetas): qué es, cuánto hay y, si la tiene, su acción a la derecha. */
-  const seccion = (titulo, resumen, { primera = false, accion = null } = {}) => (
-    <div style={{ display: "flex", alignItems: "center", gap: "8px 12px", flexWrap: "wrap", margin: primera ? "24px 0 12px" : "40px 0 12px" }}>
-      <div style={{ flex: "1 1 280px", minWidth: 0, display: "flex", alignItems: "baseline", gap: "2px 12px", flexWrap: "wrap" }}>
-        <h3 style={E.seccion}>{titulo}</h3>
-        {resumen ? <span style={E.nota}>{resumen}</span> : null}
-      </div>
-      {accion ? <button type="button" style={E.principal} onClick={accion[1]}>{accion[0]}</button> : null}
+  /** Título de sección (20/600, fuera de las tarjetas): qué es y cuánto hay. */
+  const seccion = (titulo, resumen, { primera = false } = {}) => (
+    <div style={{ display: "flex", alignItems: "baseline", gap: "2px 12px", flexWrap: "wrap", margin: primera ? "24px 0 12px" : "40px 0 12px" }}>
+      <h3 style={E.seccion}>{titulo}</h3>
+      {resumen ? <span style={E.nota}>{resumen}</span> : null}
     </div>
   );
 
@@ -501,9 +524,10 @@ export default function AjustaAnio({
   const paso1 = () => {
     const nuevas = usos.filter((u) => u.tipo === "invierte");
     const aportesDe = (a) => usos.filter((u) => u.tipo === "aporta" && u.activoId === a.id);
+    // 29-dic-2026 (Santiago: «es desordenado… es un proceso que sube, baja»). Los activos van en una sola lista, en el orden de
+    // Patrimonio, y no cambian de lugar: al vender uno se queda donde está, se marca como vendido y ahí mismo sale el botón
+    // para decidir qué hacer con el capital. (Antes saltaba a otra sección, arriba, y había que subir a buscarlo.)
     const vendidos = activosAnio.filter((a) => a.estado !== "sigue"), siguen = activosAnio.filter((a) => a.estado === "sigue");
-    // Lo que sigue se separa en dos: lo que trae algo (un bloque que se abre) y lo que no tiene nada conectado (una lista corta).
-    const conAlgo = siguen.filter((a) => clavesDe(a).length > 0 || aportesDe(a).length > 0 || parecen(a).length > 0), sinNada = siguen.filter((a) => !conAlgo.includes(a));
     const filasDeActivo = (a) => [...a.ligados.map((l) => filaDe(l.key)), ...a.deudas.map((d) => filaDe(d.key))].filter(Boolean);
     const alternar = (id) => { setAbierto1((x) => (x === id ? null : id)); setEd(null); };
     // El formulario abre con lo que ya se sabe: el mes y el precio de la venta (de este escenario o de Patrimonio) o, si no hay, enero y lo que vale hoy.
@@ -548,7 +572,7 @@ export default function AjustaAnio({
       const seVan = [...(apaga ? a.ligados.map((l) => filaDe(l.key)) : []), ...pagadas.map((d) => filaDe(d.key))].filter(Boolean);
       const tieneConectado = a.ligados.length + a.deudas.length > 0;
       return (
-        <div style={{ ...E.panel, margin: "12px 16px 16px" }} data-testid={`form-venta-${a.id}`}>
+        <Panel estilo={{ margin: "12px 16px 16px" }} data-testid={`form-venta-${a.id}`}>
           <div style={E.nombre}>{usa ? tx(`Usar ${a.nombre} en ${año}`, `Use ${a.nombre} in ${año}`) : tx(`Vender ${a.nombre} en ${año}`, `Sell ${a.nombre} in ${año}`)}</div>
           <div style={E.rejilla}>
             <Campo etiqueta={usa ? tx("¿En qué mes lo usas?", "Which month do you use it?") : tx("¿En qué mes lo vendes?", "Which month do you sell it?")}><SelMes valor={fv.mes} onChange={(v) => setFv({ ...fv, mes: v })} /></Campo>
@@ -582,7 +606,7 @@ export default function AjustaAnio({
             <button type="button" style={E.secundario} onClick={() => setFv(null)}>{tx("Cancelar", "Cancel")}</button>
             <button type="button" style={E.principal} onClick={guardarVenta}>{usa ? tx("Confirmar el uso", "Confirm") : tx("Confirmar la venta", "Confirm the sale")}</button>
           </div>
-        </div>
+        </Panel>
       );
     };
     /** Lo que le inviertes a un activo con tu capital. Si después lo vendes, su renta extra llega hasta el mes anterior a la venta. */
@@ -615,11 +639,14 @@ export default function AjustaAnio({
         : a.estado === "vence" ? tx(`${a.nombre}: vence en ${mesF(a.mes)} de ${año}`, `${a.nombre}: matures in ${mesL(a.mes)} ${año}`) : a.nombre;
       return (
         <div key={a.id} style={E.bloque(abierto || enVenta)} data-testid={`activo-${a.id}`}>
-          <div style={E.bloqueCabeza(abierto || enVenta)}>
-            <button type="button" onClick={() => alternar(a.id)} aria-expanded={abierto} aria-label={abierto ? tx(`Ocultar lo de ${a.nombre}`, `Hide ${a.nombre}`) : tx(`Ver lo de ${a.nombre}`, `Show ${a.nombre}`)} disabled={!seAbre}
-              style={{ background: "none", border: "none", color: C.text, cursor: seAbre ? "pointer" : "default", padding: 4, display: "flex", opacity: seAbre ? 1 : 0.25 }}>
-              {abierto ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-            </button>
+          <div style={E.bloqueCabeza(abierto || enVenta, vendido)}>
+            {/* Sin nada que mostrar adentro no hay flecha (un espacio igual, para que los nombres queden alineados). */}
+            {seAbre
+              ? <button type="button" onClick={() => alternar(a.id)} aria-expanded={abierto} aria-label={abierto ? tx(`Ocultar lo de ${a.nombre}`, `Hide ${a.nombre}`) : tx(`Ver lo de ${a.nombre}`, `Show ${a.nombre}`)}
+                  style={{ background: "none", border: "none", color: C.text, cursor: "pointer", padding: 4, display: "flex" }}>
+                  {abierto ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+                </button>
+              : <span style={{ width: 26, flexShrink: 0 }} />}
             <div style={{ flex: "1 1 240px", minWidth: 0, cursor: seAbre ? "pointer" : "default" }} onClick={() => { if (seAbre) alternar(a.id); }}>
               <div style={{ ...E.nombre, overflowWrap: "anywhere" }}>{titulo}</div>
               <div style={E.chico}>
@@ -684,6 +711,10 @@ export default function AjustaAnio({
                   </div>
                 </details>
               )}
+              {/* El paso que sigue, aquí mismo (donde se acaba de confirmar la venta). */}
+              <div style={{ ...E.pie, marginTop: 12 }}>
+                <button type="button" style={Math.abs(cap.porUsar) > 0.5 ? E.principal : E.secundario} onClick={() => irA(2)}>{Math.abs(cap.porUsar) > 0.5 ? tx("Decidir qué haces con ese capital →", "Decide what to do with that capital →") : tx("Ver lo que decidiste con tu capital →", "See what you decided with your capital →")}</button>
+              </div>
             </div>
           )}
           {abierto && !vendido && (
@@ -703,42 +734,42 @@ export default function AjustaAnio({
         </div>
       );
     };
-    // Un activo sin nada conectado: una línea con su valor y el botón de vender.
-    const activoSimple = (a, i) => {
-      const enVenta = fv && fv.id === a.id, c = cfgVentas[a.id] || {};
-      return (
-        <div key={a.id} data-testid={`activo-${a.id}`} style={i ? E.linea : undefined}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "10px 16px" }}>
-            <div style={{ flex: "1 1 150px", minWidth: 0 }}>
-              <div style={{ ...E.texto, overflowWrap: "anywhere" }}>{a.nombre}</div>
-              <div style={E.chico}>{tx(`Vale hoy ${plata(a.valorHoy)}`, `Worth ${plata(a.valorHoy)} today`)}{c.noVende ? ` · ${notaConserva}` : ""}</div>
-            </div>
-            {!enVenta && <span style={{ marginLeft: "auto" }}>{botonVender(a)}</span>}
-          </div>
-          {enVenta && formVenta(a)}
-        </div>
-      );
-    };
-    // El título de la primera sección dice lo que hay: vendes, usas (efectivo y cuentas) o se te vence (CDT).
-    const verbos = [vendidos.some((a) => a.estado === "vende" && !a.liquidez) ? tx("vendes", "sell") : null, vendidos.some((a) => a.estado === "vende" && a.liquidez) ? tx("usas", "use") : null, vendidos.some((a) => a.estado === "vence") ? tx("se te vence", "matures") : null].filter(Boolean);
-    const tituloVendes = tx(`Lo que ${verbos.length > 1 ? `${verbos.slice(0, -1).join(", ")} o ${verbos[verbos.length - 1]}` : verbos[0]} en ${año}`, `What you ${verbos.join(" / ")} in ${año}`);
+    // El panorama del año, en una frase: qué sale, cuánto capital deja y qué se crea con él.
+    const verbos = [vendidos.some((a) => a.estado === "vende" && !a.liquidez) ? tx("vendes", "you sell") : null, vendidos.some((a) => a.estado === "vende" && a.liquidez) ? tx("usas", "you use") : null, vendidos.some((a) => a.estado === "vence") ? tx("se te vence", "matures") : null].filter(Boolean);
+    const verbo = verbos.length > 1 ? `${verbos.slice(0, -1).join(", ")} ${tx("o", "or")} ${verbos[verbos.length - 1]}` : verbos[0];
+    const enLista = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} ${tx("y", "and")} ${l[l.length - 1]}` : l[0] || "");
+    const salen = [...vendidos].sort((x, y) => x.mes - y.mes).map((a) => `${a.nombre} (${mesF(a.mes)})`);
     const n = (k, uno, varios) => `${k} ${k === 1 ? uno : varios}`;
     return (<>
       <div data-testid="paso-1">
-        {cabeza(tx("Paso 1 de 4 · Lo que tienes", "Step 1 of 4 · What you have"), tx(`¿Qué tienes en ${año} y qué vendes?`, `What do you have in ${año}, and what do you sell?`), tx("Cada activo viene con su renta, sus gastos y su deuda. Ábrelo para cambiarlos. Si lo vendes, dejan de contar desde ese mes.", "Each asset comes with its income, expenses and debt. Open it to change them. If you sell it, they stop counting from that month."))}
+        {cabeza(tx("Paso 1 de 4 · Lo que tienes", "Step 1 of 4 · What you have"), tx(`¿Qué tienes en ${año} y qué vendes?`, `What do you have in ${año}, and what do you sell?`), tx(`Estos son tus activos, en el mismo orden de Patrimonio. Toca «Vender en ${año}» en el que vayas a vender. Abre un activo para cambiar su renta, sus gastos o su deuda.`, `These are your assets, in the same order as Net worth. Tap "Sell in ${año}" on the one you'll sell. Open an asset to change its income, expenses or debt.`))}
         {activosAnio.length === 0 && <div style={{ ...E.nota, marginTop: 12 }}>{tx("No tienes activos registrados en Patrimonio. Sigue con el paso 3.", "You have no assets in Net worth. Continue with step 3.")}</div>}
-        {vendidos.length > 0 && (
-          <section data-testid="seccion-vendes">
-            {seccion(tituloVendes, tx(`${n(vendidos.length, "activo", "activos")} · Capital disponible: ${plata(cap.disponible)}`, `${vendidos.length} assets · Available capital: ${plata(cap.disponible)}`), { primera: true, accion: [tx("Decidir qué haces con ese capital →", "Decide what to do with that capital →"), () => irA(2)] })}
-            {vendidos.map(activo)}
+        {activosAnio.length > 0 && (
+          <div data-testid="panorama" style={{ display: "flex", alignItems: "center", gap: "12px 16px", flexWrap: "wrap", marginTop: 16 }}>
+            <div style={{ ...E.texto, flex: "1 1 320px", minWidth: 0 }}>
+              {vendidos.length > 0
+                ? <>{tx(`En ${año} ${verbo}: ${enLista(salen)}.`, `In ${año} ${verbo}: ${enLista(salen)}.`)} {tx("Te quedan ", "You keep ")}<b>{plata(cap.disponible)}</b>{tx(" de capital disponible.", " as available capital.")}</>
+                : tx(`En ${año} no vendes nada: sigues con tus ${n(activosAnio.length, "activo", "activos")}.`, `In ${año} you sell nothing: you keep your ${activosAnio.length} assets.`)}
+              {nuevas.length > 0 ? <> {tx(`Con tu capital creas: ${enLista(nuevas.map((u) => u.nombre))}.`, `With your capital you create: ${enLista(nuevas.map((u) => u.nombre))}.`)}</> : null}
+              {/* Lo que sigue, dicho: si queda capital sin decidir, cuánto. */}
+              {vendidos.length > 0 ? <> {cap.porUsar > 0.5 ? <>{tx("Te falta decidir qué haces con ", "You still have to decide what to do with ")}<b>{plata(cap.porUsar)}</b>.</> : cap.porUsar < -0.5 ? <span style={{ color: C.danger }}>{tx(`Decidiste ${plata(-cap.porUsar)} más de lo que te llega.`, `You decided ${plata(-cap.porUsar)} more than comes in.`)}</span> : tx("Ya decidiste qué hacer con todo.", "You've decided what to do with all of it.")}</> : null}
+            </div>
+            {vendidos.length > 0 && Math.abs(cap.porUsar) > 0.5 ? <button type="button" style={E.principal} onClick={() => irA(2)}>{tx("Decidir qué haces con ese capital →", "Decide what to do with that capital →")}</button> : null}
+          </div>
+        )}
+        {activosAnio.length > 0 && (
+          <section data-testid="seccion-activos">
+            {seccion(tx(`Tus activos en ${año}`, `Your assets in ${año}`), vendidos.length ? tx(`${n(activosAnio.length, "activo", "activos")} · ${verbo} ${vendidos.length} · sigues con ${siguen.length}`, `${activosAnio.length} assets · ${vendidos.length} out · ${siguen.length} kept`) : n(activosAnio.length, "activo", "activos"), { primera: true })}
+            {activosAnio.map(activo)}
+            {onConectar && <div style={{ ...E.chico, marginTop: 4 }}>{tx("¿Falta algo de un activo? Búscalo en el paso 3, toca «Cambiar» y conéctalo a su activo.", "Something of an asset missing? Find it in step 3, tap \"Change\" and link it to its asset.")}</div>}
           </section>
         )}
         {nuevas.length > 0 && (
           <section data-testid="seccion-nuevo">
-            {seccion(tx(`Lo nuevo que creas en ${año} con tu capital`, `What you create in ${año} with your capital`), n(nuevas.length, tx("inversión nueva", "new investment"), tx("inversiones nuevas", "new investments")), { primera: vendidos.length === 0 })}
+            {seccion(tx(`Lo nuevo que creas en ${año} con tu capital`, `What you create in ${año} with your capital`), n(nuevas.length, tx("inversión nueva", "new investment"), tx("inversiones nuevas", "new investments")))}
             {nuevas.map((u) => (
               <div key={u.id} style={E.bloque(false)} data-testid={`nueva-${u.id}`}><div style={E.bloqueCabeza(false)}>
-                <span style={{ width: 26 }} />
+                <span style={{ width: 26, flexShrink: 0 }} />
                 <div style={{ flex: "1 1 240px", minWidth: 0 }}>
                   <div style={E.nombre}>{u.nombre}<span style={E.marca}>{tx(`Nueva en ${año}`, `New in ${año}`)}</span></div>
                   <div style={E.chico}>{tx(`La creas en ${mesF(u.mes)} con ${plata(u.monto)} del capital de tus ventas.`, `Created in ${mesL(u.mes)} with ${plata(u.monto)} from your sales capital.`)}</div>
@@ -751,19 +782,6 @@ export default function AjustaAnio({
                 </div>
               </div></div>
             ))}
-          </section>
-        )}
-        {siguen.length > 0 && (
-          <section data-testid="seccion-sigues">
-            {seccion(tx(`Lo que sigues teniendo en ${año}`, `What you keep in ${año}`), n(siguen.length, "activo", "activos"), { primera: vendidos.length + nuevas.length === 0 })}
-            {conAlgo.map(activo)}
-            {sinNada.length > 0 && (
-              <div style={{ ...E.bloque(sinNada.some((a) => fv && fv.id === a.id)), paddingBottom: 4 }} data-testid="sin-nada">
-                <div style={{ ...E.nombre, padding: "14px 16px 4px" }}>{tx("Sin nada conectado", "Nothing linked")}{chico(` · ${sinNada.length}`)}</div>
-                {sinNada.map(activoSimple)}
-              </div>
-            )}
-            {onConectar && <div style={{ ...E.chico, marginTop: 4 }}>{tx("¿Falta algo de un activo? Búscalo en el paso 3, toca «Cambiar» y conéctalo a su activo.", "Something of an asset missing? Find it in step 3, tap \"Change\" and link it to its asset.")}</div>}
           </section>
         )}
       </div>
@@ -826,7 +844,7 @@ export default function AjustaAnio({
         ? <button type="button" style={{ ...E.enlace, alignSelf: "flex-start" }} onClick={() => pon({ montoModo: undefined, monto: String(Math.round(sugerido)) })}>{f.tipo === "deuda" ? (sugerido >= faltaSel - 1 ? tx(`Pagarla completa: ${plata(sugerido)}`, `Pay it off: ${plata(sugerido)}`) : tx(`Abonar todo lo que queda: ${plata(sugerido)}`, `Pay all that's left: ${plata(sugerido)}`)) : tx(`Usar todo lo que queda: ${plata(sugerido)}`, `Use all that's left: ${plata(sugerido)}`)}</button>
         : null;
       return (
-        <div style={E.panel} data-testid="form-capital">
+        <Panel data-testid="form-capital">
           <div><div style={E.nombre}>{titulo}</div><div style={{ ...E.chico, marginTop: 2 }}>{tx(`Tienes ${plata(Math.max(0, porUsarForm))} por usar.`, `You have ${plata(Math.max(0, porUsarForm))} left to use.`)}</div></div>
           {f.tipo === "deuda" ? (
             <div style={E.rejilla}>
@@ -895,7 +913,7 @@ export default function AjustaAnio({
             <button type="button" style={E.secundario} onClick={() => setFu(null)}>{tx("Cancelar", "Cancel")}</button>
             <button type="button" style={E.principal} onClick={guardar}>{f.id ? tx("Aplicar el cambio", "Apply the change") : f.tipo === "deuda" ? tx("Pagar esta deuda", "Pay off this debt") : f.tipo === "aporta" ? tx("Invertir en este activo", "Invest in this asset") : tx("Crear la inversión", "Create the investment")}</button>
           </div>
-        </div>
+        </Panel>
       );
     };
     return (<>
@@ -908,35 +926,38 @@ export default function AjustaAnio({
             <div style={{ marginTop: 10 }}><button type="button" style={E.secundario} onClick={() => irA(1)}>{tx("Volver al paso 1 para vender algo", "Back to step 1 to sell something")}</button></div>
           </div>
         ) : (<>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, margin: "4px 0 16px" }}>
-            {[[tx("Capital disponible", "Available capital"), cap.disponible, C.text, tx(`De ${ventas.map((v) => `${v.nombre} (${mesF(v.mes)})`).join(" y ")}`, `From ${ventas.map((v) => v.nombre).join(" and ")}`)],
-              [tx("Ya decidiste", "Already decided"), cap.usado, C.text, usos.length ? tx(`${usos.length} ${usos.length === 1 ? "decisión" : "decisiones"}`, `${usos.length} decisions`) : tx("Todavía nada", "Nothing yet")],
-              [cap.porUsar >= -0.5 ? tx("Por usar", "Left to use") : tx("Te faltan", "Short"), Math.abs(cap.porUsar), cap.porUsar >= -0.5 ? C.text : C.danger, cap.porUsar >= -0.5 ? tx("Lo que no uses se queda en tus cuentas", "What you don't use stays in your accounts") : tx("Usas más de lo que te llega", "You use more than comes in")]].map(([l, v, col, nt], i) => (
-              <div key={i} style={{ padding: "12px 14px", borderRadius: R.md, border: `1px solid ${C.border}` }}>
-                <div style={E.etiqueta}>{l}</div>
-                <div style={{ fontSize: i === 0 ? 24 : 20, fontWeight: 600, color: col, fontVariantNumeric: "tabular-nums", lineHeight: 1.3 }}>{plata(v)}</div>
-                <div style={E.chico}>{nt}</div>
+          {/* 29-dic-2026 (Santiago: «es desordenado… sube, baja»; «lo de pagar una deuda uno no sabe que es botón»). Un solo orden,
+              de arriba hacia abajo: lo que te llega y lo que ya decidiste → cuánto te queda → qué haces con eso. Las tres cajas de
+              cifras se quitaron: decían lo mismo que esta tabla y se confundían con los botones. */}
+          <div style={{ ...E.nombre, marginBottom: 2 }}>{tx(`Tu capital en ${año}, mes a mes`, `Your capital in ${año}, month by month`)}</div>
+          <TablaCapital ventas={ventas} usos={usos} cfg={cfgVentas} año={año} onCambiar={cambiar} onQuitar={quitar} formularioDe={(u) => (fu && fu.id === u.id ? formulario() : null)} />
+          <div data-testid="que-haces" style={{ ...E.linea, marginTop: 20, paddingTop: 20, display: "flex", flexDirection: "column", gap: 12 }}>
+            <div>
+              <div style={{ ...E.seccion, color: cap.porUsar < -0.5 ? C.danger : C.text }}>
+                {cap.porUsar > 0.5 ? tx(`¿Qué haces con los ${plata(cap.porUsar)} que te quedan por usar?`, `What do you do with the ${plata(cap.porUsar)} you have left?`)
+                  : cap.porUsar < -0.5 ? tx(`Decidiste ${plata(-cap.porUsar)} más de lo que te llega.`, `You decided ${plata(-cap.porUsar)} more than comes in.`)
+                  : tx("Ya decidiste qué hacer con todo tu capital.", "You've decided what to do with all your capital.")}
               </div>
-            ))}
-          </div>
-          {(goTotal > 0 || goSinCosto.length > 0) && (
-            <div style={{ ...E.nota, marginBottom: 12 }} data-testid="nota-impuesto-venta">
-              {goTotal > 0 ? tx(`Por estas ventas pagarías cerca de ${plata(goTotal)} de impuesto (ganancia ocasional) en ${año + 1}: conviene dejarlos sin usar. Es un estimado; valídalo con tu contador.`, `On these sales you'd pay about ${plata(goTotal)} in tax (capital gains) in ${año + 1}: best leave that unused. It's an estimate; check with your accountant.`) : ""}
-              {goSinCosto.length > 0 ? tx(`${goTotal > 0 ? " No incluye" : "Puede haber impuesto (ganancia ocasional) por"} ${goSinCosto.join(" ni ")}: falta su valor de compra en Patrimonio para estimarlo.`, ` Not included: ${goSinCosto.join(", ")} (purchase cost missing in Net worth).`) : ""}
+              <div style={{ ...E.nota, marginTop: 4 }}>
+                {cap.porUsar > 0.5 ? tx("Elige una opción. Puedes hacer varias cosas, cada una en su mes. Lo que no uses se queda en tus cuentas.", "Choose an option. You can do several things, each in its month. What you don't use stays in your accounts.")
+                  : cap.porUsar < -0.5 ? tx("Cambia o quita una de las decisiones de arriba para que te alcance.", "Change or remove one of the decisions above so it adds up.")
+                  : tx("Si quieres hacer otra cosa, cambia o quita una de las decisiones de arriba.", "To do something else, change or remove one of the decisions above.")}
+              </div>
             </div>
-          )}
-          {!fu && (
-            <div className="fp-fila-botones" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-              <button type="button" style={E.secundario} disabled={!deudasLibres.length} title={deudasLibres.length ? undefined : tx("No tienes deudas por pagar", "No debts to pay")} onClick={() => abrir("deuda")}>{tx("Pagar una deuda", "Pay off a debt")}</button>
-              <button type="button" style={E.secundario} disabled={!siguen.length} onClick={() => abrir("aporta")}>{tx("Invertir en algo que ya tienes", "Invest in something you have")}</button>
-              <button type="button" style={E.secundario} onClick={() => abrir("invierte")}>{tx("Crear una inversión nueva", "Create a new investment")}</button>
-            </div>
-          )}
-          {fu && formulario()}
-          <div style={{ marginTop: 16 }}>
-            <div style={{ ...E.nombre, marginBottom: 2 }}>{tx(`Tu capital en ${año}, mes a mes`, `Your capital in ${año}, month by month`)}</div>
-            <TablaCapital ventas={ventas} usos={usos} cfg={cfgVentas} año={año} onCambiar={cambiar} onQuitar={quitar} />
-            <div style={{ ...E.chico, marginTop: 8 }}>{tx("El capital no es un ingreso del mes: no entra en «Tu mes». Lo que pagas o inviertes con él sí cambia tus cuotas y tus rentas; las rentas nuevas entran a «Tu mes» después de impuestos.", "Capital isn't monthly income. What you pay or invest with it does change your payments and income; new income counts after tax.")}</div>
+            {fu && !fu.id ? formulario() : (
+              <div className="fp-fila-botones" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button type="button" style={{ ...E.accion(cap.porUsar > 0.5), opacity: deudasLibres.length ? 1 : 0.5 }} disabled={!deudasLibres.length} title={deudasLibres.length ? undefined : tx("No tienes deudas por pagar", "No debts to pay")} onClick={() => abrir("deuda")}><Plus size={18} aria-hidden="true" />{tx("Pagar una deuda", "Pay off a debt")}</button>
+                <button type="button" style={{ ...E.accion(cap.porUsar > 0.5), opacity: siguen.length ? 1 : 0.5 }} disabled={!siguen.length} onClick={() => abrir("aporta")}><Plus size={18} aria-hidden="true" />{tx("Invertir en algo que ya tienes", "Invest in something you have")}</button>
+                <button type="button" style={E.accion(cap.porUsar > 0.5)} onClick={() => abrir("invierte")}><Plus size={18} aria-hidden="true" />{tx("Crear una inversión nueva", "Create a new investment")}</button>
+              </div>
+            )}
+            {(goTotal > 0 || goSinCosto.length > 0) && (
+              <div style={E.nota} data-testid="nota-impuesto-venta">
+                {goTotal > 0 ? tx(`Por estas ventas pagarías cerca de ${plata(goTotal)} de impuesto (ganancia ocasional) en ${año + 1}: conviene dejarlos sin usar. Es un estimado; valídalo con tu contador.`, `On these sales you'd pay about ${plata(goTotal)} in tax (capital gains) in ${año + 1}: best leave that unused. It's an estimate; check with your accountant.`) : ""}
+                {goSinCosto.length > 0 ? tx(`${goTotal > 0 ? " No incluye" : "Puede haber impuesto (ganancia ocasional) por"} ${goSinCosto.join(" ni ")}: falta su valor de compra en Patrimonio para estimarlo.`, ` Not included: ${goSinCosto.join(", ")} (purchase cost missing in Net worth).`) : ""}
+              </div>
+            )}
+            <div style={E.chico}>{tx("El capital no es un ingreso del mes: no entra en «Tu mes». Lo que pagas o inviertes con él sí cambia tus cuotas y tus rentas; las rentas nuevas entran a «Tu mes» después de impuestos.", "Capital isn't monthly income. What you pay or invest with it does change your payments and income; new income counts after tax.")}</div>
           </div>
         </>)}
         </div>
@@ -980,7 +1001,7 @@ export default function AjustaAnio({
       // La categoría de un gasto se elige de las que ya tienes; «Otra» deja escribirla.
       const otraCat = f.catOtra || (!!f.cat && !catsGasto.includes(f.cat)) || catsGasto.length === 0;
       return (
-        <div style={E.panel} data-testid="form-nuevo">
+        <Panel data-testid="form-nuevo">
           <div style={E.nombre}>{f.id ? tx(`Cambiar «${f.nombre}»`, `Edit "${f.nombre}"`) : titulo}</div>
           <div style={E.rejilla}>
             <Campo ancho etiqueta={tx("¿Cómo se llama?", "What's it called?")}><input style={E.campo} value={f.nombre || ""} onChange={(ev) => pon({ nombre: ev.target.value })} placeholder={f.kind === "ing" ? tx("Por ejemplo: contrato nuevo", "e.g. new contract") : f.kind === "gas" ? tx("Por ejemplo: universidad", "e.g. tuition") : tx("Por ejemplo: crédito del carro", "e.g. car loan")} /></Campo>
@@ -1028,7 +1049,7 @@ export default function AjustaAnio({
             <button type="button" style={E.secundario} onClick={() => setFn(null)}>{tx("Cancelar", "Cancel")}</button>
             <button type="button" style={E.principal} onClick={guardarNuevo}>{f.id ? tx("Aplicar el cambio", "Apply the change") : f.kind === "ing" ? tx("Agregar el ingreso", "Add the income") : f.kind === "gas" ? tx("Agregar el gasto", "Add the expense") : tx("Agregar la deuda", "Add the debt")}</button>
           </div>
-        </div>
+        </Panel>
       );
     };
     const variosTitulares = titulares.filter((ow) => [...propias, ...apagadas].some((f) => dueñoDe(f) === ow.id)).length > 1;
@@ -1132,9 +1153,9 @@ export default function AjustaAnio({
           ))}
           {!(fn && fn.id) && (fn ? formNuevo() : (
             <div className="fp-fila-botones" style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingTop: 12, ...(nuevos.length ? E.linea : {}) }}>
-              <button type="button" style={E.secundario} onClick={() => abrirNuevo("ing")}>{tx("Agregar un ingreso", "Add an income")}</button>
-              <button type="button" style={E.secundario} onClick={() => abrirNuevo("gas")}>{tx("Agregar un gasto", "Add an expense")}</button>
-              <button type="button" style={E.secundario} onClick={() => abrirNuevo("deu")}>{tx("Agregar una deuda", "Add a debt")}</button>
+              <button type="button" style={E.accion(false)} onClick={() => abrirNuevo("ing")}><Plus size={18} aria-hidden="true" />{tx("Agregar un ingreso", "Add an income")}</button>
+              <button type="button" style={E.accion(false)} onClick={() => abrirNuevo("gas")}><Plus size={18} aria-hidden="true" />{tx("Agregar un gasto", "Add an expense")}</button>
+              <button type="button" style={E.accion(false)} onClick={() => abrirNuevo("deu")}><Plus size={18} aria-hidden="true" />{tx("Agregar una deuda", "Add a debt")}</button>
             </div>
           ))}
         </div>
@@ -1153,5 +1174,6 @@ export default function AjustaAnio({
     </>);
   };
 
-  return sub === 2 ? paso2() : sub === 3 ? paso3() : paso1();
+  // `fp-ajusta` (tema.css): todo botón de estos pasos responde al pasar el cursor y al enfocarlo con el teclado.
+  return <div className="fp-ajusta">{sub === 2 ? paso2() : sub === 3 ? paso3() : paso1()}</div>;
 }

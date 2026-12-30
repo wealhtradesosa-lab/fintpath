@@ -71,30 +71,43 @@ describe("Paso 1 · Lo que tienes: cada activo es un bloque con lo suyo pegado",
     expect(html).toContain("Vale hoy $1.000.000.000 · Tiene: 1 ingreso, 1 deuda");
     expect(html).toContain("Vale hoy $200.000.000");
   });
-  it("el paso se lee por secciones: lo que vendes, y lo que sigues teniendo (Santiago: «todo se ve igual… no hay jerarquías claras»)", () => {
-    const vendes = html.indexOf('data-testid="seccion-vendes"'), sigues = html.indexOf('data-testid="seccion-sigues"');
-    expect(vendes).toBeGreaterThan(-1);
-    expect(sigues).toBeGreaterThan(vendes);
-    expect(html).toContain(`Lo que vendes en ${Y}`);
-    expect(html).toContain("1 activo · Capital disponible: $700.000.000");
-    expect(html).toContain(`Lo que sigues teniendo en ${Y}`);
-    expect(html).toContain("2 activos");
-    expect(html).not.toContain('data-testid="seccion-nuevo"');
-    // Cacadas (vendida) está en la primera sección; Puerto Madero y el lote, en la de lo que sigue.
-    expect(html.indexOf('data-testid="activo-cac"')).toBeGreaterThan(vendes);
-    expect(html.indexOf('data-testid="activo-cac"')).toBeLessThan(sigues);
-    expect(html.indexOf('data-testid="activo-pm"')).toBeGreaterThan(sigues);
+  it("una sola lista, en el orden de Patrimonio (Santiago: «es desordenado… es un proceso que sube, baja»)", () => {
+    const lista = html.slice(html.indexOf('data-testid="seccion-activos"'));
+    expect(lista).toContain(`Tus activos en ${Y}`);
+    expect(lista).toContain("3 activos · vendes 1 · sigues con 2");
+    // El mismo orden de Patrimonio: Cacadas, Puerto Madero, Lote.
+    const orden = ["cac", "pm", "lote"].map((id) => lista.indexOf(`data-testid="activo-${id}"`));
+    expect(orden.every((x) => x > -1)).toBe(true);
+    expect([...orden].sort((x, y) => x - y)).toEqual(orden);
+    // Ya no hay secciones que muevan el activo de sitio.
+    ["seccion-vendes", "seccion-sigues", "sin-nada", "seccion-nuevo"].forEach((t) => expect(html).not.toContain(`data-testid="${t}"`));
   });
-  it("lo que no tiene nada conectado va aparte, en una lista corta: no es un bloque que se abre", () => {
-    const lista = html.slice(html.indexOf('data-testid="sin-nada"'));
-    expect(lista).toContain("Sin nada conectado");
-    expect(lista).toContain('data-testid="activo-lote"');
-    expect(lista).toContain(`aria-label="Vender Lote en ${Y}"`);
-    expect(lista).not.toContain('data-testid="activo-pm"');
-    expect(lista).not.toContain("aria-expanded");
+  it("al vender un activo se queda en su lugar: el orden es el mismo antes y después de venderlo", () => {
+    const posicion = (esc) => { const h = pinta(armar(esc).props, { sub: 1 }); return ["cac", "pm", "lote"].map((id) => h.indexOf(`data-testid="activo-${id}"`)); };
+    const enOrden = (o) => o.every((x) => x > -1) && [...o].sort((x, y) => x - y).join() === o.join();
+    expect(enOrden(posicion({}))).toBe(true);
+    // Vender el último (Lote) o el del medio (Puerto Madero), o no vender Cacadas: nadie cambia de puesto.
+    expect(enOrden(posicion({ ventas: { lote: { vende: true, mes: 5 } } }))).toBe(true);
+    expect(enOrden(posicion({ ventas: { pm: { vende: true, mes: 3 }, cac: { noVende: true } } }))).toBe(true);
+    const h = pinta(armar({ ventas: { lote: { vende: true, mes: 5 } } }).props, { sub: 1 });
+    expect(h).toContain(`Lote: se vende en mayo de ${Y}`);
   });
-  it("lo que vendes va primero y dice cuándo se vende y cuánto capital deja", () => {
-    expect(html.indexOf('data-testid="activo-cac"')).toBeLessThan(html.indexOf('data-testid="activo-pm"'));
+  it("el panorama del año va en una frase: qué vendes, cuándo y cuánto capital te deja", () => {
+    const panorama = html.slice(html.indexOf('data-testid="panorama"'), html.indexOf('data-testid="seccion-activos"')).replace(/<[^>]+>/g, "");
+    expect(panorama).toContain(`En ${Y} vendes: Cacadas (enero). Te quedan $700.000.000 de capital disponible.`);
+    const nada = pinta(armar({ ventas: { cac: { noVende: true } } }).props, { sub: 1 });
+    expect(nada).toContain(`En ${Y} no vendes nada: sigues con tus 3 activos.`);
+    // Con dos ventas van en orden de mes.
+    const dos = pinta(armar({ ventas: { lote: { vende: true, mes: 9 }, cac: { vende: true, mes: 12, precio: 800e6 } } }).props, { sub: 1 }).replace(/<[^>]+>/g, "");
+    expect(dos).toContain(`En ${Y} vendes: Lote (septiembre) y Cacadas (diciembre).`);
+  });
+  it("un activo sin nada conectado es una tarjeta igual a las demás, sin flecha (no hay nada que abrir)", () => {
+    const lote = html.slice(html.indexOf('data-testid="activo-lote"'));
+    expect(lote).toContain("Sin nada conectado");
+    expect(lote).toContain(`aria-label="Vender Lote en ${Y}"`);
+    expect(lote).not.toContain("aria-expanded");
+  });
+  it("lo que vendes dice cuándo se vende y cuánto capital deja", () => {
     expect(html).toContain(`Cacadas: se vende en enero de ${Y}`);
     expect(html).toContain("Lo dijiste en Patrimonio");
     expect(html).toContain("Capital disponible");
@@ -152,11 +165,27 @@ describe("Paso 1 · un activo abierto", () => {
     expect(html).toContain("Arriendo Cacadas");
     expect(html).toContain("Administración Cacadas");
   });
-  it("la acción que sigue a una venta está arriba, a la derecha del título de la sección: decidir qué haces con ese capital", () => {
+  it("la acción que sigue a una venta está dentro del activo vendido, donde se acaba de confirmar (no arriba, en otra parte)", () => {
+    const html = pinta(armar().props, { sub: 1, inicial: { abierto: "cac" } });
+    const bloque = html.slice(html.indexOf('data-testid="activo-cac"'), html.indexOf('data-testid="activo-pm"'));
+    expect(bloque).toContain("= Capital disponible de esta venta");
+    expect(bloque).toContain(">Decidir qué haces con ese capital →</button>");
+    expect(bloque.indexOf("= Capital disponible de esta venta")).toBeLessThan(bloque.indexOf("Decidir qué haces con ese capital →"));
+  });
+  it("al entrar, el panorama dice cuánto capital falta por decidir y trae el botón para decidirlo; con todo decidido, ya no", () => {
     const html = pinta(armar().props, { sub: 1 });
-    const seccion = html.slice(html.indexOf('data-testid="seccion-vendes"'), html.indexOf('data-testid="activo-cac"'));
-    expect(seccion).toContain(`Lo que vendes en ${Y}`);
-    expect(seccion).toContain(">Decidir qué haces con ese capital →</button>");
+    const panorama = html.slice(html.indexOf('data-testid="panorama"'), html.indexOf('data-testid="seccion-activos"'));
+    expect(panorama.replace(/<[^>]+>/g, "")).toContain("Te falta decidir qué haces con $700.000.000.");
+    expect(panorama).toContain(">Decidir qué haces con ese capital →</button>");
+    // Con todos los activos cerrados el botón sale una sola vez (arriba).
+    expect(cuenta(html, "Decidir qué haces con ese capital →")).toBe(1);
+    const todo = armar({ usosCapital: [{ id: "btg", tipo: "invierte", nombre: "Fondo BTG", monto: 700e6, mes: 3 }] });
+    const h2 = pinta(todo.props, { sub: 1, inicial: { abierto: "cac" } });
+    expect(h2.replace(/<[^>]+>/g, "")).toContain("Ya decidiste qué hacer con todo.");
+    expect(h2).not.toContain("Decidir qué haces con ese capital →");
+    expect(h2).toContain(">Ver lo que decidiste con tu capital →</button>");
+    // Sin ventas no hay capital ni botón.
+    expect(pinta(armar({ ventas: { cac: { noVende: true } } }).props, { sub: 1 })).not.toContain("con ese capital →");
   });
   it("el impuesto de la venta va plegado, con su cuenta y la nota del contador", () => {
     const html = pinta(armar().props, { sub: 1, inicial: { abierto: "cac" } });
@@ -246,9 +275,9 @@ describe("Paso 1 · lo que creas o inviertes con tu capital se ve como nuevo (Sa
     const html = pinta(armar(esc).props, { sub: 1 });
     expect(html).toContain(`Lo nuevo que creas en ${Y} con tu capital`);
     expect(html).toContain("1 inversión nueva");
-    // El orden del año: lo que vendes, lo nuevo que creas y lo que sigues teniendo.
-    expect(html.indexOf('data-testid="seccion-vendes"')).toBeLessThan(html.indexOf('data-testid="seccion-nuevo"'));
-    expect(html.indexOf('data-testid="seccion-nuevo"')).toBeLessThan(html.indexOf('data-testid="seccion-sigues"'));
+    // Lo nuevo va después de los activos que ya tienes: tampoco mueve a nadie de su lugar.
+    expect(html.indexOf('data-testid="seccion-activos"')).toBeLessThan(html.indexOf('data-testid="seccion-nuevo"'));
+    expect(html.replace(/<[^>]+>/g, "")).toContain("Con tu capital creas: Fondo BTG.");
     expect(html).toContain('data-testid="nueva-btg"');
     expect(html).toContain("Fondo BTG");
     expect(html).toContain(`Nueva en ${Y}`);
@@ -311,7 +340,7 @@ describe("Lo que parece de un activo y no está conectado (la venta solo apaga l
   it("si conectar no se puede guardar (solo lectura), no se ofrece", () => {
     const html = pinta(armar().props, { sub: 1, sugeridos });
     expect(html).not.toContain("parece suya");
-    expect(html).toContain('data-testid="sin-nada"');
+    expect(html).not.toContain('data-testid="parecen-');
   });
 });
 
@@ -326,7 +355,7 @@ describe("El efectivo y las cuentas no se venden: se usan", () => {
   it("usado, entra al capital sin precio de venta ni impuesto de ganancia ocasional, y la sección lo dice", () => {
     const esc = { ventas: { cac: { noVende: true }, efe: { vende: true, mes: 4, precio: 200e6 } } };
     const html = pinta(armar(esc, u).props, { sub: 1, inicial: { abierto: "efe" } });
-    expect(html).toContain(`Lo que usas en ${Y}`);
+    expect(html.replace(/<[^>]+>/g, "")).toContain(`En ${Y} usas: Efectivo por invertir (abril).`);
     expect(html).toContain(`Efectivo por invertir: lo usas en abril de ${Y}`);
     expect(html).toContain("Lo que usas");
     expect(html).not.toContain("Precio de venta");
@@ -335,9 +364,10 @@ describe("El efectivo y las cuentas no se venden: se usan", () => {
     const { props, ventas } = armar(esc, u);
     expect(renderToStaticMarkup(React.createElement(TablaCapital, { ventas, usos: props.usos, cfg: esc.ventas, año: Y }))).toContain("Pasa a tu capital: Efectivo por invertir");
   });
-  it("si además vendes algo, el título de la sección dice las dos cosas", () => {
-    const html = pinta(armar({ ventas: { efe: { vende: true, mes: 4, precio: 200e6 } } }, u).props, { sub: 1 });
-    expect(html).toContain(`Lo que vendes o usas en ${Y}`);
+  it("si además vendes algo, el panorama dice las dos cosas", () => {
+    const html = pinta(armar({ ventas: { efe: { vende: true, mes: 4, precio: 200e6 } } }, u).props, { sub: 1 }).replace(/<[^>]+>/g, "");
+    expect(html).toContain(`En ${Y} vendes o usas: Cacadas (enero) y Efectivo por invertir (abril).`);
+    expect(html).toContain("4 activos · vendes o usas 2 · sigues con 2");
   });
 });
 
@@ -363,23 +393,63 @@ describe("Paso 2 · Tu capital: lo que queda de las ventas y qué haces con él,
     // Sin renta no hay nada que preguntar de la renta.
     expect(pinta(armar().props, { sub: 2, inicial: { fu: { tipo: "invierte", mes: 1, nombre: "Lote", monto: "1", rentaModo: "no" } } })).not.toContain("Más opciones");
   });
-  it("tres cifras: capital disponible, ya decidiste y por usar; cuadran entre sí", () => {
+  it("un solo orden, de arriba hacia abajo: lo que llega y lo decidido → cuánto queda → qué haces con eso (Santiago: «sube, baja»)", () => {
     const html = pinta(armar({ usosCapital: [{ id: "btg", tipo: "invierte", nombre: "Fondo BTG", monto: 250e6, mes: 3, renta: 2.5e6 }] }).props, { sub: 2 });
     expect(html).toContain("Paso 2 de 4 · Tu capital");
     expect(html).toContain("¿Qué haces con el capital de tus ventas?");
-    expect(html).toContain("Capital disponible");
-    expect(html).toContain("De Cacadas (enero)");
-    expect(html).toContain("Ya decidiste");
-    expect(html).toContain("1 decisión");
-    expect(html).toContain("Por usar");
-    expect(html).toContain("$700.000.000");
-    expect(html).toContain("$250.000.000");
-    expect(html).toContain("$450.000.000");
+    const orden = ["Te llega la venta de Cacadas", "Creas la inversión Fondo BTG", `= Por usar al terminar ${Y}`, 'data-testid="que-haces"', "¿Qué haces con los $450.000.000 que te quedan por usar?", ">Pagar una deuda</button>"].map((t) => html.indexOf(t));
+    expect(orden.every((x) => x > -1)).toBe(true);
+    expect([...orden].sort((x, y) => x - y)).toEqual(orden);
+    // Las cuentas cuadran: 700 llegan, 250 decididos, 450 por usar.
+    ["+$700.000.000", "−$250.000.000", "$450.000.000"].forEach((t) => expect(html).toContain(t));
   });
-  it("las tres cosas que puedes hacer con el capital", () => {
+  it("ya no hay tres cajas de cifras arriba (decían lo mismo que la tabla y se confundían con los botones)", () => {
     const html = pinta(armar().props, { sub: 2 });
-    ["Pagar una deuda", "Invertir en algo que ya tienes", "Crear una inversión nueva"].forEach((t) => expect(html).toContain(t));
-    expect(html).toContain("Todavía nada");
+    ["Ya decidiste", "Todavía nada", "De Cacadas (enero)"].forEach((t) => expect(html).not.toContain(t));
+  });
+  it("las tres cosas que puedes hacer con el capital son botones llenos, con «+», mientras quede capital (Santiago: «uno no sabe que es botón»)", () => {
+    const html = pinta(armar().props, { sub: 2 });
+    const zona = html.slice(html.indexOf('data-testid="que-haces"'));
+    const botones = [...zona.matchAll(/<button[^>]*>(?:<svg[\s\S]*?<\/svg>)?(Pagar una deuda|Invertir en algo que ya tienes|Crear una inversión nueva)<\/button>/g)];
+    expect(botones.map((b) => b[1])).toEqual(["Pagar una deuda", "Invertir en algo que ya tienes", "Crear una inversión nueva"]);
+    // Llenos: el mismo relleno del botón principal (tema.css lo pinta blanco sobre oscuro y negro sobre claro), y con ícono.
+    botones.forEach((b) => { expect(b[0]).toContain("background:#00c805"); expect(b[0]).toContain("<svg"); expect(b[0]).toContain("min-height:48px"); });
+  });
+  it("con todo el capital decidido lo dice, y los tres botones dejan de ser los protagonistas", () => {
+    const html = pinta(armar({ usosCapital: [{ id: "btg", tipo: "invierte", nombre: "Fondo BTG", monto: 700e6, mes: 3 }] }).props, { sub: 2 });
+    const zona = html.slice(html.indexOf('data-testid="que-haces"'));
+    expect(zona).toContain("Ya decidiste qué hacer con todo tu capital.");
+    expect(zona).toContain("Si quieres hacer otra cosa, cambia o quita una de las decisiones de arriba.");
+    const botones = [...zona.matchAll(/<button[^>]*>(?:<svg[\s\S]*?<\/svg>)?(Pagar una deuda|Invertir en algo que ya tienes|Crear una inversión nueva)<\/button>/g)];
+    expect(botones).toHaveLength(3);
+    botones.forEach((b) => { expect(b[0]).not.toContain("background:#00c805"); expect(b[0]).toContain("background:rgba(var(--fp-ink),0.1)"); });
+  });
+  it("ningún botón es un recuadro de línea delgada: los secundarios también llevan relleno", () => {
+    const html = pinta(armar({ usosCapital: [{ id: "btg", tipo: "invierte", nombre: "Fondo BTG", monto: 250e6, mes: 3 }] }).props, { sub: 2 });
+    const cambiar = (html.match(/<button[^>]*aria-label="Cambiar Fondo BTG"[^>]*>/) || [""])[0];
+    expect(cambiar).toContain("background:rgba(var(--fp-ink),0.1)");
+    expect(cambiar).not.toContain("background:transparent");
+    const p1 = pinta(armar().props, { sub: 1 });
+    const vender = (p1.match(new RegExp(`<button[^>]*aria-label="Vender Puerto Madero en ${Y}"[^>]*>`)) || [""])[0];
+    expect(vender).toContain("background:rgba(var(--fp-ink),0.1)");
+  });
+  it("cambiar una decisión abre su formulario debajo de su renglón, no en otra parte de la página", () => {
+    const { props } = armar({ usosCapital: [{ id: "btg", tipo: "invierte", nombre: "Fondo BTG", monto: 250e6, mes: 3, renta: 2.5e6 }] });
+    const html = pinta(props, { sub: 2, inicial: { fu: { ...props.usos[0], rentaModo: "valor" } } });
+    const renglon = html.indexOf("Creas la inversión Fondo BTG"), form = html.indexOf('data-testid="form-capital"'), total = html.indexOf(`= Por usar al terminar ${Y}`), pregunta = html.indexOf('data-testid="que-haces"');
+    expect(renglon).toBeLessThan(form);
+    expect(form).toBeLessThan(total);
+    expect(total).toBeLessThan(pregunta);
+    expect(cuenta(html, 'data-testid="form-capital"')).toBe(1);
+    // Mientras se cambia, ese renglón no repite sus botones.
+    expect(html).not.toContain('aria-label="Cambiar Fondo BTG"');
+  });
+  it("una decisión nueva abre su formulario donde estaban los tres botones, debajo de la pregunta", () => {
+    const html = pinta(armar().props, { sub: 2, inicial: { fu: formularioDeCapital("invierte", 700e6, 1) } });
+    const pregunta = html.indexOf("¿Qué haces con los $700.000.000 que te quedan por usar?"), form = html.indexOf('data-testid="form-capital"'), total = html.indexOf(`= Por usar al terminar ${Y}`);
+    expect(total).toBeLessThan(pregunta);
+    expect(pregunta).toBeLessThan(form);
+    expect(html).not.toContain(">Pagar una deuda</button>");
   });
   it("mes a mes: llega la venta, cada decisión en su mes, y lo que queda por usar al final", () => {
     const { props, clave } = armar({ usosCapital: [
@@ -428,8 +498,8 @@ describe("Paso 2 · Tu capital: lo que queda de las ventas y qué haces con él,
   });
   it("si decides más de lo que llega, lo dice en rojo: te faltan", () => {
     const html = pinta(armar({ usosCapital: [{ id: "a", tipo: "invierte", nombre: "Bodega", monto: 800e6, mes: 1 }] }).props, { sub: 2 });
-    expect(html).toContain("Te faltan");
-    expect(html).toContain("Usas más de lo que te llega");
+    expect(html).toContain("Decidiste $100.000.000 más de lo que te llega.");
+    expect(html).toContain("Cambia o quita una de las decisiones de arriba para que te alcance.");
     expect(html).toContain("te faltan $100.000.000");
     expect(html).toContain(`= Te faltan en ${Y}`);
   });
