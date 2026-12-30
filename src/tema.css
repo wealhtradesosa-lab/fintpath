@@ -129,6 +129,13 @@ html[data-tema="claro"] .fp-app { --fp-azul: #1d5fd6; --inf-dorado-tx: #7d6218; 
    En el celular (más abajo): el mes y el monto arriba, y lo demás debajo. */
 .fp-capital-fila { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto 190px; column-gap: 12px; align-items: baseline; }
 .fp-capital-fila > .fp-cf-queda { text-align: right; }
+/* «Cambiar» y «Quitar» de una decisión van debajo de su frase, alineados con ella (96 px del mes + 12 de separación). */
+.fp-cf-acc { padding-left: 108px; }
+/* 29-dic-2026 (Santiago: «uno no sabe que es botón»). En los pasos del Año entrante todo botón responde: se aclara al pasar
+   el cursor (un velo del color de la tinta, sirve en claro y en oscuro) y muestra un borde al enfocarlo con el teclado. */
+.fp-ajusta button:not(:disabled):hover { box-shadow: inset 0 0 0 999px rgba(var(--fp-ink), 0.08); }
+.fp-ajusta button:not(:disabled):active { transform: translateY(1px); }
+.fp-ajusta button:focus-visible { outline: 2px solid var(--fp-txt); outline-offset: 2px; }
 /* Los cuatro pasos del Año entrante van como pestañas con una raya debajo: sin esquinas redondeadas. */
 .fp-paso-pestana { border-radius: 0; }
 
@@ -145,7 +152,7 @@ html[data-tema="claro"] .fp-app { --fp-azul: #1d5fd6; --inf-dorado-tx: #7d6218; 
   .fp-capital-fila > .fp-cf-monto { grid-area: monto; }
   .fp-capital-fila > .fp-cf-txt { grid-area: txt; }
   .fp-capital-fila > .fp-cf-queda { grid-area: queda; text-align: left; }
-  .fp-capital-fila .fp-cf-acc { display: flex; gap: 20px; }
+  .fp-cf-acc { padding-left: 0; }
   /* Filas de botones del Año entrante (las tres decisiones con el capital, «Agregar…», «Volver / Seguir»): en el celular,
      uno debajo del otro y a todo el ancho, en el mismo orden. En «Volver / Seguir» el principal (el último del HTML) va primero. */
   .fp-fila-botones { flex-direction: column !important; align-items: stretch !important; }

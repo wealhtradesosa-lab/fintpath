@@ -28,7 +28,9 @@ import { confirmar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 import { tx, esUS, esEN, plata, plataCorta, pct, nombreMes, monedaBase, localeCifras } from "../lib/region.js";
 import { extrasIngresoDelMes } from "../lib/ingresosExtra.js";
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useLayoutEffect, useState, useMemo, useEffect, useRef } from "react";
+// En el navegador, antes de pintar (para acomodar la página sin que se vea el salto); en las pruebas (sin navegador), un efecto normal.
+const alPintar = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 import PageHeader from "./PageHeader";
 import { estimarImpuestoReferente, pagosDeclaracion } from "../lib/impuestoReferente";
 import { C, Cα, F, R } from "../lib/designTokens";
@@ -458,7 +460,26 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   useEffect(() => { if (pasoInicial) setPasoLocal(pasoInicial); }, [pasoInicial]);
   const setPaso = (p) => { setPasoLocal(p); if (onCambiarPaso) onCambiarPaso(p); };
   const pasoActual = paso === "resultado" ? 4 : sub;
-  const irAPaso = (n) => { if (n >= 4) setPaso("resultado"); else { setSub(n); setPaso("ajustar"); } if (typeof window !== "undefined" && window.scrollTo) window.scrollTo({ top: 0, behavior: "smooth" }); };
+  // 29-dic-2026 (Santiago: «es un proceso que sube, baja»). Al cambiar de paso, la página queda con los pasos arriba y el
+  // contenido del paso justo debajo; si los pasos ya estaban a la vista, no se mueve. Se acomoda después de pintar el paso
+  // nuevo: al cambiar el contenido el navegador corre la página por su cuenta (de un paso corto a uno largo dejaba al final).
+  const pasosRef = useRef(null);
+  const acomodo = useRef(null);
+  const [salto, setSalto] = useState(0);
+  const irAPaso = (n) => {
+    if (typeof window !== "undefined") {
+      const el = pasosRef.current, arriba = el ? el.getBoundingClientRect().top : -1;
+      acomodo.current = { quieta: el && arriba >= 64 && arriba <= window.innerHeight * 0.6 ? window.scrollY : null };
+      setSalto((x) => x + 1);
+    }
+    if (n >= 4) setPaso("resultado"); else { setSub(n); setPaso("ajustar"); }
+  };
+  alPintar(() => {
+    const a = acomodo.current; acomodo.current = null;
+    if (!a || typeof window === "undefined" || !window.scrollTo) return;
+    const el = pasosRef.current;
+    window.scrollTo(0, a.quieta != null ? a.quieta : el ? Math.max(0, el.getBoundingClientRect().top + window.scrollY - 64) : 0);
+  }, [salto]);
   const año = esc?.año || añoHoy + 1;
   const cambiosRaw = esc?.cambios || [];
 
@@ -820,7 +841,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
           {!escGuardado && sinGuardar && <input aria-label={tx("Nombre del escenario", "Scenario name")} style={{ ...input, flex: "1 1 220px", width: "auto", padding: "10px 12px", fontSize: 14 }} placeholder={tx(`Nombre, por ejemplo: Vendo Orlando en ${año}`, "Name, e.g. Selling the house")} value={nombreNuevo} onChange={(e) => setNombreNuevo(e.target.value)} />}
           {/* Sin nada por guardar no se pinta el botón (apagado pesaba más que «Guardar como copia»): lo dice el texto. */}
           {sinGuardar && <button type="button" onClick={guardarActual} style={btnGuardar}>{textoGuardar}</button>}
-          {escGuardado && <button type="button" onClick={guardarCopia} style={{ ...btn(false), padding: "10px 14px" }}>{tx("Guardar como copia", "Save as a copy")}</button>}
+          {escGuardado && <button type="button" onClick={guardarCopia} style={{ ...btn(false), padding: "10px 14px", background: "rgba(var(--fp-ink),0.1)", border: "1px solid rgba(var(--fp-ink),0.28)" }}>{tx("Guardar como copia", "Save as a copy")}</button>}
         </div>
         {(sinGuardar || escGuardado) && (
           <div style={{ marginTop: 8, display: "flex", gap: "4px 16px", flexWrap: "wrap", alignItems: "center" }}>
@@ -854,7 +875,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
       {esc && (<>
         {/* ── Los cuatro pasos, en el orden en que se piensa el año (29-dic-2026, Santiago: «por favor lógica»). Van como
             pestañas con una raya debajo, no como tarjetas: las tarjetas son del contenido. ── */}
-        <div role="tablist" aria-label={tx("Pasos", "Steps")} style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", columnGap: 12, margin: "4px 0 20px", borderBottom: `1px solid ${C.border}` }}>
+        <div ref={pasosRef} role="tablist" aria-label={tx("Pasos", "Steps")} style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", columnGap: 12, margin: "4px 0 20px", borderBottom: `1px solid ${C.border}` }}>
           {[
             [1, tx("Lo que tienes", "What you have"), tx(`${activosAnio.length} ${activosAnio.length === 1 ? "activo" : "activos"} · ${ventas.length ? `vendes ${ventas.length}` : "no vendes nada"}${nCambios1 ? ` · ${nCambios1} ${nCambios1 === 1 ? "cambio" : "cambios"}` : ""}`, `${activosAnio.length} assets · ${ventas.length ? `${ventas.length} sold` : "none sold"}${nCambios1 ? ` · ${nCambios1} changes` : ""}`), null, [txtRevisar(revisar1), nSugeridos ? tx(`${nSugeridos} ${nSugeridos === 1 ? "cosa" : "cosas"} por conectar`, `${nSugeridos} to link`) : null].filter(Boolean).join(" · ") || null],
             [2, tx("Tu capital", "Your capital"), ventas.length ? (capital.porUsar >= -0.5 ? tx(`${fm(capital.porUsar)} por usar`, `${fm(capital.porUsar)} left to use`) : tx(`Te faltan ${fm(-capital.porUsar)}`, `Short ${fm(-capital.porUsar)}`)) : tx("Sin ventas", "No sales"), null],
@@ -1360,7 +1381,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         </>)}
 
         {paso === "ajustar" && (
-          <AjustaAnio año={año} sub={sub} setSub={setSub} onVerResultado={() => irAPaso(4)}
+          <AjustaAnio año={año} sub={sub} setSub={irAPaso} onVerResultado={() => irAPaso(4)}
             filas={filas} excluidos={excluidos} nuevosHoy={nuevosHoy} cambios={cambios} clavesDeActivo={clavesDeActivo}
             activosAnio={activosAnio} cfgVentas={cfgVentas} usos={usos} sugeridos={sugeridos}
             owners={owners} catsIngreso={CATS_ING} catsGasto={Object.keys(user.gastos || {})} catTxt={catTxt} deudasParaPagar={deudasParaPagar}
