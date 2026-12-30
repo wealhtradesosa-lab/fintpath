@@ -663,6 +663,9 @@ export default function FinPath(){
   });
   const[u,_setU]=useState(null);
   const setU=(v)=>{if(typeof v==="function"){_setU(p=>{const r=v(p);return r||p})}else{_setU(v)}};
+  // 29-dic-2026: la copia de trabajo del escenario del año entrante se guarda sola con la cuenta, para no perderla al salir.
+  // Ese guardado no muestra «Sincronizado»: todavía no has tocado «Guardar» y el aviso confundiría («¿se guardó o no?»).
+  const guardadoCallado=useRef(0);
   const[ld,setLd]=useState(true);
   // 5-nov-2026 (Santiago: "presioné subir Excel y me sacó"). Cuando se publica una versión nueva,
   // abrir una ventana recarga la página (main.jsx) y volvía al Dashboard. Ahora vuelve a la misma sección.
@@ -1097,6 +1100,7 @@ export default function FinPath(){
       // Lee toast actual desde el state callback para evitar dependencia
       setToast(prev=>{
         if(prev && !prev.includes("Guardando")) return prev; // respetar otros toasts
+        if(!prev && Date.now()-guardadoCallado.current<8000) return prev; // copia de trabajo: se guarda sin avisar
         return "Sincronizado";
       });
       setTimeout(()=>setToast(prev=>prev==="Sincronizado"?"":prev),2000);
@@ -1833,7 +1837,7 @@ export default function FinPath(){
   //   3. Si OK → evento 'fp3-save-ok' → toast 'Sincronizado'
   //   4. Si error → evento 'fp3-save-error' → toast 'Error guardando'
   // 25-oct-2026: en modo consulta (prueba vencida, cuentas nuevas) no se guarda: se ofrece el plan.
-  const upd=(k,v)=>{if(modoConsulta){setPaywall(true);return}showToast("Guardando…");setU(p=>p?{...p,[k]:v}:p);};
+  const upd=(k,v)=>{if(modoConsulta){setPaywall(true);return}guardadoCallado.current=0;showToast("Guardando…");setU(p=>p?{...p,[k]:v}:p);};
   // 28-oct-2026: admin por el correo de la SESIÓN verificada (authUser), no por
   // el correo del perfil, que vive en user_data y el propio usuario podría reescribir.
   const isAdmin=String(authUser?.email||"").toLowerCase()==="santiagososa1@me.com";
@@ -3492,7 +3496,7 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
       const vistaF10=pg==="f10crear"?"crear":pg==="f10esc"?"creados":(((u?.futuro10?.escenarios)||[]).length?"creados":"crear");
       return <MiFuturo10 tabla estimarImp={isUS?null:estimarImpFuturo} impHoy={isUS?null:impRef} onDatos={(k,v)=>{if(u?.p?.demo)return;if(k==="ingresos"||k==="gas"||k==="deu")upd(k,v)}} onIrPatrimonio={()=>setPg("inv")} onIrDeudas={()=>setPg("deu")} vista={vistaF10} onCambiarVista={v=>setPg(v==="crear"?"f10crear":"f10esc")} user={{inflacionPct:u?.inflacionPct,inv:(u&&u.inv)||[],ingresos:(u&&u.ingresos)||[],gas:(u&&u.gas)||{},deu:(u&&u.deu)||[],trm:trmPais,owners:(u&&u.owners)||[],taxConfig:u?.taxConfig}} guardado={u?.futuro10||{}} demo={!!u?.p?.demo} onGuardar={v=>{if(u?.p?.demo)return;upd("futuro10",v)}}/>;
     }
-    case"simf":case"simfr":return <><SimuladorFuturo pasoInicial={pg==="simfr"?"resultado":"ajustar"} onCambiarPaso={p=>setPg(p==="resultado"?"simfr":"simf")} user={{gastos:(u&&u.gas)||{},deudas:(u&&u.deu)||[],trm:trmPais,taxConfig:u?.taxConfig,ingresos:(u&&u.ingresos)||[],inv:(u&&u.inv)||[],owners:(u&&u.owners)||[{id:"own_1",name:"Personal",type:"natural"}],_calRef:calRefFuturo,_calRefHoy:calRef}} escenarios={u?.escenarios||[]} onUpdate={v=>upd("escenarios",v)} onNavigate={setPg}/><NotaFuenteImpuesto modo="futuro" cal={calRefFuturo} owners={(u?.owners)||[]} onNavigate={setPg}/></>;
+    case"simf":case"simfr":return <><SimuladorFuturo pasoInicial={pg==="simfr"?"resultado":"ajustar"} onCambiarPaso={p=>setPg(p==="resultado"?"simfr":"simf")} user={{gastos:(u&&u.gas)||{},deudas:(u&&u.deu)||[],trm:trmPais,taxConfig:u?.taxConfig,ingresos:(u&&u.ingresos)||[],inv:(u&&u.inv)||[],owners:(u&&u.owners)||[{id:"own_1",name:"Personal",type:"natural"}],_calRef:calRefFuturo,_calRefHoy:calRef}} escenarios={u?.escenarios||[]} onUpdate={v=>upd("escenarios",v)} soloLectura={modoConsulta} borrador={u?.escenarioAnioBorrador||null} onBorrador={v=>{/* 29-dic-2026: la copia de trabajo del escenario del año entrante se guarda con la cuenta, sin el aviso «Guardando…». */if(modoConsulta)return;guardadoCallado.current=Date.now();setU(p=>p?{...p,escenarioAnioBorrador:v||null}:p)}} onConectar={(kind,ref,activoId,independiente=false)=>{/* 29-dic-2026: conectar a un activo desde Año entrante (se guarda en tus datos). Con «independiente» queda dicho que no es de ningún activo, para no volver a preguntarlo (la misma marca sinActivo de Ingresos, Gastos y Deudas). */const v=independiente?{activoId:undefined,sinActivo:true}:{activoId,sinActivo:undefined};if(kind==="ing")upd("ingresos",((u&&u.ingresos)||[]).map(i=>i===ref?{...i,...v}:i));else if(kind==="gas")upd("gas",Object.fromEntries(Object.entries((u&&u.gas)||{}).map(([c,its])=>[c,(its||[]).map(g=>g===ref?{...g,...v}:g)])));else if(kind==="deu")upd("deu",((u&&u.deu)||[]).map(d=>d===ref?{...d,la:independiente?"":activoId,sinActivo:independiente?true:undefined}:d));}} onNavigate={setPg}/><NotaFuenteImpuesto modo="futuro" cal={calRefFuturo} owners={(u?.owners)||[]} onNavigate={setPg}/></>;
     case"sim":return isUS?<SimuladorUS user={{ingresos:(u&&u.ingresos)||[],gastos:(u&&u.gas)||{},deudas:(u&&u.deu)||[],trm:u?.trm||1}} totals={t}/>:<><SimuladorAvanzado trmReal={trm>0?trm:null} impuestoData={impRef} onInflacionChange={v=>upd("inflacionPct",v)} user={{inflacionPct:u?.inflacionPct,inv:(u&&u.inv)||[],gastos:(u&&u.gas)||{},deudas:(u&&u.deu)||[],ibkr:(u&&u.ibk)||[],trm,ingresos:(u&&u.ingresos)||[],metas:(u&&u.metas)||[],owners:(u&&u.owners)||[{id:"own_1",name:"Personal",type:"natural"}],_calRef:calRef}} totals={t} fmt={fm} onNavigate={setPg} onMarcarRenta={modoConsulta?null:(idx,v)=>setU(p=>p?{...p,ingresos:(p.ingresos||[]).map((x,n)=>n===idx?{...x,rentaPasiva:v}:x)}:p)}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
     // "anio" es la puerta del menú, no una página: si alguien cae ahí, es el mes a mes.
     case"anio":
