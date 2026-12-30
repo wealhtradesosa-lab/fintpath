@@ -533,7 +533,7 @@ export default function SimuladorUS({ user, totals }) {
                 impuesto:"Taxes", impuestoNota:"federal + FICA",
                 aportes:"Retirement contributions", aportesNota:"401(k), IRA",
                 cuotas:"Debt payments", cuotasNota:"principal + interest",
-                titulo:"Where your money goes",
+                titulo:"Where your money goes", bruto:"Gross income",
                 pie:(monto)=>`Each ribbon's width is the money: ${monto} coming in.`,
               }}
               fmt={fm}

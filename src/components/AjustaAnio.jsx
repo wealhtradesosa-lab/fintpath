@@ -189,7 +189,7 @@ function TiraMeses({ meses }) {
  * parte de la página.
  * La fila es una rejilla con clases de tema.css: en ancho, una línea; en el celular, mes y monto arriba y lo demás debajo.
  */
-export function TablaCapital({ ventas = [], usos = [], cfg = {}, año, onCambiar = null, onQuitar = null, formularioDe = null }) {
+export function TablaCapital({ ventas = [], usos = [], cfg = {}, año, onCambiar = null, onQuitar = null, onPagaDesde = null, formularioDe = null }) {
   const hilo = hiloCapital(ventas, usos, cfg);
   if (!hilo.length) return null;
   const cap = resumenCapital(ventas, usos, cfg);
@@ -224,6 +224,11 @@ export function TablaCapital({ ventas = [], usos = [], cfg = {}, año, onCambiar
               <div className="fp-cf-acc" style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingBottom: 12 }}>
                 <button type="button" style={E.secundario} aria-label={tx(`Cambiar ${e.nombre}`, `Edit ${e.nombre}`)} onClick={() => onCambiar(e.uso)}>{tx("Cambiar", "Edit")}</button>
                 <button type="button" style={E.secundario} aria-label={tx(`Quitar ${e.nombre}`, `Remove ${e.nombre}`)} onClick={() => onQuitar(e.uso)}>{tx("Quitar", "Remove")}</button>
+                {/* 30-dic-2026 (Santiago: «yo la cambié para octubre y no se ve»): si la renta arranca después del mes de la
+                    inversión, se puede adelantar a ese mes de un toque, aquí mismo donde lo dice. */}
+                {onPagaDesde && e.tipo !== "deuda" && Number(e.uso.renta) > 0 && mesRenta(e.uso) > e.mes ? (
+                  <button type="button" style={E.secundario} aria-label={tx(`Que ${e.nombre} pague desde ${mesF(e.mes)}`, `Have ${e.nombre} pay from ${mesL(e.mes)}`)} onClick={() => onPagaDesde(e.uso)}>{tx(`Que pague desde ${mesF(e.mes)}`, `Pay from ${mesL(e.mes)}`)}</button>
+                ) : null}
               </div>
             ) : null}
             {form ? <div style={{ paddingBottom: 12 }}>{form}</div> : null}
@@ -254,6 +259,25 @@ export const parcheNoVender = (a) => (a && a.enPatrimonio ? { vende: false, noVe
  */
 export function formularioDeCapital(tipo, porUsar = 0, primerMes = 1) {
   return { tipo, mes: primerMes, monto: tipo === "deuda" || !(porUsar > 0.5) ? "" : String(Math.round(porUsar)), nombre: "", ref: "", activoId: "", renta: "", rentaModo: tipo === "invierte" ? "pct" : "no", cat: "Rendimiento" };
+}
+
+/**
+ * Mes desde el que paga la inversión que se está escribiendo: el que elegiste o, si no, el mismo mes en que la creas.
+ * 30-dic-2026 (Santiago: «creé una nueva inversión y no queda… activada desde el mes que inicia»): antes proponía el
+ * mes siguiente, y en el mes de la inversión no se veía su renta.
+ */
+export const pagaDesde = (f, mes) => Math.min(12, Math.max(mes, Number(f && f.rentaDesde) || mes));
+/**
+ * Al mover de mes una decisión con el capital, el mes desde el que paga se mueve con ella y conserva la distancia que tenía.
+ * 30-dic-2026 (Santiago: «yo la cambié para octubre y no se ve»): la inversión pasaba a octubre y «¿Desde qué mes te paga?»
+ * se quedaba en diciembre.
+ * @param f          el formulario (con `rentaDesde` si ya se había elegido o guardado)
+ * @param mesNuevo   el mes que se acaba de elegir
+ * @param mesActual  el mes que tenía
+ */
+export function alMoverDeMes(f, mesNuevo, mesActual) {
+  const desde = Number(f && f.rentaDesde) || 0;
+  return desde > 0 ? { mes: mesNuevo, rentaDesde: Math.min(12, Math.max(mesNuevo, desde + (mesNuevo - mesActual))) } : { mes: mesNuevo };
 }
 
 // ─── El editor de un renglón, en funciones puras (probadas en tests/unit/ajusta-anio.test.jsx) ───
@@ -802,7 +826,10 @@ export default function AjustaAnio({
     const limpio = ({ deVenta, completa, abonadoAntes, ...u }) => u; // eslint-disable-line no-unused-vars
     const abrir = (tipo) => { setFu(formularioDeCapital(tipo, cap.porUsar, primerMes)); setEd(null); setFv(null); };
     const quitar = (u) => onUsos(usos.filter((x) => x.id !== u.id).map(limpio));
-    const cambiar = (u) => { setFu({ ...u, rentaModo: Number(u.renta) > 0 ? (u.rentaModo === "pct" ? "pct" : "valor") : "no" }); };
+    // Al abrir una decisión ya guardada, el mes desde el que paga es el que se está usando en las cuentas (mesRenta).
+    const cambiar = (u) => { setFu({ ...u, ...(Number(u.renta) > 0 ? { rentaDesde: mesRenta(u) } : {}), rentaModo: Number(u.renta) > 0 ? (u.rentaModo === "pct" ? "pct" : "valor") : "no" }); };
+    // La renta de esa inversión arranca en el mismo mes en que la creas (o en que le inviertes).
+    const pagaDesdeSuMes = (u) => onUsos(usos.map((x) => limpio(x.id === u.id ? { ...x, rentaDesde: x.mes } : x)));
     const porUsarForm = fu ? cap.porUsar + (fu.id ? Number((usos.find((x) => x.id === fu.id) || {}).monto) || 0 : 0) : cap.porUsar;
     // El impuesto por vender (ganancia ocasional) se paga el año siguiente y sale de este capital: se dice aquí, antes de repartirlo.
     const conGO = ventas.filter((v) => v.estado === "vende" && !v.liquidez);
@@ -825,7 +852,7 @@ export default function AjustaAnio({
         const renta = rentaUso(f, monto);
         uso = { id: f.id || uidU(), tipo: f.tipo, nombre: a ? a.nombre : String(f.nombre).trim(), ...(a ? { activoId: a.id } : {}), monto, mes, renta,
           ...(f.montoModo === "pct" ? { montoModo: "pct", montoPct: pctNum(f.montoPct) } : {}), ...(renta > 0 && f.rentaModo === "pct" ? { rentaModo: "pct", rentaPct: pctNum(f.rentaPct) } : {}),
-          ...(renta > 0 ? { rentaDesde: Math.min(12, Math.max(mes, Number(f.rentaDesde) || mes + 1)), cat: f.cat || "Rendimiento" } : {}), ...(f.owner ? { owner: f.owner } : {}) };
+          ...(renta > 0 ? { rentaDesde: pagaDesde(f, mes), cat: f.cat || "Rendimiento" } : {}), ...(f.owner ? { owner: f.owner } : {}) };
       }
       onUsos([...usos.filter((x) => x.id !== uso.id).map(limpio), uso]);
       setFu(null);
@@ -860,7 +887,7 @@ export default function AjustaAnio({
                   : tx("Si pagas menos de lo que debes, la cuota sigue igual.", "If you pay less than you owe, the payment stays the same.")}><CampoPlata valor={f.monto} onChange={(v) => pon({ monto: v })} etiquetaAria={tx("Cuánto pagas", "How much you pay")} /></Campo>
                 {usarTodo}
               </div>
-              <Campo etiqueta={tx("¿En qué mes?", "Which month?")} nota={tx(`Desde ese mes deja de salir su cuota. ${llegaTxt}`, `Its payment stops from that month. ${llegaTxt}`)}><SelMes valor={mes} desde={primerMes} onChange={(v) => pon({ mes: v })} /></Campo>
+              <Campo etiqueta={tx("¿En qué mes?", "Which month?")} nota={tx(`Desde ese mes deja de salir su cuota. ${llegaTxt}`, `Its payment stops from that month. ${llegaTxt}`)}><SelMes valor={mes} desde={primerMes} onChange={(v) => pon(alMoverDeMes(f, v, mes))} /></Campo>
             </div>
           ) : (<>
             <div style={E.rejilla}>
@@ -885,7 +912,7 @@ export default function AjustaAnio({
                 {f.montoModo === "pct" ? <span style={E.chico}>{pctNum(f.montoPct)} % {tx("de los", "of the")} {plata(Math.max(0, porUsarForm))} {tx("por usar", "left to use")} = <b style={{ color: C.text }}>{plata(monto)}</b></span> : null}
                 {usarTodo}
               </div>
-              <Campo etiqueta={tx("¿En qué mes?", "Which month?")} nota={llegaTxt}><SelMes valor={mes} desde={primerMes} onChange={(v) => pon({ mes: v })} /></Campo>
+              <Campo etiqueta={tx("¿En qué mes?", "Which month?")} nota={llegaTxt}><SelMes valor={mes} desde={primerMes} onChange={(v) => pon(alMoverDeMes(f, v, mes))} /></Campo>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <span style={E.etiqueta}>{f.tipo === "aporta" ? tx("¿Te paga más renta por lo que le inviertes?", "Does it pay you more for what you invest?") : tx("¿Te paga una renta?", "Does it pay you income?")}</span>
@@ -895,7 +922,7 @@ export default function AjustaAnio({
                   {f.rentaModo === "pct"
                     ? <Campo etiqueta={tx("¿Qué rentabilidad anual?", "What yearly return?")} nota={<>{plata(monto)} × {pctNum(f.rentaPct)} % ÷ 12 = <b style={{ color: C.text }}>{plata(renta)} {tx("al mes", "/mo")}</b></>}><CampoPct placeholder={tx("Por ejemplo: 12", "e.g. 12")} valor={f.rentaPct} onChange={(v) => pon({ rentaPct: v })} /></Campo>
                     : <Campo etiqueta={tx("¿Cuánta renta al mes?", "How much income a month?")}><CampoPlata valor={f.renta} onChange={(v) => pon({ renta: v })} /></Campo>}
-                  <Campo etiqueta={tx("¿Desde qué mes te paga?", "From which month does it pay?")}><SelMes valor={Math.min(12, Math.max(mes, Number(f.rentaDesde) || mes + 1))} desde={mes} onChange={(v) => pon({ rentaDesde: v })} /></Campo>
+                  <Campo etiqueta={tx("¿Desde qué mes te paga?", "From which month does it pay?")}><SelMes valor={pagaDesde(f, mes)} desde={mes} onChange={(v) => pon({ rentaDesde: v })} /></Campo>
                 </div>
                 {/* Lo que casi nunca cambia va plegado, para no pedir ocho datos de entrada. */}
                 <details className="fp-detalle">
@@ -930,7 +957,7 @@ export default function AjustaAnio({
               de arriba hacia abajo: lo que te llega y lo que ya decidiste → cuánto te queda → qué haces con eso. Las tres cajas de
               cifras se quitaron: decían lo mismo que esta tabla y se confundían con los botones. */}
           <div style={{ ...E.nombre, marginBottom: 2 }}>{tx(`Tu capital en ${año}, mes a mes`, `Your capital in ${año}, month by month`)}</div>
-          <TablaCapital ventas={ventas} usos={usos} cfg={cfgVentas} año={año} onCambiar={cambiar} onQuitar={quitar} formularioDe={(u) => (fu && fu.id === u.id ? formulario() : null)} />
+          <TablaCapital ventas={ventas} usos={usos} cfg={cfgVentas} año={año} onCambiar={cambiar} onQuitar={quitar} onPagaDesde={pagaDesdeSuMes} formularioDe={(u) => (fu && fu.id === u.id ? formulario() : null)} />
           <div data-testid="que-haces" style={{ ...E.linea, marginTop: 20, paddingTop: 20, display: "flex", flexDirection: "column", gap: 12 }}>
             <div>
               <div style={{ ...E.seccion, color: cap.porUsar < -0.5 ? C.danger : C.text }}>

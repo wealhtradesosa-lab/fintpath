@@ -62,11 +62,11 @@ const labelsSankey = () => {
     impuesto: tx("Pagos estimados", "Estimated taxes"), impuestoNota: tx("IRS y estado", "IRS & state"),
     aportes: tx("Aportes de retiro", "Retirement contributions"), aportesNota: "401(k), IRA",
     cuotas: tx("Cuotas de deuda", "Debt payments"), cuotasNota: tx("capital + interés", "principal + interest"),
-    titulo: tx("¿Por dónde se va tu plata?", "Where your money goes"),
+    titulo: tx("¿Por dónde se va tu plata?", "Where your money goes"), bruto: tx("Ingreso bruto", "Gross income"), nuevo: tx("nuevo", "new"), otros: (n) => tx(`Otros (${n})`, `Other (${n})`),
     pie: (monto) => tx(`El ancho de cada cinta es la plata: entran ${monto}.`, `Each ribbon's width is the money: ${monto} coming in.`),
   };
   if (!esEN()) return null;
-  return { retencion: "Income tax withheld", retencionNota: "never hits your account", impuesto: "Income tax", impuestoNota: "balance due", aportes: "Mandatory contributions", aportesNota: "health and pension", cuotas: "Debt payments", cuotasNota: "principal + interest", titulo: "Where your money goes", pie: (monto) => `Each ribbon's width is the money: ${monto} coming in.` };
+  return { retencion: "Income tax withheld", retencionNota: "never hits your account", impuesto: "Income tax", impuestoNota: "balance due", aportes: "Mandatory contributions", aportesNota: "health and pension", cuotas: "Debt payments", cuotasNota: "principal + interest", titulo: "Where your money goes", bruto: "Gross income", nuevo: "new", otros: (n) => `Other (${n})`, pie: (monto) => `Each ribbon's width is the money: ${monto} coming in.` };
 };
 const anualMensualTxt = (modo) => (modo === "mensual" ? tx("mensual", "monthly") : tx("anual", "yearly"));
 // Frecuencia (clave interna en español) para mostrar.
@@ -124,6 +124,50 @@ const FISCAL_ING = {
 // posición en la lista (`gas_Vivienda_3`): al borrar o reordenar un gasto, los ajustes de un escenario
 // caían en OTRO ítem. `oldKey` guarda la clave vieja para migrar escenarios guardados.
 const normK = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+/**
+ * Lo que pasa con tu capital en cada mes, para el detalle del mes. 30-dic-2026 (Santiago: «se crean unas inversiones nuevas…
+ * cuando voy al detalle de ese mes no veo ese ingreso nuevo»): el mes dice qué vendes, qué creas, en qué
+ * inviertes y qué pagas, y desde cuándo te paga cada cosa. Antes el mes de la inversión no decía nada de ella.
+ * @param ventas  activos que vendes, usas o se te vencen ese año (activosDelAnio con estado distinto de «sigue»)
+ * @param usos    decisiones con el capital (usosDelAnio)
+ * @returns {Array<Array<{ tipo: "entra"|"sale"|"cambia", texto: string }>>} 12 listas, una por mes
+ */
+export function eventosDeCapital(ventas = [], usos = []) {
+  const ev = MESES.map(() => []);
+  const mesDe = (m) => Math.min(12, Math.max(1, Math.round(Number(m)) || 1));
+  ventas.forEach((v) => {
+    const que = v.estado === "vence" ? tx(`vence ${v.nombre}`, `${v.nombre} matures`) : v.liquidez ? tx(`usas ${v.nombre}`, `you use ${v.nombre}`) : tx(`vendes ${v.nombre}`, `you sell ${v.nombre}`);
+    ev[mesDe(v.mes) - 1].push({ tipo: "cambia", texto: tx(`${que} y te quedan ${fm(v.disponible)} de capital disponible`, `${que}: ${fm(v.disponible)} of available capital`) });
+  });
+  usos.forEach((u) => {
+    const m = mesDe(u.mes);
+    if (u.tipo === "deuda") {
+      ev[m - 1].push({ tipo: "cambia", texto: pagaCompleta(u) ? tx(`pagas ${u.nombre} con ${fm(u.monto)} de tu capital`, `you pay off ${u.nombre} with ${fm(u.monto)} of your capital`) : tx(`abonas ${fm(u.monto)} de tu capital a ${u.nombre}`, `you pay ${fm(u.monto)} of your capital towards ${u.nombre}`) });
+      return;
+    }
+    const desde = mesRenta(u);
+    // Si después vendes ese activo, lo que le inviertes solo paga hasta el mes anterior a la venta.
+    const venta = u.tipo === "aporta" && u.activoId != null ? ventas.find((v) => String(v.id) === String(u.activoId)) : null;
+    const paga = Number(u.renta) > 0 && !(venta && mesDe(venta.mes) <= desde);
+    const cuando = !paga ? (Number(u.renta) > 0 ? tx("; no alcanza a pagarte renta antes de la venta", "; no income before the sale") : tx("; sin renta", "; no income"))
+      : desde === m ? tx(`; te paga ${fm(u.renta)} al mes desde este mes`, `; pays you ${fm(u.renta)}/mo from this month`)
+      : tx(`; te paga ${fm(u.renta)} al mes desde ${mesF(desde)}`, `; pays you ${fm(u.renta)}/mo from ${mesL(desde)}`);
+    ev[m - 1].push({ tipo: "entra", texto: u.tipo === "aporta"
+      ? tx(`inviertes ${fm(u.monto)} de tu capital en ${u.nombre}${cuando}`, `you invest ${fm(u.monto)} of your capital in ${u.nombre}${cuando}`)
+      : tx(`creas la inversión ${u.nombre} con ${fm(u.monto)} de tu capital${cuando}`, `you create the investment ${u.nombre} with ${fm(u.monto)} of your capital${cuando}`) });
+    if (paga && desde !== m) ev[desde - 1].push({ tipo: "entra", texto: tx(`${u.nombre} empieza a pagarte ${fm(u.renta)} al mes`, `${u.nombre} starts paying you ${fm(u.renta)}/mo`) });
+  });
+  return ev;
+}
+/**
+ * Qué se muestra en «¿Por qué cambia frente a hoy?»: los `n` cambios que más pesan y, además, todo lo nuevo que creas,
+ * aunque pese menos. 30-dic-2026 (Santiago, buscando su inversión nueva en esa lista: «ni aquí»): la inversión nueva
+ * quedaba de sexta por tamaño, así que nunca salía.
+ * @param lista  cambios ya ordenados de mayor a menor: [{ nombre, d, nuevo }]
+ */
+export function masPesanYLoNuevo(lista = [], n = 5) {
+  return [...lista.slice(0, n), ...lista.slice(n).filter((x) => x.nuevo)];
+}
 /**
  * Las deudas que ya terminaste de pagar no existen el año entrante (no entran a construirBase), pero las cuotas que sí
  * pagaste este año son parte de «hoy» (el año en curso tal como fue): así la comparación muestra lo que te liberas.
@@ -710,7 +754,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
     const tocado = new Set(cambios.flatMap((c) => [c.ref, c.id]));
     const unaVez = MESES.map(() => []);
     filas.forEach((f) => {
-      if (tocado.has(f.key)) return;
+      // La renta de lo que creas o inviertes con tu capital ya la cuenta eventosDeCapital (con su mes y desde cuándo paga).
+      if (tocado.has(f.key) || f.origen === "venta") return;
       const ms = f.meses || [];
       const activos = ms.filter((v) => v > 0).length;
       if (activos === 0) return;
@@ -725,8 +770,9 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
       const tot = lista.reduce((a, f) => a + (f.meses[i] || 0), 0);
       ev[i].push({ tipo: "cambia", texto: tx(`${lista.length === 1 ? "pago de una vez" : lista.length + " pagos de una vez"} (${fm(tot)}): ${lista.map((f) => f.nombre).join(", ")}`, `${lista.length === 1 ? "one-time payment" : lista.length + " one-time payments"} (${fm(tot)}): ${lista.map((f) => f.nombre).join(", ")}`) });
     });
-    return ev;
-  }, [cambios, filas, base]);
+    // Lo que pasa con tu capital ese mes va primero: qué vendes, qué creas o pagas, y desde cuándo te paga.
+    return eventosDeCapital(ventas, usos).map((l, i) => [...l, ...ev[i]]);
+  }, [cambios, filas, base, ventas, usos]);
   // Acumulado del año y curva de patrimonio (12-oct-2026, Santiago: "ver el
   // acumulado de ingresos, saldo a favor y gastos por año, y la curva de
   // crecimiento del patrimonio con ese sobrante o pérdida cada mes").
@@ -1084,15 +1130,15 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                 : f.vendido ? tx(`vendes ${f.vendido.nombre}`, `you sell ${f.vendido.nombre}`)
                 : f.cambio ? (f.cambio.tipo === "cambia" ? tx("lo cambiaste", "you changed it") : f.cambio.tipo === "meses" ? tx("solo unos meses", "only some months") : f.cambio.tipo === "termina" ? tx("termina", "ends") : f.cambio.tipo === "unPago" ? tx("un solo pago en el año", "one payment a year") : "")
                 : (mesesHoy > 0 && mesesHoy < 12 && b > a ? tx(`en ${añoHoy} solo contó ${mesesHoy} ${mesesHoy === 1 ? "mes" : "meses"}; en ${año} cuenta todo el año`, `in ${añoHoy} it only counted ${mesesHoy} ${mesesHoy === 1 ? "month" : "months"}; in ${año} it counts all year`) : "");
-              return { nombre: f.nombre, kind: f.kind, a, b, d: b - a, motivo };
+              return { nombre: f.nombre, kind: f.kind, a, b, d: b - a, motivo, nuevo: f.origen === "nuevo" || f.origen === "venta" };
             }).filter((x) => Math.abs(x.d) >= 1000).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
-            const top = (k) => difs.filter((x) => x.kind === k).slice(0, 5);
+            const top = (k) => masPesanYLoNuevo(difs.filter((x) => x.kind === k));
             const bloqueK = (k, titulo, total) => {
               const lst = top(k);
               if (!lst.length) return null;
               return (
                 <div style={{ flex: "1 1 320px", minWidth: 0 }}>
-                  <div style={{ ...F.label, marginBottom: 6 }}>{tx(`${titulo} ${total >= 0 ? "suben" : "bajan"} ${fm(Math.abs(total))}/mes — lo que más pesa`, `${titulo} ${total >= 0 ? "go up" : "go down"} ${fm(Math.abs(total))}/mo — biggest drivers`)}</div>
+                  <div style={{ ...F.label, marginBottom: 6 }}>{tx(`${titulo} ${total >= 0 ? "suben" : "bajan"} ${fm(Math.abs(total))}/mes — lo que más pesa${lst.length > 5 ? " y lo nuevo" : ""}`, `${titulo} ${total >= 0 ? "go up" : "go down"} ${fm(Math.abs(total))}/mo — biggest drivers${lst.length > 5 ? " and what's new" : ""}`)}</div>
                   {lst.map((x, i) => (
                     <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "5px 0", borderTop: i ? `1px solid ${C.border}` : "none" }}>
                       <div style={{ minWidth: 0 }}>
@@ -1201,7 +1247,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
         {(() => {
           const idx = foco ? [foco.mes - 1] : idxRegimen;
           const prom = (f) => idx.reduce((a, i) => a + (f.meses[i] || 0), 0) / (idx.length || 1);
-          const fuentes = filas.filter((f) => f.kind === "ing").map((f) => ({ nombre: f.nombre, valor: prom(f) }));
+          // Lo nuevo del escenario va marcado: el diagrama lo muestra siempre con su nombre, aunque sea pequeño.
+          const fuentes = filas.filter((f) => f.kind === "ing").map((f) => ({ nombre: f.nombre, valor: prom(f), nuevo: f.origen === "nuevo" || f.origen === "venta" }));
           const porCat = {};
           let aportes = 0;
           filas.filter((f) => f.kind === "gas").forEach((f) => {
