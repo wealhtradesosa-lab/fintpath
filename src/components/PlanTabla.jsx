@@ -342,22 +342,29 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   //  · «Invertirle más dinero a una que ya tienes» ofrece también las que creaste en el escenario y empiezan después de este año;
   //  · al crear una con un nombre que ya existe, la plata se le suma a esa (salvo que digas que es otra);
   //  · las que ya quedaron repetidas se unen con un botón (más abajo, `repetidas`), o se dejan como distintas.
-  const futuras = nuevasQueEmpiezanDespues(nuevas, t).filter((q) => !vivos.some((v) => v.id === q.id));
+  // Solo las que están de verdad en el cálculo (r.nuevasDetalle), y nunca desde el año en curso: hoy la plata sale de lo vendido o de tus
+  // cuentas, y adelantar una inversión a hoy podría dejarla sin pagar.
+  const existeNueva = (id) => (r.nuevasDetalle || []).some((d) => d.id === id);
+  const futuras = t >= 2 ? nuevasQueEmpiezanDespues(nuevas, t).filter((q) => existeNueva(q.id) && !vivos.some((v) => v.id === q.id)) : [];
   // Al editar un aporte que ya existe solo se ofrecen las que ya están andando este año: el aporte se queda en su año.
   const opsVivos = vivos.map((x) => [x.id, x.nombre]);
   const opsSuma = editaR != null ? opsVivos : [...opsVivos, ...futuras.map((q) => [q.id, `${q.nombre || tx("Inversión nueva", "New investment")} (${tx("empieza en", "starts in")} ${AN[q.anio - 1] || ""})`])];
-  const candidatas = [...vivos.map((x) => ({ id: x.id, nombre: x.nombre })), ...futuras];
+  // El nombre repetido solo cuenta contra las inversiones creadas en este escenario (las que rinden un % de lo que tienen): a una de
+  // Patrimonio se le invierte más con «Invertirle más dinero a una que ya tienes», donde se ve cuál es.
+  const candidatas = [...vivos.filter((v) => { const mk = /^nueva_(\d+)$/.exec(String(v.id)); return !!mk && esSimple(nuevas[Number(mk[1])]); }).map((x) => ({ id: x.id, nombre: x.nombre })), ...futuras];
   const mismoNombre = f.tipo === "nueva" && !esPR && edita == null ? mismaInversion(f.nombre, candidatas) : null, yaExiste = mismoNombre && !f.esOtra ? mismoNombre : null;
   const nombreDe = (id) => { const mk = /^nueva_(\d+)$/.exec(String(id)); return mk && nuevas[Number(mk[1])] ? nomNueva(nuevas[Number(mk[1])]) : (M.act.find((a) => a.id === id) || {}).nombre || nomInv(id); };
   // Ponerle `m` pesos (de este año) a una inversión en este año. Devuelve lo que pasó, para decirlo.
-  const sumarEn = (id, m) => { const mk = /^nueva_(\d+)$/.exec(String(id)), k = mk ? Number(mk[1]) : -1, x = k >= 0 ? nuevas[k] : null, nombre = nombreDe(id);
-    if (x && esSimple(x)) { const a0 = Math.round(Number(x.anio)) || 1; pon((p) => { const res = ponerEnNueva(p, k, t, m / fac); return res ? res.parche : {}; }); return { caso: t < a0 ? "adelanta" : t === a0 ? "mismoAnio" : "aporte", antes: a0, nombre }; }
+  const sumarEn = (id, m) => { const mk = /^nueva_(\d+)$/.exec(String(id)), k = mk ? Number(mk[1]) : -1, nombre = nombreDe(id);
+    const res = k >= 0 ? ponerEnNueva(cfg, k, t, m / fac) : null; // lo que va a pasar, para decirlo
+    if (res) { pon((p) => { const ahora = ponerEnNueva(p, k, t, m / fac); return ahora ? ahora.parche : {}; }); return { caso: res.caso, antes: res.antes, nombre }; }
+    // Una inversión de Patrimonio (o una nueva con sus propias cuentas): es un aporte de este año, sumado al que ya hubiera.
     pon((p) => ({ reinversiones: sumarAporte(p.reinversiones || [], id, t, m / fac) })); return { caso: "aporte", nombre }; };
   const txtSumar = (res, m) => (res.caso === "adelanta" ? tx(`«${res.nombre}» ahora empieza en ${y} con ${plata(m)}. Lo que le ponías en ${AN[res.antes - 1]} sigue en su mismo renglón, como plata que le inviertes ese año.`, `"${res.nombre}" now starts in ${y} with ${plata(m)}. What you put in for ${AN[res.antes - 1]} stays in its row, as money you invest that year.`)
     : res.caso === "mismoAnio" ? tx(`«${res.nombre}» arranca en ${y} con ${plata(m)} más.`, `"${res.nombre}" starts in ${y} with ${plata(m)} more.`)
     : tx(`le invertiste ${plata(m)} más a «${res.nombre}» en ${y}.`, `you invested ${plata(m)} more in "${res.nombre}" in ${y}.`));
   // Las inversiones nuevas que ya quedaron con el mismo nombre: se dice arriba de la tabla, con el botón para unirlas.
-  const repetidas = demo ? [] : nuevasRepetidas(cfg);
+  const repetidas = demo ? [] : nuevasRepetidas(cfg, { existe: existeNueva });
   const txtRepetidas = (gr) => { const lista = (aa) => { const an = [...new Set(aa)].map((a) => AN[a - 1] || ""); return an.length > 1 ? `${an.slice(0, -1).join(", ")} ${tx("y", "and")} ${an[an.length - 1]}` : an[0]; };
     const n = gr.todas.length, varios = new Set(gr.aniosTodas).size > 1, variosU = new Set(gr.anios).size > 1;
     const tienes = tx(`Tienes ${n} inversiones nuevas llamadas «${gr.nombre}» (${varios ? "empiezan" : `las ${n} empiezan`} en ${lista(gr.aniosTodas)}).`, `You have ${n} new investments named "${gr.nombre}" (${varios ? "starting" : "all starting"} in ${lista(gr.aniosTodas)}).`);
@@ -1309,7 +1316,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
     <section style={tarjeta}><div style={{ overflowX: "auto" }}><div style={cajaTabla}>
       <Anios />
       <T2 sub={tx("Plata para invertir, pagar deudas o guardar. Aquí las cifras son del año completo, no del mes.", "Money to invest, pay debts or keep. These are full-year figures, not monthly.")}>{tx("Así queda cada año: tu capital disponible", "How each year ends up: your available capital")}</T2>
-      <Fila nombre={tx("Traes del año anterior", "Carried from the previous year")} sub={r.sinAutomaticos && Number(r.tasaReserva) > 0 ? tx(`Lo que pasó del año anterior, más lo que rindió en tu Reserva disponible (${(Number(r.tasaReserva) * 100).toLocaleString("es-CO", { maximumFractionDigits: 1 })} % al año)`, `What carried over, plus what it earned in your available reserve`) : undefined} celdas={cels(cuenta.map((x) => x.antes), { caja: true })} />
+      <Fila nombre={tx("Traes del año anterior", "Carried from the previous year")} sub={r.sinAutomaticos && Number(r.tasaReserva) > 0 ? tx(`Lo que pasó del año anterior, más lo que rindió tu capital sin usar en tu Reserva disponible (${(Number(r.tasaReserva) * 100).toLocaleString("es-CO", { maximumFractionDigits: 1 })} % al año). Lo que te sobró ese año empieza a rendir al siguiente.`, `What carried over, plus what your unused capital earned in your available reserve. That year's surplus starts earning the following year.`) : undefined} celdas={cels(cuenta.map((x) => x.antes), { caja: true })} />
       <Fila nombre={tx("+ Te llega por ventas y retiros", "+ From sales and withdrawals")} celdas={cels(cuenta.map((x) => x.llega), { caja: true })} />
       <Fila nombre={tx("+ Lo que te sobra de tus ingresos, o − lo que no alcanzan a cubrir", "+ What your income leaves over, or − what it doesn't cover")} sub={tx("Tus ingresos del año menos tus gastos, cuotas e impuestos. Si no alcanzan, la diferencia sale de tu capital disponible. Toca un año para ver por qué cambia.", "Your yearly income minus spending, payments and taxes. Any shortfall comes out of your available capital. Tap a year to see why it changes.")} celdas={cels(cuenta.map((x) => x.flujo), { caja: true, cada: (v, j) => ({ ...(v < -0.5 ? { tag: tx("No alcanza", "Short"), tagColor: C.rd } : {}), ...(j > 0 ? { onClick: () => setPorQue((q) => (q === j ? null : j)), aria: tx(`Ver por qué cambia tu flujo de ${AN[j]}`, `See why your ${AN[j]} cash flow changes`) } : {}) }) })} />
       {porQue != null ? panelPorQue(porQue, true) : null}

@@ -19,8 +19,6 @@
 const num = (v) => Number(v) || 0;
 const anioDe = (x) => Math.max(1, Math.round(num(x && x.anio)) || 1);
 const idDe = (k) => "nueva_" + k;
-// Lo que una fila de «lo que te sobra cada mes» le manda a una inversión (cfg.mesReparto): un monto fijo al mes que escribe la persona.
-const alMes = (fila) => num(fila && fila.mensual);
 
 /** El nombre para comparar: sin mayúsculas, sin tildes y sin espacios de más. «  Fondo  alfa » y «FONDO ALFA» son la misma. */
 export const claveNombre = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -28,8 +26,25 @@ export const claveNombre = (s) => String(s || "").normalize("NFD").replace(/[\u0
 /**
  * ¿Es una inversión nueva a la que se le puede sumar plata o unir con otra? Las eliminadas, las que se llenan cada mes
  * (Reserva disponible) y los negocios de propiedad raíz (lote, planos, construcción) tienen sus propias cuentas: esas no.
+ * Tampoco la que quedó sin plata: para el cálculo no existe, y lo que se le sumara se perdería.
  */
-export const esSimple = (x) => !!x && !x._apagada && x.preset !== "_fuera" && !x.alMes && !x.pr;
+export const esSimple = (x) => !!x && !x._apagada && x.preset !== "_fuera" && !x.alMes && !x.pr && num(x.monto) > 0;
+
+// El año en que el cálculo aplica un aporte a una inversión nueva: nunca antes del año 2.
+const anioAporte = (q) => Math.min(10, Math.max(2, anioDe(q)));
+/**
+ * De lo que ya le inviertes a una inversión nueva (cfg.reinversiones), lo que el cálculo de verdad cuenta: el primero de cada
+ * año, con plata, y de un año posterior al de inicio. Lo demás está guardado pero no hace nada (la tabla lo avisa en amarillo).
+ */
+function aportesQueCuentan(reinversiones, id, anioInicio) {
+  const vistos = new Set(), out = [];
+  (reinversiones || []).forEach((q) => {
+    if (!q || q.activoId !== id) return;
+    const crudo = anioDe(q); if (vistos.has(crudo)) return; vistos.add(crudo);
+    if (num(q.monto) > 0 && anioAporte(q) > anioInicio) out.push({ anio: anioAporte(q), monto: num(q.monto), fuente: q.fuente || "venta" });
+  });
+  return out;
+}
 
 /** Suma un aporte a los que ya hay. El motor solo cuenta un aporte por inversión y por año: si ya hay uno, se le suma. */
 export function sumarAporte(reinversiones = [], id, anio, monto, fuente = "venta") {
@@ -51,17 +66,23 @@ export function nuevasQueEmpiezanDespues(nuevas = [], t = 1) {
  *     su año de inicio (`antes`) queda como plata que le inviertes ese año. Es la misma inversión, con la misma rentabilidad.
  *   - "mismoAnio": `t` es su año de inicio: arranca con más plata.
  *   - "aporte": `t` es después: le inviertes más ese año.
+ *   - null: no se puede (no existe, está eliminada o sin plata, o habría que adelantarla al año en curso).
  */
 export function ponerEnNueva(cfg = {}, k, t, monto, fuente = "venta") {
   const nuevas = [...(cfg.nuevas || [])], x = nuevas[k];
   if (!esSimple(x) || !(monto > 0) || !(t >= 1)) return null;
-  const a0 = anioDe(x), reinversiones = [...(cfg.reinversiones || [])];
+  const a0 = anioDe(x), id = idDe(k), reinversiones = cfg.reinversiones || [];
   if (t < a0) {
+    // Al año en curso (año 1) no se adelanta: hoy la plata sale de lo vendido o de tus cuentas, y si no alcanza la inversión
+    // no se crea, con lo que también se perdería lo que tenía para después.
+    if (t < 2) return null;
+    // Lo que ya le invertías en su año de inicio o antes no contaba: se quita para que no empiece a contar ahora.
+    const sinLasQueNoContaban = reinversiones.filter((q) => !(q && q.activoId === id && anioAporte(q) <= a0));
     nuevas[k] = { ...x, anio: t, monto };
-    return { parche: { nuevas, reinversiones: sumarAporte(reinversiones, idDe(k), a0, num(x.monto), x.fuente || "venta") }, caso: "adelanta", antes: a0 };
+    return { parche: { nuevas, reinversiones: sumarAporte(sinLasQueNoContaban, id, a0, num(x.monto), x.fuente || "venta") }, caso: "adelanta", antes: a0 };
   }
   if (t === a0) { nuevas[k] = { ...x, monto: num(x.monto) + monto }; return { parche: { nuevas }, caso: "mismoAnio" }; }
-  return { parche: { reinversiones: sumarAporte(reinversiones, idDe(k), t, monto, fuente) }, caso: "aporte" };
+  return { parche: { reinversiones: sumarAporte([...reinversiones], id, t, monto, fuente) }, caso: "aporte" };
 }
 
 /**
@@ -101,9 +122,15 @@ const rinde = (x) => (x && x.rendimientoNomPct != null && x.rendimientoNomPct !=
 // Dos que arrancan hoy (año 1) salen de donde diga cada una (lo vendido, tus cuentas o plata nueva): solo se unen si es de lo mismo.
 // De un año siguiente en adelante, toda inversión nueva sale de tu capital disponible de ese año.
 const mismaPlataSiHoy = (a, b) => !(anioDe(a) === 1 && anioDe(b) === 1) || String(a.fuente || "venta") === String(b.fuente || "venta");
+// «Lo que te sobra cada mes» se reparte en el orden de las filas. Si en un mismo año las dos tienen su fila, al unirlas
+// una de las dos cambiaría de puesto en la fila: no se unen.
+const filaDe = (q, id) => !!q && q.tipo === "inversion" && q.id === id;
+const chocanAlMes = (cfg, idA, idB) => Object.values(cfg.mesReparto || {}).some((filas) => Array.isArray(filas) && filas.some((q) => filaDe(q, idA)) && filas.some((q) => filaDe(q, idB)));
 
 /**
  * Las inversiones nuevas del escenario que tienen el mismo nombre (sin contar las que ya dijiste que son distintas).
+ * @param existe  (id) => ¿esa inversión está de verdad en el cálculo? Una del año en curso que no alcanzó a pagarse no existe:
+ *                unirle otra sería perder la plata de la otra. Sin este dato se asume que todas existen.
  * @returns [{
  *   nombre,
  *   todas: [k, …]      todas las que se llaman así, de la que empieza primero a la última;  aniosTodas: su año
@@ -112,16 +139,16 @@ const mismaPlataSiHoy = (a, b) => !(anioDe(a) === 1 && anioDe(b) === 1) || Strin
  *   rindenDistinto     entre las que se unen, alguna rinde distinto a la que queda
  * }]
  */
-export function nuevasRepetidas(cfg = {}) {
+export function nuevasRepetidas(cfg = {}, { existe = () => true } = {}) {
   const nv = cfg.nuevas || [], grupos = new Map();
-  nv.forEach((x, k) => { if (!esSimple(x) || x.distinta) return; const c = claveNombre(x.nombre); if (!c) return; (grupos.get(c) || grupos.set(c, []).get(c)).push(k); });
+  nv.forEach((x, k) => { if (!esSimple(x) || x.distinta || !existe(idDe(k))) return; const c = claveNombre(x.nombre); if (!c) return; (grupos.get(c) || grupos.set(c, []).get(c)).push(k); });
   const out = [];
   grupos.forEach((g) => {
     if (g.length < 2) return;
     const todas = [...g].sort((a, b) => anioDe(nv[a]) - anioDe(nv[b]) || a - b);
     // Queda la primera que puede recibir a las demás; se le unen las limpias que empiezan después (o el mismo año), en su misma moneda.
     const iA = todas.findIndex((k) => !tieneAlgoPropio(cfg, k, true)), base = iA >= 0 ? nv[todas[iA]] : null;
-    const unibles = base ? [todas[iA], ...todas.slice(iA + 1).filter((k) => moneda(nv[k]) === moneda(base) && mismaPlataSiHoy(base, nv[k]) && !tieneAlgoPropio(cfg, k))] : [];
+    const unibles = base ? [todas[iA], ...todas.slice(iA + 1).filter((k) => moneda(nv[k]) === moneda(base) && mismaPlataSiHoy(base, nv[k]) && !tieneAlgoPropio(cfg, k) && !chocanAlMes(cfg, idDe(todas[iA]), idDe(k)))] : [];
     const ks = unibles.length > 1 ? unibles : [];
     out.push({ nombre: String((base || nv[todas[0]]).nombre || "").trim(), todas, aniosTodas: todas.map((k) => anioDe(nv[k])), ks, anios: ks.map((k) => anioDe(nv[k])),
       noSeUnen: todas.filter((k) => !ks.includes(k)).map((k) => anioDe(nv[k])), rindenDistinto: ks.some((k) => rinde(nv[k]) !== rinde(base)) });
@@ -132,31 +159,30 @@ export function nuevasRepetidas(cfg = {}) {
 /**
  * Une las inversiones nuevas `ks` en una sola: queda la que empieza primero. Lo que tenían las demás pasa a ser plata que le
  * inviertes en su año (o más plata de arranque, si empezaban el mismo año), y lo que ya les invertías o les mandabas cada
- * mes pasa a la que queda. No cambia cuánta plata sale de tu capital ni en qué año.
+ * mes pasa a la que queda, en su mismo puesto. No cambia cuánta plata sale de tu capital ni en qué año.
+ * Lo que estaba guardado para la que desaparece pero el cálculo no contaba (un aporte en su mismo año de inicio, o un segundo
+ * aporte en el mismo año) se va con ella: si se pasara, empezaría a contar.
  * @returns {{ parche: { nuevas, reinversiones, mesReparto? }, queda: number, nombre: string } | null}
  */
 export function unirNuevas(cfg = {}, ks = []) {
-  const validas = [...new Set(ks)].filter((k) => esSimple((cfg.nuevas || [])[k]));
+  const nv = cfg.nuevas || [];
+  const validas = [...new Set(ks)].filter((k) => esSimple(nv[k]));
   if (validas.length < 2) return null;
-  const orden = validas.sort((a, b) => anioDe(cfg.nuevas[a]) - anioDe(cfg.nuevas[b]) || a - b), kA = orden[0], idA = idDe(kA), aA = anioDe(cfg.nuevas[kA]);
-  const nuevas = [...cfg.nuevas];
+  const orden = validas.sort((a, b) => anioDe(nv[a]) - anioDe(nv[b]) || a - b), kA = orden[0], idA = idDe(kA), aA = anioDe(nv[kA]);
+  if (orden.slice(1).some((kB) => chocanAlMes(cfg, idA, idDe(kB)))) return null;
+  const nuevas = [...nv];
   let reinversiones = [...(cfg.reinversiones || [])], mesReparto = cfg.mesReparto ? { ...cfg.mesReparto } : null;
   orden.slice(1).forEach((kB) => {
     const b = nuevas[kB], idB = idDe(kB), aB = anioDe(b);
+    // Lo que ya le invertías a la otra y contaba; el resto de lo suyo se va con ella.
+    const contaban = aportesQueCuentan(reinversiones, idB, aB);
+    reinversiones = reinversiones.filter((q) => !(q && q.activoId === idB));
+    // Su plata de arranque: más plata de arranque si empezaban el mismo año; si no, plata que le inviertes en su año.
     if (aB === aA) nuevas[kA] = { ...nuevas[kA], monto: num(nuevas[kA].monto) + num(b.monto) };
     else reinversiones = sumarAporte(reinversiones, idA, aB, num(b.monto), b.fuente || "venta");
-    // Lo que ya le invertías a la otra pasa a esta (sumando si coincide el año).
-    const deB = reinversiones.filter((q) => q && q.activoId === idB);
-    reinversiones = reinversiones.filter((q) => !(q && q.activoId === idB));
-    deB.forEach((q) => { reinversiones = sumarAporte(reinversiones, idA, anioDe(q), num(q.monto), q.fuente || "venta"); });
-    // Lo que le mandabas cada mes, también.
-    if (mesReparto) Object.keys(mesReparto).forEach((t) => {
-      const filas = Array.isArray(mesReparto[t]) ? mesReparto[t] : null;
-      if (!filas || !filas.some((q) => q && q.tipo === "inversion" && q.id === idB)) return;
-      const extra = filas.filter((q) => q && q.tipo === "inversion" && q.id === idB).reduce((s, q) => s + alMes(q), 0), resto = filas.filter((q) => !(q && q.tipo === "inversion" && q.id === idB));
-      const i = resto.findIndex((q) => q && q.tipo === "inversion" && q.id === idA);
-      mesReparto[t] = i >= 0 ? resto.map((q, j) => (j === i ? { ...q, mensual: alMes(q) + extra } : q)) : [...resto, { tipo: "inversion", id: idA, mensual: extra, nombre: "" }];
-    });
+    contaban.forEach((c) => { reinversiones = sumarAporte(reinversiones, idA, c.anio, c.monto, c.fuente); });
+    // Lo que le mandabas cada mes: la misma fila, en su mismo puesto, ahora para la que queda.
+    if (mesReparto) Object.keys(mesReparto).forEach((t) => { if (Array.isArray(mesReparto[t]) && mesReparto[t].some((q) => filaDe(q, idB))) mesReparto[t] = mesReparto[t].map((q) => (filaDe(q, idB) ? { ...q, id: idA } : q)); });
     nuevas[kB] = { preset: "_fuera", _apagada: b };
   });
   return { parche: { nuevas, reinversiones, ...(mesReparto ? { mesReparto } : {}) }, queda: kA, nombre: String(nuevas[kA].nombre || "").trim() };

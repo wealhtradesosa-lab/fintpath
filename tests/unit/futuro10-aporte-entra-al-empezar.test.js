@@ -57,3 +57,55 @@ describe("lo que le inviertes a una inversión entra al empezar el año", () => 
     expect(con.alertas.filter((a) => a.tipo === "inversion_adicional" && a.anio === 3)).toHaveLength(1);
   });
 });
+
+// Tu capital disponible es tu Reserva disponible y lo que vendes ese año. Tus cuentas (la de ahorros, el efectivo) son tuyas:
+// solo se tocan si con lo otro no alcanza. Antes, al invertir la plata de una venta, la cuenta quedaba en cero y esa misma plata
+// se quedaba quieta en la reserva.
+describe("en la tabla, lo que inviertes sale de tu reserva y de lo que vendes antes que de tus cuentas", () => {
+  const u2 = { ...user, inv: [...user.inv, { id: "c", n: "Cuenta", tp: "Cash", va: 500e6 }] };
+  const cuenta = (r, t) => (r.filas[t].porActivo.find((a) => a.id === "c") || {}).valor || 0;
+  const sin = proyectarFuturo10(u2, { ...BASE, decisiones: vende });
+  const llega = sin.liberados.find((l) => l.anio === 3).monto; // lo que deja la venta, en pesos del año 3
+  const enHoy = (v) => v / 1.04 ** 2;
+  it("si la venta alcanza, tu cuenta queda igual: creando una inversión o invirtiéndole más a una que ya tienes", () => {
+    const nueva = proyectarFuturo10(u2, { ...BASE, decisiones: vende, nuevas: [fondo("Fondo Alfa", 3000e6, 3)] });
+    const aporte = proyectarFuturo10(u2, { ...BASE, decisiones: vende, nuevas: [fondo("Fondo Alfa", 1, 2)], reinversiones: [{ activoId: "nueva_0", monto: 3000e6, anio: 3, fuente: "venta" }] });
+    expect(cuenta(sin, 3)).toBeGreaterThan(500e6);
+    for (let t = 3; t <= 10; t++) { expect(cuenta(nueva, t)).toBeCloseTo(cuenta(sin, t), -3); expect(cuenta(aporte, t)).toBeCloseTo(cuenta(sin, t), -3); }
+    expect(reserva(nueva, 3)).toBeLessThan(reserva(sin, 3) - 3000e6);
+  });
+  it("si no alcanza, lo que falta sí sale de tu cuenta, y no se anota un faltante", () => {
+    const grande = proyectarFuturo10(u2, { ...BASE, decisiones: vende, nuevas: [fondo("Fondo Alfa", enHoy(llega + 100e6), 3)] });
+    expect(cuenta(sin, 3) - cuenta(grande, 3)).toBeGreaterThan(100e6 - 1);
+    expect(cuenta(grande, 3)).toBeGreaterThan(300e6);
+    expect(grande.filas[3].faltaSinCubrir || 0).toBeLessThan(1);
+    // De la reserva salió todo: al cerrar el año solo tiene lo que pagó el fondo ese año.
+    expect(reserva(grande, 3)).toBeCloseTo((llega + 100e6) * 0.14, -3);
+  });
+  it("fuera de la tabla (con los automáticos de antes) el orden no cambia", () => {
+    const viejo = (extra) => proyectarFuturo10(u2, { ...BASE, sinAutomaticos: false, decisiones: vende, ...extra });
+    const a = viejo({}), b = viejo({ nuevas: [fondo("Fondo Alfa", 3000e6, 3)] });
+    expect(cuenta(b, 3)).toBeLessThan(cuenta(a, 3)); // ahí la cuenta sí se usa primero, como siempre
+  });
+});
+
+describe("lo que le inviertes puede salir del capital que vuelve ese mismo año", () => {
+  it("si ese año termina un negocio, su capital ya volvió cuando haces el aporte: no se anota un faltante", () => {
+    // Se vende la bodega en el año 2 y con esa plata arranca un negocio que dura los años 2 y 3. En el año 4 vuelve su capital
+    // y ese mismo año se le invierte a un fondo más de lo que había en la reserva sin ese capital.
+    const u3 = { trm: 4200, inv: [{ id: "b", n: "Bodega", tp: "Real Estate", va: 900e6 }, { id: "f", n: "Fondo Viejo", tp: "ETF", va: 300e6 }], ingresos: [], gas: {}, deu: [] };
+    const negocio = { nombre: "Lote y obra", capital: 800e6, valorFinal: 880e6, meses: 12, desde: 2, hasta: 3, destino: "flujo" };
+    const cfg = (aporte) => ({ ...BASE, decisiones: { b: { accion: "termina", desde: 2 } }, ciclos: [negocio], reinversiones: aporte ? [{ activoId: "f", monto: aporte, anio: 4, fuente: "venta" }] : [] });
+    const sin = proyectarFuturo10(u3, cfg(0));
+    expect(sin.alertas.some((a) => a.tipo === "ciclo_fin" && a.anio === 4)).toBe(true);
+    expect(sin.liqAgotadaAnio).toBeNull();
+    const antesDeVolver = reserva(sin, 3), alCerrar = reserva(sin, 4); // sin el capital del negocio, y con él
+    expect(alCerrar).toBeGreaterThan(antesDeVolver + 800e6);
+    // Un aporte mayor que la reserva sola, pero menor que la reserva más el capital que vuelve.
+    const aporteHoy = (antesDeVolver + 400e6) / 1.04 ** 3;
+    const r = proyectarFuturo10(u3, cfg(aporteHoy));
+    expect(r.alertas.some((a) => a.tipo === "inversion_adicional" && a.anio === 4)).toBe(true);
+    expect(r.filas[4].faltaSinCubrir || 0).toBeLessThan(1);
+    expect(r.liqAgotadaAnio).toBeNull();
+  });
+});

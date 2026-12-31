@@ -12,11 +12,11 @@ const fondo = (nombre, monto, anio, extra = {}) => ({ preset: "custom", nombre, 
 const user = {
   trm: 4200,
   inv: [{ id: "a", n: "Apartamento", tp: "Real Estate", va: 3000e6 }, { id: "b", n: "Bodega", tp: "Real Estate", va: 6000e6 }, { id: "c", n: "Cuenta", tp: "Cash", va: 500e6 }],
-  ingresos: [{ id: "s", nombre: "Salario", categoria: "Salario", m: 40e6, frecuencia: "mensual" }],
+  ingresos: [{ id: "s", nombre: "Salario", categoria: "Salario", mensual: 40e6, frecuencia: "mensual" }],
   gastos: { Hogar: [{ id: "g", c: "Mercado", m: 15e6, frecuencia: "mensual" }] }, deudas: [],
 };
 const ventas = { a: { accion: "termina", desde: 2 }, b: { accion: "termina", desde: 3 } };
-const resumen = (cfg) => { const r = proyectarFuturo10(user, cfg); return { patrimonio: r.filas.map((f) => Math.round(f.patrimonio)), ingresos: r.filas.map((f) => Math.round(f.ingresos)), liquidez: r.filas.map((f) => Math.round(f.liquidez || 0)) }; };
+const resumen = (cfg) => { const r = proyectarFuturo10(user, cfg); return { patrimonio: r.filas.map((f) => Math.round(f.patrimonio)), ingresos: r.filas.map((f) => Math.round(f.ingresos)), gastos: r.filas.map((f) => Math.round(f.gastos)), sobra: r.filas.map((f) => Math.round(f.cf)), liquidez: r.filas.map((f) => Math.round(f.liquidez || 0)), falta: r.filas.map((f) => Math.round(f.faltaSinCubrir || 0)) }; };
 
 describe("el nombre para comparar", () => {
   it("no distingue mayúsculas, tildes ni espacios de más", () => {
@@ -34,6 +34,8 @@ describe("a qué inversiones nuevas se les puede sumar plata", () => {
     expect(esSimple(fondo("Reserva disponible", 0, 2, { alMes: true }))).toBe(false);
     expect(esSimple({ preset: "fincaRaiz", nombre: "Lote", pr: { tipo: "simple" }, anio: 2 })).toBe(false);
     expect(esSimple(null)).toBe(false);
+    expect(esSimple(fondo("Fondo Alfa", 0, 2))).toBe(false); // sin plata no existe para el cálculo
+    expect(esSimple(fondo("Fondo Alfa", "", 2))).toBe(false);
     // Una propiedad sencilla (sin negocio de lote o planos) sí es una inversión como las demás.
     expect(esSimple({ preset: "fincaRaiz", nombre: "Apartamento", monto: 500e6, anio: 2 })).toBe(true);
   });
@@ -72,12 +74,18 @@ describe("ponerle plata a una inversión que creaste, en cualquier año", () => 
     expect(r.filas[2].porActivo.find((a) => a.nombre === "Fondo Alfa").renta).toBeGreaterThan(0);
     expect(filas[0].renta).toBeGreaterThan(r.filas[2].porActivo.find((a) => a.nombre === "Fondo Alfa").renta * 3);
   });
-  it("también hacia hoy (año 1): queda igual que crear hoy otra con el mismo nombre", () => {
-    const hoy = ponerEnNueva(cfg, 0, 1, 200e6, "liquidez");
-    expect(hoy.caso).toBe("adelanta");
-    expect(hoy.parche.nuevas[0]).toMatchObject({ anio: 1, monto: 200e6 });
-    const dos = { ...cfg, nuevas: [fondo("Fondo Alfa", 5000e6, 3), fondo("Fondo Alfa", 200e6, 1)] };
-    expect(resumen({ ...cfg, ...hoy.parche })).toEqual(resumen(dos));
+  it("al año en curso (año 1) no se adelanta: hoy la plata sale de lo vendido o de tus cuentas, y si no alcanza se perdería la inversión", () => {
+    expect(ponerEnNueva(cfg, 0, 1, 200e6)).toBeNull();
+    // Una que ya arranca hoy sí recibe más plata hoy.
+    const deHoy = { ...BASE, nuevas: [fondo("Fondo Alfa", 100e6, 1, { fuente: "liquidez" })] };
+    expect(ponerEnNueva(deHoy, 0, 1, 50e6)).toMatchObject({ caso: "mismoAnio", parche: { nuevas: [{ monto: 150e6, anio: 1, fuente: "liquidez" }] } });
+  });
+  it("lo que ya le invertías en su año de inicio o antes no contaba: al adelantarla no empieza a contar", () => {
+    const con = { ...cfg, reinversiones: [{ activoId: "nueva_0", monto: 100e6, anio: 3, fuente: "venta" }, { activoId: "nueva_0", monto: 40e6, anio: 2, fuente: "venta" }, { activoId: "nueva_0", monto: 60e6, anio: 5, fuente: "venta" }] };
+    const { parche } = ponerEnNueva(con, 0, 2, 1600e6);
+    expect(parche.reinversiones).toEqual([{ activoId: "nueva_0", monto: 60e6, anio: 5, fuente: "venta" }, { activoId: "nueva_0", monto: 5000e6, anio: 3, fuente: "venta" }]);
+    const dos = { ...con, nuevas: [fondo("Fondo Alfa", 5000e6, 3), fondo("Fondo Alfa", 1600e6, 2)], reinversiones: [{ activoId: "nueva_0", monto: 60e6, anio: 5, fuente: "venta" }] };
+    expect(resumen({ ...con, ...parche }).patrimonio).toEqual(resumen(dos).patrimonio);
   });
   it("en su mismo año de inicio: arranca con más plata", () => {
     const { parche, caso } = ponerEnNueva(cfg, 0, 3, 400e6);
@@ -139,16 +147,41 @@ describe("las que ya quedaron repetidas se unen en una sola", () => {
     const r = proyectarFuturo10(user, unida);
     expect(r.filas[4].porActivo.filter((a) => claveNombre(a.nombre) === "fondo alfa")).toHaveLength(1);
   });
-  it("lo que ya le invertías o le mandabas cada mes a la que desaparece pasa a la que queda", () => {
+  it("lo que ya le invertías o le mandabas cada mes a la que desaparece pasa a la que queda, y la fila del mes conserva su puesto", () => {
     const con = { ...cfg, reinversiones: [...cfg.reinversiones, { activoId: "nueva_0", monto: 300e6, anio: 5, fuente: "venta" }, { activoId: "nueva_2", monto: 100e6, anio: 5, fuente: "venta" }],
-      mesReparto: { 4: [{ tipo: "inversion", id: "nueva_0", mensual: 2e6, nombre: "" }, { tipo: "gasto", mensual: 1e6, nombre: "Viaje" }], 5: [{ tipo: "inversion", id: "nueva_0", mensual: 1e6, nombre: "" }, { tipo: "inversion", id: "nueva_2", mensual: 3e6, nombre: "" }] } };
+      // Las filas piden más de lo que sobra al mes, así que el orden importa: la primera se lleva lo suyo y la segunda, lo que quede.
+      mesReparto: { 4: [{ tipo: "inversion", id: "nueva_0", mensual: 200e6, nombre: "" }, { tipo: "gasto", mensual: 200e6, nombre: "Viaje" }], 5: [{ tipo: "gasto", mensual: 200e6, nombre: "Viaje" }, { tipo: "inversion", id: "nueva_0", mensual: 200e6, nombre: "" }] } };
     const u = unirNuevas(con, [0, 2]);
     expect(u.parche.reinversiones.filter((q) => q.activoId === "nueva_0")).toEqual([]);
     expect(u.parche.reinversiones.find((q) => q.activoId === "nueva_2" && q.anio === 5).monto).toBe(400e6);
     expect(u.parche.reinversiones.find((q) => q.activoId === "nueva_2" && q.anio === 3).monto).toBe(5000e6);
-    expect(u.parche.mesReparto[4]).toEqual([{ tipo: "gasto", mensual: 1e6, nombre: "Viaje" }, { tipo: "inversion", id: "nueva_2", mensual: 2e6, nombre: "" }]);
-    expect(u.parche.mesReparto[5]).toEqual([{ tipo: "inversion", id: "nueva_2", mensual: 4e6, nombre: "" }]);
-    expect(resumen({ ...con, ...u.parche }).patrimonio).toEqual(resumen(con).patrimonio);
+    // La fila sigue donde estaba (el orden es la prioridad del reparto): solo cambia a cuál inversión va.
+    expect(u.parche.mesReparto[4]).toEqual([{ tipo: "inversion", id: "nueva_2", mensual: 200e6, nombre: "" }, { tipo: "gasto", mensual: 200e6, nombre: "Viaje" }]);
+    expect(u.parche.mesReparto[5]).toEqual([{ tipo: "gasto", mensual: 200e6, nombre: "Viaje" }, { tipo: "inversion", id: "nueva_2", mensual: 200e6, nombre: "" }]);
+    expect(resumen({ ...con, ...u.parche })).toEqual(resumen(con));
+    // Y sí medía algo: con las filas en otro orden las cuentas serían otras.
+    const alReves = { ...con, mesReparto: { 4: [...con.mesReparto[4]].reverse(), 5: con.mesReparto[5] } };
+    expect(resumen(alReves)).not.toEqual(resumen(con));
+  });
+  it("si en un mismo año las dos tienen su fila en el reparto del mes, no se unen (una cambiaría de puesto)", () => {
+    const choque = { ...cfg, mesReparto: { 5: [{ tipo: "inversion", id: "nueva_0", mensual: 1e6, nombre: "" }, { tipo: "gasto", mensual: 1e6, nombre: "Viaje" }, { tipo: "inversion", id: "nueva_2", mensual: 3e6, nombre: "" }] } };
+    expect(nuevasRepetidas(choque)[0].ks).toEqual([]);
+    expect(unirNuevas(choque, [0, 2])).toBeNull();
+  });
+  it("lo que estaba guardado para la que desaparece pero el cálculo no contaba, no empieza a contar al unirlas", () => {
+    // Un aporte a la de 2028 en su mismo año de inicio (no cuenta) y dos aportes en un mismo año (cuenta el primero).
+    const con = { ...cfg, reinversiones: [{ activoId: "nueva_0", monto: 100e6, anio: 3, fuente: "venta" }, { activoId: "nueva_0", monto: 50e6, anio: 6, fuente: "venta" }, { activoId: "nueva_0", monto: 70e6, anio: 6, fuente: "venta" }] };
+    const u = unirNuevas(con, [2, 0]);
+    expect(u.parche.reinversiones).toEqual([{ activoId: "nueva_2", monto: 5000e6, anio: 3, fuente: "venta" }, { activoId: "nueva_2", monto: 50e6, anio: 6, fuente: "venta" }]);
+    expect(resumen({ ...con, ...u.parche })).toEqual(resumen(con));
+  });
+  it("una que quedó sin plata, o que no está en el cálculo, no entra: unirle otra sería perder la plata de la otra", () => {
+    const sinPlata = { ...BASE, decisiones: ventas, nuevas: [fondo("Fondo Alfa", 0, 2), fondo("Fondo Alfa", 600e6, 3), fondo("Fondo Alfa", "", 2)] };
+    expect(nuevasRepetidas(sinPlata)).toEqual([]);
+    expect(unirNuevas(sinPlata, [0, 1])).toBeNull();
+    const dos = { ...BASE, decisiones: ventas, nuevas: [fondo("Fondo Alfa", 100e6, 1), fondo("Fondo Alfa", 600e6, 3)] };
+    expect(nuevasRepetidas(dos, { existe: (id) => id !== "nueva_0" })).toEqual([]); // la de hoy no alcanzó a pagarse
+    expect(nuevasRepetidas(dos, { existe: () => true })[0].ks).toEqual([0, 1]);
   });
   it("si empiezan el mismo año, la que queda arranca con la plata de las dos", () => {
     const mismo = { ...BASE, decisiones: ventas, nuevas: [fondo("Fondo Alfa", 1000e6, 2), fondo("Fondo Alfa", 600e6, 2)] };
