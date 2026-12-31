@@ -1,4 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+// 31-dic-2026: estas pruebas tienen las cifras de 2026 y el año sale de la fecha; se fija a mediados de 2026 para que
+// no cambien el 1 de enero (igual que us-tax-2026.test.js).
+vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-06-15T12:00:00")); });
 import { aplicarAjustes, montoTipicoFila } from "../../src/components/SimuladorFuturo.jsx";
 
 const filas = [

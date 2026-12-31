@@ -1,6 +1,10 @@
 // 3-nov-2026 — Región (idioma/país) y el impuesto de EE. UU. que usan las
 // pantallas compartidas a través de impuestoReferente.
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
+
+// 31-dic-2026: estas pruebas tienen las cifras de 2026 y el año sale de la fecha; se fija a mediados de 2026 para que
+// no cambien el 1 de enero (igual que us-tax-2026.test.js).
+vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-06-15T12:00:00")); });
 import { setRegion, tx, plata, plataCorta, pct, miles } from "../../src/lib/region.js";
 import { estimarImpuestoReferente, mesesDePago, calibracionReferente } from "../../src/lib/impuestoReferente.js";
 import { impuestoUSAnual, estimarImpuestoUS } from "../../src/lib/impuestoUS.js";
