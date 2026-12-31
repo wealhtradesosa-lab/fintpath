@@ -11,7 +11,7 @@ import { trmUsable } from "../lib/trm.js";
 import { montoPromedioMensual } from "../lib/flowHelpers.js";
 import { tx, miles } from "../lib/region.js";
 import { TARIFA_GO } from "../lib/normaGananciaOcasional.js";
-import { esSimple, sumarAporte, nuevasQueEmpiezanDespues, ponerEnNueva, mismaInversion, nuevasRepetidas, unirNuevas, dejarDistintas } from "../lib/unaInversion.js";
+import { esSimple, sumarAporte, nuevasQueEmpiezanDespues, ponerEnNueva, mismaInversion, nuevasRepetidas, unirNuevas, dejarDistintas, estaCompleta } from "../lib/unaInversion.js";
 import { conVencimientos, vencimientosPatrimonio, finalesDeDatos, claveIngreso, claveGasto, supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
 
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", bd2: "rgba(var(--fp-ink),0.2)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
@@ -342,9 +342,9 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   //  · «Invertirle más dinero a una que ya tienes» ofrece también las que creaste en el escenario y empiezan después de este año;
   //  · al crear una con un nombre que ya existe, la plata se le suma a esa (salvo que digas que es otra);
   //  · las que ya quedaron repetidas se unen con un botón (más abajo, `repetidas`), o se dejan como distintas.
-  // Solo las que están de verdad en el cálculo (r.nuevasDetalle), y nunca desde el año en curso: hoy la plata sale de lo vendido o de tus
+  // Solo las que están de verdad en el cálculo y completas (r.nuevasDetalle), y nunca desde el año en curso: hoy la plata sale de lo vendido o de tus
   // cuentas, y adelantar una inversión a hoy podría dejarla sin pagar.
-  const existeNueva = (id) => (r.nuevasDetalle || []).some((d) => d.id === id);
+  const existeNueva = (id) => estaCompleta(r.nuevasDetalle, nuevas, id);
   const futuras = t >= 2 ? nuevasQueEmpiezanDespues(nuevas, t).filter((q) => existeNueva(q.id) && !vivos.some((v) => v.id === q.id)) : [];
   // Al editar un aporte que ya existe solo se ofrecen las que ya están andando este año: el aporte se queda en su año.
   const opsVivos = vivos.map((x) => [x.id, x.nombre]);

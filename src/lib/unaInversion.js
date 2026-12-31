@@ -86,6 +86,18 @@ export function ponerEnNueva(cfg = {}, k, t, monto, fuente = "venta") {
 }
 
 /**
+ * ¿La inversión nueva `id` está de verdad en el cálculo, y completa? `nuevasDetalle` es lo que el cálculo armó (r.nuevasDetalle).
+ * Una del año en curso que no alcanzó a pagarse entera no cuenta: hoy la plata se reparte en el orden en que están las
+ * inversiones, y unirla con otra cambiaría a cuál le llega la plata que hay.
+ */
+export function estaCompleta(nuevasDetalle = [], nuevas = [], id) {
+  const d = (nuevasDetalle || []).find((q) => q && q.id === id);
+  if (!d) return false;
+  const mk = /^nueva_(\d+)$/.exec(String(id)), x = mk ? (nuevas || [])[Number(mk[1])] : null;
+  return !(x && anioDe(x) === 1 && Math.abs(num(d.monto) - num(x.monto)) > 1);
+}
+
+/**
  * Al crear una inversión con un nombre, la que ya existe con ese mismo nombre (o null).
  * @param nombre      lo que se escribió
  * @param candidatas  [{ id, nombre, ... }] las inversiones a las que se les puede poner plata

@@ -3,7 +3,7 @@
 // ya existentes»). En un escenario, una inversión es un solo renglón (src/lib/unaInversion.js).
 // Los nombres y las cifras de estas pruebas son inventados.
 import { describe, it, expect } from "vitest";
-import { claveNombre, esSimple, sumarAporte, nuevasQueEmpiezanDespues, ponerEnNueva, mismaInversion, nuevasRepetidas, unirNuevas, dejarDistintas } from "../../src/lib/unaInversion.js";
+import { claveNombre, esSimple, sumarAporte, nuevasQueEmpiezanDespues, ponerEnNueva, mismaInversion, nuevasRepetidas, unirNuevas, dejarDistintas, estaCompleta } from "../../src/lib/unaInversion.js";
 import { proyectarFuturo10 } from "../../src/lib/futuro10.js";
 
 const BASE = { escenario: "base", decisiones: {}, norte: "equilibrio", mezcla: null, nuevas: [], reinversiones: [], futuros: { ingresos: [], activos: [], gastos: [] }, sinAutomaticos: true };
@@ -246,6 +246,36 @@ describe("las que ya quedaron repetidas se unen en una sola", () => {
   it("con menos de dos que se puedan unir, no hace nada", () => {
     expect(unirNuevas(cfg, [0])).toBeNull();
     expect(unirNuevas(cfg, [0, 9])).toBeNull();
+  });
+});
+
+describe("las del año en curso solo se unen si alcanzaron a pagarse completas", () => {
+  // Hoy la plata se reparte en el orden de las inversiones. Con $250.000.000 en la cuenta y tres de $100.000.000 (dos con el mismo
+  // nombre y otra en medio), la tercera solo alcanza $50.000.000. Unir las dos iguales le quitaría la plata a la de en medio.
+  const pobre = { trm: 4200, inv: [{ id: "c", n: "Cuenta", tp: "Cash", va: 250e6 }], ingresos: [], gas: {}, deu: [] };
+  const hoy = (nombre, rend) => fondo(nombre, 100e6, 1, { fuente: "liquidez", rendimientoNomPct: rend });
+  const cfg = { ...BASE, nuevas: [hoy("Fondo Alfa", 14), hoy("Fondo Beta", 5), hoy("Fondo Alfa", 14)] };
+  const r = proyectarFuturo10(pobre, cfg), existe = (id) => estaCompleta(r.nuevasDetalle, cfg.nuevas, id);
+  it("la que quedó a medias no cuenta como repetida, así que no se ofrece unirlas", () => {
+    expect(r.nuevasDetalle.map((d) => Math.round(d.monto / 1e6))).toEqual([100, 100, 50]);
+    expect([existe("nueva_0"), existe("nueva_1"), existe("nueva_2"), existe("nueva_9")]).toEqual([true, true, false, false]);
+    expect(nuevasRepetidas(cfg, { existe })).toEqual([]);
+    // Y sí importaba: sin ese cuidado, unirlas cambia lo que entra el primer año.
+    expect(nuevasRepetidas(cfg)[0].ks).toEqual([0, 2]);
+    const unida = { ...cfg, ...unirNuevas(cfg, [0, 2]).parche };
+    expect(Math.round(proyectarFuturo10(pobre, unida).filas[1].ingresos)).not.toBe(Math.round(r.filas[1].ingresos));
+  });
+  it("con plata para las tres, sí se unen y nada cambia", () => {
+    const rico = { ...pobre, inv: [{ id: "c", n: "Cuenta", tp: "Cash", va: 900e6 }] };
+    const r2 = proyectarFuturo10(rico, cfg), ex2 = (id) => estaCompleta(r2.nuevasDetalle, cfg.nuevas, id);
+    expect(nuevasRepetidas(cfg, { existe: ex2 })[0].ks).toEqual([0, 2]);
+    const unida = { ...cfg, ...unirNuevas(cfg, [0, 2]).parche }, r3 = proyectarFuturo10(rico, unida);
+    expect(r3.filas.map((f) => Math.round(f.patrimonio))).toEqual(r2.filas.map((f) => Math.round(f.patrimonio)));
+    expect(r3.filas.map((f) => Math.round(f.ingresos))).toEqual(r2.filas.map((f) => Math.round(f.ingresos)));
+  });
+  it("una de un año siguiente siempre cuenta: sale del capital de su año", () => {
+    const c2 = { ...BASE, decisiones: ventas, nuevas: [fondo("Fondo Alfa", 100e6, 3)] }, rr = proyectarFuturo10(user, c2);
+    expect(estaCompleta(rr.nuevasDetalle, c2.nuevas, "nueva_0")).toBe(true);
   });
 });
 
