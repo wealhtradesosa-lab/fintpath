@@ -12,6 +12,7 @@ import { track } from "../lib/analytics";
 import PlanInforme from "./PlanInforme";
 import PlanComparador from "./PlanComparador";
 import EscenariosCreados, { AvisoCalculo } from "./infografia/EscenariosCreados";
+import { resultadoQueSeVe, alPasarAAjusta } from "../lib/escenarioVisto.js";
 import PlanTabla from "./PlanTabla";
 
 import { fmtPlataEs } from "../lib/formato.js";
@@ -31,6 +32,8 @@ const btn = (on) => ({ padding: "8px 12px", borderRadius: 8, border: `1px solid 
 // paso (qué haces con tu capital, qué viene en tus próximos años) van en verde; la que está abierta, verde lleno.
 const btnAccion = (on) => ({ padding: "10px 14px", borderRadius: 8, border: `1px solid ${C.gn}`, background: on ? C.gn : "rgba(0,200,5,0.12)", color: on ? "#000" : C.gn, cursor: "pointer", fontSize: 14, fontWeight: 600 });
 const inp = { width: "100%", boxSizing: "border-box", background: C.bg, color: C.tx, border: `1px solid ${C.bd}`, borderRadius: 6, padding: "6px 8px", fontSize: 13 };
+// El aviso ámbar de «tienes algo sin guardar» (en la lista de escenarios, en el resultado de uno y arriba de la tabla): un solo estilo.
+const AVISO_SIN_GUARDAR = { border: "1px solid rgba(245,181,68,0.45)", background: "rgba(245,181,68,0.08)", borderRadius: 12, padding: "12px 14px", marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" };
 // 25-oct-2026 (Santiago: "uno ve ese primer listado y cree que van a ser
 // tenidas en cuenta… no es intuitivo"). Cada cosa que tienes se revisa y se
 // decide en un solo lugar (paso 1): valor, renta, si sigue o se vende, si se
@@ -93,7 +96,11 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   const [editandoId, setEditandoId] = useState(() => { const id = guardado.borradorDe; return id && (guardado.escenarios || []).some((e) => e.id === id) ? id : null; });
   editandoRef.current = editandoId;
   const [descEsc, setDescEsc] = useState("");
-  const [verEsc, setVerEsc] = useState(null);
+  // 31-dic-2026 (Santiago: «parece que lee mal o trae algo viejo»). De lo que se abre en «Resultado» solo se guarda cuál es (su id);
+  // el informe se arma en cada pintada con lo de ahora (lib/escenarioVisto.js). Antes se guardaba el escenario ya calculado, y esa
+  // copia seguía igual aunque el escenario se editara y se guardara.
+  const [verEsc, setVerEscId] = useState(null);
+  const setVerEsc = (p) => setVerEscId(p ? { id: p.id || null, ...(p.guardada ? { guardada: true } : {}) } : null);
   // 1-nov-2026 (Santiago): «Escenarios creados» es una subsección propia de
   // Mi futuro a 10 años, no el último paso del proceso. Abre ahí si hay
   // escenarios guardados; si no, en el proceso de creación.
@@ -173,6 +180,10 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   // sin guardar pregunta antes. Todo escribe sobre la última lista guardada (guardadoRef), nunca sobre una copia vieja.
   const sinGuardar = editando ? !igualA(editando.config) || descEsc.trim() !== String(editando.descripcion || "").trim() : hayBorrador;
   const [errorGuardar, setErrorGuardar] = useState("");
+  // Lo que se muestra al abrir un escenario en «Resultado»: el de ahora, y con tus cambios de «Ajusta» si los hay (diciéndolo).
+  const visto = resultadoQueSeVe({ planes: planesComparar, ver: verEsc, editandoId, sinGuardar, enAjusta: { nombre: nombreBorrador, r } });
+  // Abrir el informe de un plan de la lista. «X (cambios sin guardar)» es el mismo escenario X con lo que hay en la tabla.
+  const verPlan = (p) => { setVerEsc(p && !p.id && editandoId ? { id: editandoId } : p); window.scrollTo?.({ top: 0, behavior: "smooth" }); };
   const MAX_ESCENARIOS = 30;
   const ultimo = () => { const g = guardadoRef.current || guardado || {}; return [g, g.escenarios || []]; };
   const lleno = (lista) => { if (lista.length < MAX_ESCENARIOS) return false; setErrorGuardar(tx(`Ya tienes ${MAX_ESCENARIOS} escenarios: borra uno para guardar otro.`, `You already have ${MAX_ESCENARIOS} scenarios: delete one to save another.`)); return true; };
@@ -203,7 +214,20 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
     return confirmar(tx(`Tienes cambios sin guardar ${dueno}. Si ${siguiente}, se pierden. ¿Seguir de todas formas?`, `You have unsaved changes ${dueno}. If you ${siguiente}, they'll be lost. Continue anyway?`));
   };
   const guardar = guardarActual;
-  const editarEsc = async (id) => { const e = escenarios.find((x) => x.id === id); if (!e) return; if (id !== editandoId && !(await puedeDejar(tx(`abres «${e.nombre}»`, `open "${e.nombre}"`)))) return; setVista("crear"); if (id !== editandoId || !sinGuardar) setCfg(migrarClaves(migrarModifica({ ...CONFIG_INICIAL, ...e.config }), user)); setEditandoId(e.id); setNombreEsc(e.nombre || ""); setDescEsc(e.descripcion || ""); setErrorGuardar(""); ir(1); };
+  // Deja un escenario guardado abierto en la tabla, tal como está guardado.
+  const abrirEnTabla = (e, conSuConfig = true) => { if (conSuConfig) setCfg(migrarClaves(migrarModifica({ ...CONFIG_INICIAL, ...e.config }), user)); setEditandoId(e.id); setNombreEsc(e.nombre || ""); setDescEsc(e.descripcion || ""); setErrorGuardar(""); };
+  const editarEsc = async (id) => { const e = escenarios.find((x) => x.id === id); if (!e) return; if (id !== editandoId && !(await puedeDejar(tx(`abres «${e.nombre}»`, `open "${e.nombre}"`)))) return; setVista("crear"); abrirEnTabla(e, id !== editandoId || !sinGuardar); ir(1); };
+  // 31-dic-2026 (Santiago miraba el resultado de un escenario y «Ajusta» le abría otro: el último que había editado). Al pasar de
+  // «Resultado» a «Ajusta» por el menú, la tabla abre el escenario que estabas mirando. Si lo que había en la tabla tiene cambios sin
+  // guardar, no se toca: se avisa arriba de la tabla (vieneDe).
+  const vistaAntes = useRef(vista);
+  useEffect(() => {
+    const antes = vistaAntes.current; vistaAntes.current = vista;
+    if (demo || antes !== "creados" || vista !== "crear" || !verEsc || verEsc.id == null) return;
+    const e = escenarios.find((x) => x.id === verEsc.id);
+    if (alPasarAAjusta({ viendoId: verEsc.id, editandoId, sinGuardar, existe: !!e }) === "abrir") abrirEnTabla(e);
+  }, [vista]); // eslint-disable-line react-hooks/exhaustive-deps
+  const vieneDe = !demo && vista === "crear" && sinGuardar && verEsc && verEsc.id != null && verEsc.id !== editandoId ? escenarios.find((x) => x.id === verEsc.id) || null : null;
   // «Crear escenario nuevo» arranca desde lo que tienes hoy. Con cambios sin guardar pregunta; si dices que no, sigues con ellos.
   const crearNuevo = async () => {
     if (sinGuardar && !(await puedeDejar(tx("creas uno nuevo", "create a new one")))) { setVista("crear"); window.scrollTo?.({ top: 0, behavior: "smooth" }); return; }
@@ -265,16 +289,27 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
       {/* 10-dic-2026 (Santiago: "no es muy visible ni intuitivo cómo crear un escenario nuevo"). Botón propio, en verde, junto a las pestañas y también en el creador (Codex, PR 213: en la app las pestañas no se muestran). */}
       {!demo && (!vistaProp || vista === "crear") && <button type="button" data-testid="f10-crear-nuevo-barra" onClick={crearNuevo} style={{ minHeight: 40, padding: "0 18px", borderRadius: 999, border: "none", background: "#00c805", color: "#000", fontSize: 13, fontWeight: 700, cursor: "pointer", marginBottom: 14 }}>{tx("+ Crear escenario nuevo", "+ Create new scenario")}</button>}
 
-      {vista === "creados" && (verEsc ? <>
+      {vista === "creados" && (visto ? <>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
           <button style={btn(false)} onClick={() => setVerEsc(null)}>{tx("← Volver a tus escenarios", "← Back to your scenarios")}</button>
-          {verEsc.id && !demo && <button style={btn(true)} onClick={() => { setVerEsc(null); editarEsc(verEsc.id); }}>{tx("Editar este escenario", "Edit this scenario")}</button>}
+          {visto.plan.id && !demo && <button style={btn(true)} onClick={() => { const id = visto.plan.id; setVerEsc(null); editarEsc(id); }}>{tx("Editar este escenario", "Edit this scenario")}</button>}
         </div>
-        <div style={{ ...card, marginBottom: 14 }}><h3 style={{ margin: 0 }}>{verEsc.id && !demo ? <TituloEditable valor={verEsc.nombre} onCambiar={(t) => { renombrar(verEsc.id, t); setVerEsc((v) => ({ ...v, nombre: t })); }} /> : verEsc.nombre}</h3>{verEsc.descripcion ? <div style={{ fontSize: 12, color: C.tx2, marginTop: 4 }}>{verEsc.descripcion}</div> : null}</div>
-        <PlanInforme r={verEsc.r} nombre={verEsc.nombre} inflacionPct={esc.inflacionPct} />
+        {/* 31-dic-2026 (Santiago: «parece que lee mal o trae algo viejo»). Si lo que ves no es exactamente lo guardado, se dice aquí arriba,
+            con qué hacer: el resultado sale con tus cambios de «Ajusta» (lo mismo que ves en la tabla) hasta que los guardes o los descartes. */}
+        {!demo && visto.version !== "guardado" ? <div role="status" data-testid="f10-version" style={AVISO_SIN_GUARDAR}>
+          <span style={{ fontSize: 14, color: C.tx, flex: "1 1 260px" }}>{visto.version === "conCambios" ? tx(`Este resultado incluye tus cambios de «Ajusta». Todavía no están guardados en «${visto.plan.nombre}».`, `This result includes your changes from "Adjust". They aren't saved in "${visto.plan.nombre}" yet.`)
+            : visto.version === "guardadaSinCambios" ? tx(`Estás viendo «${visto.plan.nombre}» como quedó guardado. No incluye tus cambios sin guardar.`, `You're viewing "${visto.plan.nombre}" as saved. It doesn't include your unsaved changes.`)
+            : tx("Este escenario es nuevo y todavía no está guardado.", "This scenario is new and isn't saved yet.")}</span>
+          {visto.version === "nuevoSinGuardar" ? <button type="button" style={btnAccion(true)} onClick={() => { setVista("crear"); ir(4); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}>{tx("Ponerle nombre y guardarlo", "Name it and save it")}</button>
+            : <><button type="button" style={btnAccion(true)} onClick={() => { const id = visto.plan.id; guardarActual(); setVerEsc({ id }); }}>{tx("Guardar", "Save")}</button>
+              {visto.version === "conCambios" ? <button type="button" style={{ ...enlace, fontSize: 13, color: C.tx2 }} onClick={() => setVerEsc({ id: visto.plan.id, guardada: true })}>{tx("Ver cómo quedó guardado", "See the saved version")}</button>
+                : <button type="button" style={{ ...btn(false), padding: "10px 14px" }} onClick={() => setVerEsc({ id: visto.plan.id })}>{tx("Ver con mis cambios", "See it with my changes")}</button>}</>}
+        </div> : null}
+        <div style={{ ...card, marginBottom: 14 }}><h3 style={{ margin: 0 }}>{visto.plan.id && !demo ? <TituloEditable valor={visto.plan.nombre} onCambiar={(t) => renombrar(visto.plan.id, t)} /> : visto.plan.nombre}</h3>{visto.plan.descripcion ? <div style={{ fontSize: 12, color: C.tx2, marginTop: 4 }}>{visto.plan.descripcion}</div> : null}</div>
+        <PlanInforme r={visto.plan.r} nombre={visto.plan.nombre} inflacionPct={esc.inflacionPct} />
       </> : <>
         {/* 24-nov-2026 (Santiago: "trabajé un modelo y se me perdió"). Si tienes cambios sin guardar, se ve aquí arriba, con qué hacer. */}
-        {!demo && sinGuardar && <div role="status" style={{ border: "1px solid rgba(245,181,68,0.45)", background: "rgba(245,181,68,0.08)", borderRadius: 12, padding: "12px 14px", marginBottom: 12, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+        {!demo && sinGuardar && <div role="status" style={AVISO_SIN_GUARDAR}>
           <span style={{ fontSize: 14, color: C.tx, flex: "1 1 260px" }}>{editando ? tx(`Tienes cambios sin guardar en «${editando.nombre}».`, `You have unsaved changes in "${editando.nombre}".`) : tx("Tienes un escenario nuevo sin guardar.", "You have a new scenario that isn't saved.")}</span>
           {editando ? <button type="button" style={btnAccion(true)} onClick={guardarActual}>{tx("Guardar", "Save")}</button>
             : <button type="button" style={btnAccion(true)} onClick={() => { setVista("crear"); ir(4); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}>{tx("Ponerle nombre y guardarlo", "Name it and save it")}</button>}
@@ -282,11 +317,11 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
           <button type="button" style={{ ...enlace, fontSize: 13, color: C.tx2 }} onClick={descartarBorrador}>{tx("Descartar", "Discard")}</button>
         </div>}
         <EscenariosCreados planes={planesComparar} inflacionPct={esc.inflacionPct} demo={demo}
-          onVer={(p) => { setVerEsc(p); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}
+          onVer={verPlan}
           onEditar={demo ? null : editarEsc} onBorrar={demo ? null : borrar}
           onCrear={crearNuevo} />
         {escenarios.length > 0 && <button type="button" onClick={() => setVerDetalle((v) => !v)} style={{ ...btn(false), width: "100%", minHeight: 44, marginBottom: 12 }}>{verDetalle ? tx("Ocultar la comparación detallada", "Hide the detailed comparison") : tx("Ver la comparación detallada: curvas, reparto, ¿da para vivir? y el patrimonio como empresa", "See the detailed comparison: curves, allocation, can you live on it, and your wealth as a business")}</button>}
-        {verDetalle && <PlanComparador planes={planesComparar} inflacionPct={esc.inflacionPct} onVer={(p) => { setVerEsc(p); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}
+        {verDetalle && <PlanComparador planes={planesComparar} inflacionPct={esc.inflacionPct} onVer={verPlan}
           onEditar={demo ? null : editarEsc} onBorrar={demo ? null : borrar}
           onRecomendar={demo ? null : (id) => onGuardar && onGuardar({ ...guardado, borrador: cfg, escenarios: escenarios.map((e) => ({ ...e, recomendado: e.id === id ? !e.recomendado : false })) })} />}
       </>)}
@@ -295,6 +330,11 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
       {editandoEsc && !demo && <h2 style={{ fontSize: 20, margin: "4px 0 10px", fontWeight: 600 }}><TituloEditable valor={editandoEsc.nombre} onCambiar={(t) => { renombrar(editandoEsc.id, t); setNombreEsc(t); }} /></h2>}
       {/* 24-nov-2026 (Santiago: "un solo botón guardar"; "debería ser guardar el actual o guardar como copia"). Arriba de todos los pasos:
           qué estás armando, si tiene cambios sin guardar, y «Guardar» (más «Guardar como copia» si editas uno que ya existe). */}
+      {vieneDe ? <div role="status" data-testid="f10-viene-de" style={AVISO_SIN_GUARDAR}>
+        <span style={{ fontSize: 14, color: C.tx, flex: "1 1 260px" }}>{editando ? tx(`Venías de mirar «${vieneDe.nombre}». Aquí sigue abierto «${editando.nombre}», que tiene cambios sin guardar.`, `You were viewing "${vieneDe.nombre}". "${editando.nombre}" is still open here, with unsaved changes.`)
+          : tx(`Venías de mirar «${vieneDe.nombre}». Aquí sigue abierto el escenario nuevo que estás armando, que no está guardado.`, `You were viewing "${vieneDe.nombre}". The new scenario you're building is still open here, unsaved.`)}</span>
+        <button type="button" style={{ ...btn(false), padding: "10px 14px" }} onClick={() => editarEsc(vieneDe.id)}>{tx(`Abrir «${vieneDe.nombre}»`, `Open "${vieneDe.nombre}"`)}</button>
+      </div> : null}
       {!demo && (modoCrear === "tabla" || paso !== 4) && barraGuardar}
       {modoCrear === "tabla" ? <div style={{ marginBottom: 14 }}><PlanTabla user={user} cfg={cfg} setCfg={setCfg} r={r} cuenta={cuenta} imp={imp} demo={demo} onDatos={onDatos} onIrPatrimonio={onIrPatrimonio} onIrDeudas={onIrDeudas} cfgLimpio={migrarClaves(CONFIG_INICIAL, user)} /></div> : <>
       {tabla && <button type="button" onClick={() => { setModoCrear("tabla"); window.scrollTo?.({ top: 0, behavior: "smooth" }); }} style={{ ...btn(false), marginBottom: 10 }}>{tx("← Volver a tu plan en una pantalla", "← Back to your plan on one screen")}</button>}
