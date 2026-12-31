@@ -17,6 +17,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { estimarImpuesto } from "./taxCO.js";
+import { fijarAhora } from "./flowHelpers.js";
 import { esUS } from "./region.js";
 import { estimarImpuestoUS } from "./impuestoUS.js";
 import { ultimaDeclaracion, declaracionesOrdenadas, estimarDesdeDeclaracion, calculosGODelTitular, impuestoDeclarado, retencionDeclarada, lista2026DesdeIngresos, listaVigente, saldoDeclarado, opcionesCostos, aplicarEstrategias } from "./rentaDesdeDeclaracion.js";
@@ -125,6 +126,18 @@ export function estimarImpuestoReferente(u, cal) {
   if (esUS()) return estimarImpuestoUS(u);
   const est = estimarImpuesto(u);
   return aplicarReferente(est, cal || u?._calRef || calibracionReferente(u));
+}
+
+/**
+ * 31-dic-2026. El impuesto «de hoy» con el que se comparan los escenarios de Próximos 10 años cuando son de un año anterior
+ * (lib/anioEscenarios.js): el que se calculaba al cierre de ese año, con los ingresos que contaban ese año y la declaración
+ * que había entonces. Si se comparara el impuesto de hoy (con los ingresos de este año) contra un escenario que se lee desde
+ * el año pasado, la diferencia entre los dos años se tomaría por un ajuste y se le sumaría a todos los años del escenario.
+ */
+export function impuestoReferenteAlCierre(u, anio) {
+  const antes = fijarAhora({ año: anio, mes: 12 });
+  try { return estimarImpuestoReferente(u, calibracionReferente(u, { modo: "actual", hoy: new Date(anio, 11, 31, 12) })); }
+  finally { fijarAhora(antes); }
 }
 
 // ─── En qué mes se paga ───────────────────────────────────────────────────

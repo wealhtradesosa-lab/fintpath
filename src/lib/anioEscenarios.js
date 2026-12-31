@@ -15,15 +15,19 @@
 // Lo fija la pantalla de los escenarios al pintarse (MiFuturo10) y lo suelta al salir; lib/futuro10.js lo usa para todo lo que
 // convierte «año 1, 2, 3…» en años calendario. Fuera de esa sección siempre es null: hoy es hoy. Por si algo lo deja puesto
 // (un error a medio pintar), App.jsx lo suelta cada vez que pinta otra página.
-let _anioBase = null;
-/** Fija el año base con el que se leen los escenarios (null = el año en curso). Solo cuenta si es de un año anterior. Devuelve el que quedó. */
+let _anioBase = null; // el año tal como está guardado; si cuenta o no se decide al leerlo
+/**
+ * El año base fijado, solo si es de un año anterior al de hoy (si no, null: los escenarios se leen con el año en curso).
+ * Se compara con el calendario cada vez que se lee: con la pestaña abierta a medianoche del 31 de diciembre, lo que era
+ * «del año en curso» pasa a ser «de un año anterior» sin esperar a que nadie lo vuelva a fijar.
+ */
+export const anioBaseF10 = () => (_anioBase != null && _anioBase < new Date().getFullYear() ? _anioBase : null);
+/** Fija el año base con el que se leen los escenarios (null = el año en curso). Devuelve el que cuenta desde ya (ver anioBaseF10). */
 export function fijarAnioBaseF10(y) {
   const v = y == null || y === "" ? NaN : Math.round(Number(y));
-  _anioBase = Number.isFinite(v) && v >= 2000 && v < new Date().getFullYear() ? v : null;
-  return _anioBase;
+  _anioBase = Number.isFinite(v) && v >= 2000 ? v : null;
+  return anioBaseF10();
 }
-/** El año base fijado (null si los escenarios se leen con el año en curso). */
-export const anioBaseF10 = () => _anioBase;
 /** Corre `fn` leyendo los escenarios desde el año base `y` y al terminar deja el que había: para quien calcula un escenario fuera de su pantalla. */
 export function conAnioBaseF10(y, fn) { const antes = _anioBase; fijarAnioBaseF10(y); try { return fn(); } finally { _anioBase = antes; } }
 
@@ -33,11 +37,15 @@ export const ANIO_SIN_ANOTAR = 2026;
 const conAlgo = (v) => (Array.isArray(v) ? v.length > 0 : !!v && typeof v === "object" && Object.keys(v).length > 0);
 // Lo que en un escenario va por año. Con que haya algo de esto, el escenario ya está amarrado a su año base.
 const POR_ANIO = ["reinversiones", "decisiones", "mesReparto", "ciclos", "rentasAnio", "retirosActivos", "abonosDeuda", "pagarDeudas", "usarReserva", "reservaAnual",
-  "reservaHasta", "mesAReserva", "sobraPctAnios", "ingresosTerminan", "gastosTerminan", "gastoCambia", "impuestoVentasAnio", "impuestosAnio", "aniosListos"];
-/** ¿Un escenario (su configuración) tiene algo puesto por año? Uno recién abierto, sin tocar, no. */
+  "reservaHasta", "mesAReserva", "sobraPctAnios", "ingresosTerminan", "gastosTerminan", "gastoCambia", "impuestoVentasAnio", "impuestosVentaAnio", "impuestosAnio", "impuestoManual",
+  "aniosListos", "aportesApagados"];
+/**
+ * ¿Un escenario (su configuración) tiene algo puesto por año? Uno recién abierto, sin tocar, no. Lo eliminado también cuenta:
+ * estuvo puesto en un año y «Deshacer» lo puede traer de vuelta.
+ */
 export function tieneAlgoPorAnio(cfg) {
   if (!cfg || typeof cfg !== "object") return false;
-  if (Array.isArray(cfg.nuevas) && cfg.nuevas.some((x) => x && x.preset !== "_fuera")) return true;
+  if (Array.isArray(cfg.nuevas) && cfg.nuevas.some((x) => !!x)) return true;
   const f = cfg.futuros || {};
   if (conAlgo(f.ingresos) || conAlgo(f.activos) || conAlgo(f.gastos)) return true;
   if (Number(cfg.sobraDesde) > 1) return true;
@@ -48,13 +56,16 @@ export function tieneAlgoPorAnio(cfg) {
 export const hayEscenarios = (guardado) => { const g = guardado || {}; return (Array.isArray(g.escenarios) && g.escenarios.length > 0) || tieneAlgoPorAnio(g.borrador); };
 
 /**
- * El año base de lo guardado en «Próximos 10 años» (u.futuro10): el que lleva anotado o, si es de antes de que se anotara,
- * 2026. Si no hay nada guardado, null: lo que se arme empieza en el año en curso.
+ * El año base de lo guardado en «Próximos 10 años» (u.futuro10).
+ *  · Si lo lleva anotado, es ese, siempre: una vez anotado no cambia solo, aunque se borre todo (lo borrado puede volver con
+ *    «Deshacer», y volvería corrido de año). Pasarlo al año nuevo es una decisión de la persona.
+ *  · Si es de antes de que se anotara y tiene algo puesto por año, 2026.
+ *  · Si no hay nada, null: lo que se arme empieza en el año en curso.
  */
 export function anioBaseDe(guardado) {
-  if (!hayEscenarios(guardado)) return null;
   const v = Math.round(Number((guardado || {}).anioBase));
-  return Number.isFinite(v) && v >= 2000 ? v : ANIO_SIN_ANOTAR;
+  if (Number.isFinite(v) && v >= 2000) return v;
+  return hayEscenarios(guardado) ? ANIO_SIN_ANOTAR : null;
 }
 
 /**

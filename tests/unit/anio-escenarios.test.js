@@ -9,6 +9,8 @@ import { proyectarFuturo10, cuentaPorAnio, fotosPorAnio, fijarAnioBaseF10, anioB
 import { impuestosPorAnio } from "../../src/lib/impuestosFuturo.js";
 import { getMesActual } from "../../src/lib/flowHelpers.js";
 import { bloquePlanes } from "../../src/lib/contextoAsesor.js";
+import { estimarImpuesto } from "../../src/lib/taxCO.js";
+import { calibracionReferente, estimarImpuestoReferente, impuestoReferenteAlCierre } from "../../src/lib/impuestoReferente.js";
 import { anioBaseDe, conAnioBase, anioDeEscenarios, tieneAlgoPorAnio, hayEscenarios, ANIO_SIN_ANOTAR } from "../../src/lib/anioEscenarios.js";
 
 const DIC31 = new Date("2026-12-31T15:00:00-05:00"), ENE2 = new Date("2027-01-02T15:00:00-05:00");
@@ -51,7 +53,18 @@ describe("el año base de lo guardado en «Próximos 10 años»", () => {
     expect(anioBaseDe(null)).toBeNull();
     expect(anioBaseDe({})).toBeNull();
     expect(anioBaseDe({ escenarios: [], borrador: { ...BASE } })).toBeNull(); // un borrador recién abierto, sin tocar
-    expect(anioBaseDe({ anioBase: 2026, escenarios: [], borrador: { ...BASE } })).toBeNull(); // se borró todo: se vuelve a empezar
+  });
+  it("una vez anotado, el año base no cambia solo, ni borrándolo todo: lo borrado puede volver con «Deshacer» y volvería corrido", () => {
+    expect(anioBaseDe({ anioBase: 2026, escenarios: [], borrador: { ...BASE } })).toBe(2026);
+    // Enero de 2027, un borrador de 2026 con una sola inversión nueva: se elimina (queda guardado sin nada vivo) y luego se deshace.
+    const con = { escenarios: [], borrador: { ...BASE, nuevas: [fondo("Fondo Alfa", 1e6, 2)] } };
+    const sinNada = conAnioBase({ escenarios: [], borrador: { ...BASE, nuevas: [{ preset: "_fuera", _apagada: fondo("Fondo Alfa", 1e6, 2) }] } }, con, 2027);
+    expect(sinNada.anioBase).toBe(2026);
+    expect(anioBaseDe(sinNada)).toBe(2026); // sigue siendo de 2026…
+    const deshecho = conAnioBase(con, sinNada, 2027);
+    expect(anioBaseDe(deshecho)).toBe(2026); // …así que al deshacer, el fondo vuelve a su 2027 y no a 2028
+    // «Crear escenario nuevo» sobre un borrador de 2026 tampoco lo pasa a 2027 a mitad de camino.
+    expect(conAnioBase({ escenarios: [], borrador: { ...BASE } }, con, 2027).anioBase).toBe(2026);
   });
   it("lo guardado antes de que se anotara el año es de 2026", () => {
     expect(ANIO_SIN_ANOTAR).toBe(2026);
@@ -63,9 +76,11 @@ describe("el año base de lo guardado en «Próximos 10 años»", () => {
     expect(anioBaseDe({ anioBase: 2027, escenarios: [{ id: "e1", config: cfg }] })).toBe(2027);
     expect(anioBaseDe({ anioBase: "2028", escenarios: [{ id: "e1", config: cfg }] })).toBe(2028);
   });
-  it("un borrador cuenta si tiene algo puesto por año; las inversiones eliminadas no cuentan", () => {
+  it("un borrador cuenta si tiene algo puesto por año (lo eliminado también)", () => {
     expect(tieneAlgoPorAnio(BASE)).toBe(false);
-    expect(tieneAlgoPorAnio({ ...BASE, nuevas: [{ preset: "_fuera", _apagada: fondo("Vieja", 1, 2) }] })).toBe(false);
+    expect(tieneAlgoPorAnio({ ...BASE, nuevas: [{ preset: "_fuera", _apagada: fondo("Vieja", 1, 2) }] })).toBe(true); // lo eliminado estuvo puesto en un año
+    expect(tieneAlgoPorAnio({ ...BASE, impuestoManual: { 3: 10e6 } })).toBe(true);
+    expect(tieneAlgoPorAnio({ ...BASE, ingresoHoy: { "i:id:s": 30e6 }, reservaTasaPct: 9 })).toBe(false); // lo que cambia «lo de hoy» no va por año
     expect(tieneAlgoPorAnio({ ...BASE, futuros: { ingresos: [], activos: [], gastos: [{ nombre: "Viaje", desde: 3 }] } })).toBe(true);
     expect(tieneAlgoPorAnio({ ...BASE, mesReparto: { 2: [] } })).toBe(true);
     expect(tieneAlgoPorAnio({ ...BASE, pagarDeudas: { d1: 2027 } })).toBe(true);
@@ -76,7 +91,7 @@ describe("el año base de lo guardado en «Próximos 10 años»", () => {
     expect(conAnioBase({ ...viejo, borrador: cfg }, viejo, 2026).anioBase).toBe(2026);
     expect(conAnioBase({ ...viejo, borrador: cfg }, viejo, 2027).anioBase).toBe(2026); // en enero sigue siendo de 2026: nada se corre
     expect(conAnioBase({ escenarios: [{ id: "n", config: cfg }] }, {}, 2027).anioBase).toBe(2027); // el primero de una cuenta, en 2027
-    expect(conAnioBase({ escenarios: [{ id: "n", config: cfg }] }, { anioBase: 2026, escenarios: [], borrador: BASE }, 2027).anioBase).toBe(2027); // se había borrado todo
+    expect(conAnioBase({ escenarios: [{ id: "n", config: cfg }] }, { anioBase: 2026, escenarios: [], borrador: BASE }, 2027).anioBase).toBe(2026); // lo anotado manda
     expect(conAnioBase({ anioBase: 2030, escenarios: [{ id: "e1", config: cfg }] }, { anioBase: 2027, escenarios: [{ id: "e1", config: cfg }] }, 2028).anioBase).toBe(2027);
     expect(conAnioBase(null, viejo)).toBeNull();
   });
@@ -161,6 +176,37 @@ describe("al cambiar de año, los escenarios siguen en sus años", () => {
     expect(anioBaseF10()).toBeNull();
     vi.setSystemTime(DIC31);
     expect(bloquePlanes(user, guardado)).toBe(enEnero);
+  });
+  it("con la pestaña abierta a medianoche del 31 de diciembre, tampoco se corre nada", () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-31T23:59:30-05:00"));
+    expect(fijarAnioBaseF10(2026)).toBeNull(); // todavía es 2026: se lee con la fecha de verdad
+    expect([anioCal(1), anioCal(2)]).toEqual([2026, 2027]);
+    vi.setSystemTime(new Date("2027-01-01T00:00:30-05:00")); // pasa la medianoche y nadie vuelve a fijar nada
+    expect(anioBaseF10()).toBe(2026);
+    expect([anioCal(1), anioCal(2)]).toEqual([2026, 2027]);
+    expect(conHoyDeEscenarios(() => getMesActual())).toEqual({ año: 2026, mes: 12 });
+  });
+  it("los impuestos del escenario se comparan con el impuesto de hoy de ese mismo año, no con el de este", () => {
+    // Una cuenta con un ingreso que empieza en 2027: el 2 de enero ya cuenta en «lo de hoy» de verdad, pero no para un escenario de 2026.
+    const u = { ...user, owners: [{ id: "own_1", name: "Personal", type: "natural" }], ingresos: [
+      { id: "s", nombre: "Salario", categoria: "Salario", mensual: 30e6, frecuencia: "mensual", owner: "own_1" },
+      { id: "a", nombre: "Arriendo", categoria: "Arriendo", mensual: 9e6, frecuencia: "mensual", owner: "own_1" },
+      { id: "n", nombre: "Contrato nuevo", categoria: "Honorarios", mensual: 20e6, frecuencia: "mensual", desdeAnio: 2027, owner: "own_1" }] };
+    const delAnio = (est) => Math.round((est.detalle || []).reduce((t, d) => t + (d.impBruto ?? d.impuesto ?? 0), 0));
+    const impuestos = (impHoy) => { const r = proyectarFuturo10(u, cfg), r0 = proyectarFuturo10(u, BASE);
+      return redondo(impuestosPorAnio(u, r, r0, { estimar: (uT) => estimarImpuesto({ ...u, ingresos: uT.ingresos }), estHoy: impHoy, cfg })); };
+    vi.useFakeTimers(); vi.setSystemTime(DIC31);
+    const hoyDic = estimarImpuestoReferente(u, calibracionReferente(u, { modo: "actual" }));
+    const dic = impuestos(hoyDic);
+    vi.setSystemTime(ENE2);
+    fijarAnioBaseF10(2026);
+    const hoyEneDeVerdad = estimarImpuestoReferente(u, calibracionReferente(u, { modo: "actual" }));
+    expect(delAnio(hoyDic)).toBeGreaterThan(0);
+    expect(delAnio(hoyEneDeVerdad)).toBeGreaterThan(delAnio(hoyDic)); // en enero, «hoy» ya incluye el contrato nuevo
+    expect(redondo(impuestoReferenteAlCierre(u, 2026))).toEqual(redondo(hoyDic)); // el del cierre de 2026 es el mismo de diciembre
+    expect(impuestos(impuestoReferenteAlCierre(u, 2026))).toEqual(dic);
+    expect(impuestos(hoyEneDeVerdad)).not.toEqual(dic); // con el de este año, los impuestos de todos los años saldrían distintos
+    expect(getMesActual()).toEqual({ año: 2027, mes: 1 }); // y no deja nada fijado
   });
   it("una cuenta que empieza en 2027 arranca en 2027", () => {
     vi.useFakeTimers(); vi.setSystemTime(ENE2);
