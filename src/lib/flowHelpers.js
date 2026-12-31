@@ -479,7 +479,18 @@ function montoDelMesBase(item, año, mes) {
  * Obtiene el mes actual (1-12) y el año actual.
  * Wrapper util para consistencia.
  */
+// 31-dic-2026: los escenarios de Próximos 10 años se leen con su año base (lib/futuro10.js → conHoyDeEscenarios). Mientras se
+// calcula un escenario de un año anterior, «hoy» para estos promedios es diciembre de ese año; al terminar el cálculo vuelve a
+// ser la fecha de verdad. Nadie más debe usar esto: el resto de la app siempre trabaja con la fecha real.
+let _ahoraFija = null;
+/** Fija «hoy» ({ año, mes }) o lo suelta (null). Devuelve lo que había, para dejarlo como estaba al terminar. */
+export function fijarAhora(v) {
+  const antes = _ahoraFija;
+  _ahoraFija = v && Number(v.año) > 2000 ? { año: Math.round(Number(v.año)), mes: Math.min(12, Math.max(1, Math.round(Number(v.mes)) || 12)) } : null;
+  return antes;
+}
 export function getMesActual() {
+  if (_ahoraFija) return { ..._ahoraFija };
   const now = new Date();
   return { año: now.getFullYear(), mes: now.getMonth() + 1 };
 }

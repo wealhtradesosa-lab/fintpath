@@ -25,7 +25,7 @@
 // venta, hasta lo que Colombia cobra por esa misma venta; en lo de cada año, hasta la parte del impuesto de Colombia que corresponde
 // a los ingresos en otra moneda (en proporción). Es una aproximación del descuento por impuestos pagados en el exterior.
 import { montoPromedioMensual } from "./flowHelpers.js";
-import { claveIngreso } from "./futuro10.js";
+import { claveIngreso, anioCal, conHoyDeEscenarios } from "./futuro10.js";
 import { esLiquido } from "./metrics.js";
 import { TARIFA_GO } from "./normaGananciaOcasional.js";
 
@@ -62,7 +62,8 @@ const CAT_NUEVA = (clase) => (/finca|raiz|raíz|real|inmueble|bodega|local|lote|
  * @param {object} r0    proyección de hoy sin cambios (para saber cuánto renta hoy cada inversión)
  * @param {number} t     año del plan (1 = año en curso)
  */
-export function ingresosDelAnio(user, r, r0, t, cfg = {}) {
+export function ingresosDelAnio(user, r, r0, t, cfg = {}) { return conHoyDeEscenarios(() => ingresosDelAnioReal(user, r, r0, t, cfg)); }
+function ingresosDelAnioReal(user, r, r0, t, cfg = {}) {
   const f = (r.filas || [])[t] || {}, f0 = ((r0 && r0.filas) || [])[1] || {};
   const ix = Math.pow(1 + n(r.indexacion), Math.max(0, t - 1));
   const hoy = (v) => v / ix;
@@ -134,7 +135,8 @@ export function ventasDelAnio(user, r, t, cfg = {}) {
  * @param {object} o   { estimar: (u) => estimarImpuesto(u), estHoy: estimación de hoy ya calibrada (la que usa el Dashboard), cfg }
  * @returns {{ porAnio: {t: pesos de ese año}, detalle: [{ t, anio, impuesto, retencion, saldo, pagaRetencion, pagaSaldo, paga, titulares }], calibrado: boolean }}
  */
-export function impuestosPorAnio(user, r, r0, { estimar, estHoy = null, cfg = {} } = {}) {
+export function impuestosPorAnio(user, r, r0, opciones = {}) { return conHoyDeEscenarios(() => impuestosPorAnioReal(user, r, r0, opciones)); }
+function impuestosPorAnioReal(user, r, r0, { estimar, estHoy = null, cfg = {} } = {}) {
   const N = Math.max(1, ((r && r.filas) || []).length - 1), vacio = { porAnio: {}, porAnioVentas: {}, detalle: [], calibrado: false };
   if (typeof estimar !== "function" || !user) return vacio;
   let motorHoy; try { motorHoy = estimar(user); } catch { return vacio; }
@@ -149,7 +151,7 @@ export function impuestosPorAnio(user, r, r0, { estimar, estHoy = null, cfg = {}
     // la última declaración: esa diferencia arrastraba la retención de un salario de 2025 mucho más alto. El impuesto sí se
     // sigue calibrando.
     dImp[d.name] = bruto(d) - bruto(m); dRet[d.name] = 0; if (Math.abs(dImp[d.name]) > 1 || Math.abs(dRet[d.name]) > 1) calibrado = true; });
-  const anioDe = (t) => new Date().getFullYear() + t - 1;
+  const anioDe = (t) => anioCal(t); // el año calendario del año t del escenario (con su año base)
   const ref = estHoy || motorHoy;
   let saldoAnterior = ((ref && ref.detalle) || []).reduce((s, d) => s + Math.max(0, bruto(d) - n(d.reteN)), 0); // el saldo que se paga este año (plata de hoy)
   // 29-nov-2026 (Santiago, viendo «Te sale al mes» saltar a 298 millones: "¿qué quiere decir te sale al mes? eso no se entiende").

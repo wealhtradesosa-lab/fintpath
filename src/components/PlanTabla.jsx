@@ -538,7 +538,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   // 14-dic-2026 (Santiago: «pésimo… botones raros con nombres raros, no es algo fácil práctico»; «si deseo prender el 2031 con esta
   // inversión no se pone el valor»). Ingresos y egresos de tus páginas: el renglón dice en una línea cómo está y tiene un solo botón,
   // «Editar». Tocar «Editar» o cualquier casilla abre el mismo panel: cuánto al mes, hasta qué año y Guardar. Nada cambia sin Guardar.
-  const hoyY = new Date().getFullYear();
+  const hoyY = anioCal(1); // el año 1 del escenario (su año base)
   const itemDe = (key, esG) => { if (!key) return null;
     if (!esG) { const l = user.ingresos || []; for (let k = 0; k < l.length; k++) if (l[k] && claveIngreso(l, k) === key) return l[k]; return null; }
     for (const [cat, items] of Object.entries(user.gastos || user.gas || {})) for (let k = 0; k < (items || []).length; k++) if (items[k] && claveGasto(cat, items, k) === key) return items[k];
