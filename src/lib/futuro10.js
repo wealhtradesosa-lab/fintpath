@@ -1068,6 +1068,20 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
       // «Paga renta»: el valor sigue la inflación y el resto del rendimiento va al flujo.
       todos.push({ id: c.id, nombre: c.nombre, clase: "nueva", valor: M, crec: c.rendNom * (1 - c.pctRecibe / 100), rentaPct: c.rendNom * c.pctRecibe / 100, usd: c.usd, invertible: true, aportesFuturos: c.aportesFuturos });
     });
+    // 0a) Lo que le inviertes este año a una inversión que ya tienes entra al empezar el año, igual que una inversión que creas ese año.
+    // 31-dic-2026: desde el 13-dic («rinde desde ese año») la inversión ya pagaba el año completo sobre esa plata, pero la plata salía de
+    // tu Reserva disponible al cerrar el año: ese año rendía dos veces (en la reserva y en la inversión) y el patrimonio quedaba inflado.
+    // Además, poner la misma plata «creando una inversión» o «invirtiéndole más a una que ya tienes» daba resultados distintos.
+    // Ahora sale de la reserva el primer día y desde ahí rinde como la inversión. (Lo apartado de las ventas de hoy y lo que se paga
+    // con lo que entra en el año 1 siguen como estaban.)
+    if (t >= 2) todos.forEach((a) => (a.aportesFuturos || []).forEach((x) => {
+      if (x.anio !== t || x.apartado != null) return;
+      const xm = x.monto * ix(t); // aporte escrito en pesos de hoy
+      if (!x.nuevo) retirar(xm);
+      anota(a, t, "aporte", xm);
+      a.valor += xm; x.entro = true;
+      alertas.push({ tipo: "inversion_adicional", anio: t, texto: tx(`En ${anioCal(t)} pasas plata de tu liquidez a ${a.nombre}.`, `In ${anioCal(t)} you move cash into ${a.nombre}.`) });
+    }));
     // 0b) negocios que se repiten: arrancan (sale el capital) o terminan (vuelve).
     todos.forEach((a) => {
       const c = a.ciclo; if (!c) return;
@@ -1146,7 +1160,8 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // 13-dic-2026 (Santiago, «rinde desde ese año»): lo que le metes a una inversión este año (la venta de Puerto Madero a BTG
     // en 2028) entra al empezar el año y te paga todo el año, igual que una inversión que creas ese año. Antes el aporte se sumaba
     // después de calcular la renta: la tabla mostraba a BTG pagando 117 M en 2028 y «Entra al mes» lo contaba solo desde 2029.
-    const aporteDeAnio = (a) => (a.aportesFuturos || []).reduce((s2, x) => s2 + (x.anio === t ? x.monto * ix(t) : 0), 0)
+    // (31-dic-2026: lo que ya entró al empezar el año —paso 0a— ya está en el valor; aquí solo cuenta lo que entra al cerrar.)
+    const aporteDeAnio = (a) => (a.aportesFuturos || []).reduce((s2, x) => s2 + (x.anio === t && !x.entro ? x.monto * ix(t) : 0), 0)
       + (a.invAnio === t ? (a.invMonto > 0 ? a.invMonto * ix(t) : 0) + (a.reserva > 0 ? a.reservaBase || 0 : 0) : 0);
     todos.forEach((a) => { a.rentaPctT = a.rentaPct ? (a.valor / (1 + a.crec) + aporteDeAnio(a)) * a.rentaPct : 0; });
     const rentaPers = todos.reduce((s, a) => s + a.rentaPctT, 0);
@@ -1271,7 +1286,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
     // Inversión adicional (se escribe en pesos de hoy; entra indexada al año): pasa de tu liquidez al activo. No cambia el patrimonio.
     todos.forEach((a) => {
       (a.aportesFuturos || []).forEach((x) => {
-        if (x.anio !== t) return;
+        if (x.anio !== t || x.entro) return; // lo que entró al empezar el año ya se hizo (paso 0a)
         const xm = x.monto * ix(t); // aporte escrito en pesos de hoy
         if (x.apartado != null) {
           // Lo apartado de las ventas entra ahora; lo que falte, de tu liquidez.

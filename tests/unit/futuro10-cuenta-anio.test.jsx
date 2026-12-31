@@ -113,8 +113,9 @@ describe("aportes a una inversión creada en el plan", () => {
     const v = (r, t) => r.filas[t].porActivo.find((a) => a.id === "nueva_0").valor;
     expect(v(con, 2)).toBeCloseTo(v(sin, 2), -3);
     const k3 = 1.04 ** 2; // 24-nov-2026: 500 MM de hoy entran en 2028 a pesos de ese año
-    expect(v(con, 3) - v(sin, 3)).toBeCloseTo(500e6 * k3, -3); // entra ese año
-    expect(v(con, 4) - v(sin, 4)).toBeGreaterThan(500e6 * k3); // y desde ahí rinde
+    // 31-dic-2026: entra al empezar ese año y rinde desde ahí (10 %), igual que una inversión creada ese año. Antes entraba al cerrar el año.
+    expect(v(con, 3) - v(sin, 3)).toBeCloseTo(500e6 * k3 * 1.10, -3);
+    expect(v(con, 4) - v(sin, 4)).toBeCloseTo(500e6 * k3 * 1.10 ** 2, -3); // y sigue rindiendo igual
     const g = cuenta2(con).find((x) => x.anio === 3);
     expect(g.salen.some((s) => /CDT Bancolombia/.test(s.nombre) && Math.abs(s.monto - 500e6 * k3) < 1 && Math.abs(s.montoHoy - 500e6) < 1)).toBe(true);
     expect(con.reinversionesDetalle.some((d) => d.aNueva && d.activoId === "nueva_0" && d.anio === 3)).toBe(true);
@@ -132,8 +133,8 @@ describe("aportes a una inversión creada en el plan", () => {
     const sin = proyectar2(u, cfg);
     const con = proyectar2(u, { ...cfg, reinversiones: [{ activoId: "nueva_0", monto: 200e6, anio: 4 }] });
     const v = (r, t) => (r.filas[t].porActivo.find((a) => a.id === "nueva_0") || {}).valor || 0;
-    expect(v(con, 4) - v(sin, 4)).toBeCloseTo(200e6 * 1.04 ** 3, -3);
-    expect(v(con, 5) - v(sin, 5)).toBeGreaterThan(200e6 * 1.04 ** 3);
+    expect(v(con, 4) - v(sin, 4)).toBeCloseTo(200e6 * 1.04 ** 3 * 1.09, -3); // 31-dic-2026: entra al empezar el año y rinde ese año (9 %)
+    expect(v(con, 5) - v(sin, 5)).toBeCloseTo(200e6 * 1.04 ** 3 * 1.09 ** 2, -3);
   });
 });
 
