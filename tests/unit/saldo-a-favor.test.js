@@ -3,7 +3,11 @@
 // impuesto a cargo (no al saldo) y, con saldo a favor, la tarjeta dice que el
 // ahorro agranda la devolución. Donaciones/inversiones: nunca más que el flujo
 // libre que queda después del fondo de emergencia.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+// 31-dic-2026: estas pruebas tienen las cifras de 2026 y el año sale de la fecha; se fija a mediados de 2026 para que
+// no cambien el 1 de enero (igual que us-tax-2026.test.js).
+vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-06-15T12:00:00")); });
 import { estimarImpuesto } from "../../src/lib/taxCO.js";
 import { generarBorradorF210 } from "../../src/lib/borradorDeclaracionF210.js";
 import { generarRecomendaciones } from "../../src/lib/recomendaciones.js";

@@ -7,12 +7,13 @@ import InputDecimalEs from "./InputDecimalEs";
 import NumberInput from "./NumberInput";
 import { tx, esUS, pct as fmtPctR, miles, plata as plataR, ejemploMonto, monedaBase, localeCifras } from "../lib/region.js";
 import { impuestosPorAnio } from "../lib/impuestosFuturo.js";
-import { proyectarFuturo10, supuestosF10, nombreSup, retornoNominalPreset, rendimientoHintPct, leerFuturos, migrarModifica, resumenEscenario, migrarClaves, anioCal, indexacionDefaultPct, gastosLista, tarifaCiclo, regimenSugerido, sugerirVinculados, rentasDuplicadas, rentasFuturasDelActivo, inversionesHoy, leerCambios, finalesDeDatos, sugerirActivoDeDeuda, deudaActivo, ingresosSueltosHoy, leerPropiedadRaiz, hayAlertaLiquidez, cuentaPorAnio, fotosPorAnio, holguraPorAnio, CDT_CO } from "../lib/futuro10.js";
+import { fijarAnioBaseF10, proyectarFuturo10, supuestosF10, nombreSup, retornoNominalPreset, rendimientoHintPct, leerFuturos, migrarModifica, resumenEscenario, migrarClaves, anioCal, indexacionDefaultPct, gastosLista, tarifaCiclo, regimenSugerido, sugerirVinculados, rentasDuplicadas, rentasFuturasDelActivo, inversionesHoy, leerCambios, finalesDeDatos, sugerirActivoDeDeuda, deudaActivo, ingresosSueltosHoy, leerPropiedadRaiz, hayAlertaLiquidez, cuentaPorAnio, fotosPorAnio, holguraPorAnio, CDT_CO } from "../lib/futuro10.js";
 import { track } from "../lib/analytics";
 import PlanInforme from "./PlanInforme";
 import PlanComparador from "./PlanComparador";
 import EscenariosCreados, { AvisoCalculo } from "./infografia/EscenariosCreados";
 import PlanTabla from "./PlanTabla";
+import { anioBaseDe } from "../lib/anioEscenarios.js";
 
 import { fmtPlataEs } from "../lib/formato.js";
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
@@ -52,6 +53,13 @@ export const MSG_DEMO_F10 = "En modo demo no se guardan escenarios.";
 export const msgDemoF10 = () => tx(MSG_DEMO_F10, "Scenarios aren't saved in demo mode.");
 
 export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoInicial = 0, demo = false, vista: vistaProp, onCambiarVista, tabla = false, onDatos, onIrPatrimonio, onIrDeudas, estimarImp = null, impHoy = null }) {
+  // 31-dic-2026: los escenarios guardados llevan su año base (el año en que se armaron). Mientras sean de un año anterior, todo lo
+  // de esta sección se lee desde ese año: así, al cambiar el calendario, lo que pusiste en 2027 sigue en 2027 y nada se corre.
+  // Va primero que todo lo demás, porque lo de abajo ya calcula con esto. Al salir de la sección se suelta. (La demo arma sus
+  // escenarios al entrar: siempre son del año en curso.)
+  const anioBase = fijarAnioBaseF10(demo ? null : anioBaseDe(guardado));
+  const guardadoBase = useRef(guardado); guardadoBase.current = guardado;
+  useEffect(() => { fijarAnioBaseF10(demo ? null : anioBaseDe(guardadoBase.current)); return () => { fijarAnioBaseF10(null); }; }, [anioBase, demo]);
   const [paso, setPaso] = useState(pasoInicial);
   // 26-nov-2026 (Santiago: "que ya sea la sección donde se arman los escenarios futuros"). Con `tabla`, crear o editar un escenario
   // abre «Tu plan en una pantalla» (PlanTabla); los pasos de antes quedan detrás de «Ver el detalle paso a paso».
@@ -250,8 +258,10 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
 .fp-titulo-edit { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 2px 6px; margin-left: -7px; width: 100%; min-width: 0; outline: none; }
 .fp-titulo-edit:hover { border-color: rgba(var(--fp-ink),0.14); }
 .fp-titulo-edit:focus { border-color: var(--fp-azul, #4c7dff); }`}</style>
-      <PageHeader label={(() => { const a0 = new Date().getFullYear(), r = `${a0}–${a0 + 9}`; return vista === "creados" ? tx(`Resultado ${r}`, `Result ${r}`) : tx(`Ajusta ${r}`, `Adjust ${r}`); })()} title={tx("¿Cómo se ve tu patrimonio en 10 años?", "What does your net worth look like in 10 years?")} compact
+      <PageHeader label={(() => { const a0 = anioCal(1), r = `${a0}–${a0 + 9}`; return vista === "creados" ? tx(`Resultado ${r}`, `Result ${r}`) : tx(`Ajusta ${r}`, `Adjust ${r}`); })()} title={tx("¿Cómo se ve tu patrimonio en 10 años?", "What does your net worth look like in 10 years?")} compact
         subtitle={modoCrear === "tabla" ? tx("Arma tu escenario en una sola pantalla: revisas lo que tienes año por año, decides qué vendes y en qué inviertes, y lo guardas. Tus datos reales no se tocan.", "Build your scenario on one screen: review what you have year by year, decide what you sell and where you invest, and save it. Your real data isn't touched.") : tx("Cinco pasos: decides sobre lo que tienes, agregas lo que viene, mueves tu plata, miras el resultado y lo guardas. Tus datos reales no se tocan.", "Five steps: decide on what you have, add what's coming, move your money, see the result and save it. Your real data isn't touched.")} />
+      {/* 31-dic-2026: si los escenarios son de un año anterior, se dice por qué siguen empezando en ese año (y que nada se corrió). */}
+      {anioBase ? <div role="note" data-testid="f10-anio-base" style={{ fontSize: 13, lineHeight: 1.5, color: C.tx2, margin: "0 0 12px" }}>{tx(`Estos escenarios se armaron en ${anioBase}, por eso empiezan en ${anioBase}. Lo que pusiste en cada año sigue en su año.`, `These scenarios were built in ${anioBase}, so they start in ${anioBase}. Everything you set stays in its year.`)}</div> : null}
       <div style={{ ...card, borderColor: C.am, fontSize: 12, color: C.tx2 }}>{avisoF10()}</div>
 
       {!vistaProp && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start" }}>

@@ -12,7 +12,8 @@
 // Todo en pesos; lo apagado (sim === false) no existe. Texto compacto para no
 // gastar contexto: cifras redondeadas a millones cuando pasan de $10 M.
 // ═══════════════════════════════════════════════════════════════════════════
-import { proyectarFuturo10, inversionesHoy, ingresosSueltosHoy, migrarModifica, resumenEscenario } from "./futuro10.js";
+import { proyectarFuturo10, inversionesHoy, ingresosSueltosHoy, migrarModifica, resumenEscenario, conAnioBaseF10 } from "./futuro10.js";
+import { anioBaseDe } from "./anioEscenarios.js";
 import { montoPromedioMensual } from "./flowHelpers.js";
 
 const CONFIG_INICIAL = { escenario: "base", decisiones: {}, norte: "equilibrio", mezcla: null, nuevas: [], reinversiones: [], futuros: { ingresos: [], activos: [], gastos: [] } };
@@ -140,6 +141,10 @@ function lineasPlan(nombre, cfg, user, extra = {}) {
 
 /** Todos los planes de Mi futuro a 10 años: hoy, el borrador y los guardados. */
 export function bloquePlanes(user, futuro10 = {}) {
+  // 31-dic-2026: los planes guardados se leen desde su año base (si son de un año anterior, nada se corre de año).
+  return conAnioBaseF10(anioBaseDe(futuro10), () => bloquePlanesDe(user, futuro10));
+}
+function bloquePlanesDe(user, futuro10 = {}) {
   const escenarios = (futuro10 && futuro10.escenarios) || [];
   const borrador = futuro10 && futuro10.borrador;
   if (!escenarios.length && !borrador) return "";

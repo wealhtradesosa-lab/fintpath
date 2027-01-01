@@ -11,7 +11,7 @@ import { trmUsable } from "../lib/trm.js";
 import { montoPromedioMensual } from "../lib/flowHelpers.js";
 import { tx, miles } from "../lib/region.js";
 import { TARIFA_GO } from "../lib/normaGananciaOcasional.js";
-import { conVencimientos, vencimientosPatrimonio, finalesDeDatos, claveIngreso, claveGasto, supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
+import { conVencimientos, vencimientosPatrimonio, finalesDeDatos, claveIngreso, claveGasto, supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, conHoyDeEscenarios, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
 
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", bd2: "rgba(var(--fp-ink),0.2)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
 const plata = (v) => (v < -0.5 ? "−" : "") + "$" + miles(Math.abs(Math.round(v)));
@@ -134,7 +134,7 @@ const Txt = ({ value, on, ph, w = 150, plataIn, id }) => <input id={id} type="te
 
 export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [], demo = false, onVerPasos, onDatos, onIrPatrimonio, onIrDeudas, cfgLimpio, imp = null, anioInicial = 1, cuentaAbierta = false, todoAbierto = false, enHoyInicial = false }) {
   const M = useMemo(() => filasDelPlan(r), [r]);
-  const N = M.N, AN = useMemo(() => Array.from({ length: N }, (_, j) => anioCal(j + 1)), [N]);
+  const N = M.N, anio1 = anioCal(1), AN = useMemo(() => Array.from({ length: N }, (_, j) => anio1 + j), [N, anio1]); // anio1: el año base del escenario (si cambia, cambian los rótulos)
   const [sel, setSel] = useState(Math.max(0, (Number(anioInicial) || 1) - 1));
   const [abre, setAbre] = useState({ ing: undefined, inv: true, rei: true, bie: true, gas: undefined, deu: undefined, val: true }); // gas sin decidir: se abre solo si hay gastos que vienen // deu sin decidir: se abre solo si hay una deuda sin cuota ni año de pago
   const [act, setAct] = useState(null); // { id, j }: la inversión y el año que se están cambiando
@@ -180,7 +180,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   const [editaR, setEditaR] = useState(null); // aporte («Invertirle más dinero») que se está editando   // 28-nov-2026 (Santiago: "lo que uno cree nuevo en las tablas… debe poder editarse, borrarse")
   const ingL = user.ingresos || [], invL = (user.inv || []).filter((a) => a && a.id), puedeDatos = !!onDatos && !demo && invL.length > 0;
   // Qué está conectado a qué (ingresos, gastos y deudas de cada inversión) y qué está suelto por error.
-  const mapa = useMemo(() => mapaConexiones(user, cfg), [user, cfg]);
+  const mapa = useMemo(() => conHoyDeEscenarios(() => mapaConexiones(user, cfg)), [user, cfg, anio1]); // con el «hoy» del escenario, igual que la tabla
   const finD = useMemo(() => finalesDeDatos(user, N), [user, N]); // fechas de fin puestas en Ingresos/Egresos
   const nomInv = (id) => mapa.nombreActivo(id) || tx("tu inversión", "your investment");
   const TIPO = { ingreso: tx("Ingreso", "Income"), gasto: tx("Gasto", "Expense"), deuda: tx("Deuda", "Debt") };
@@ -538,12 +538,12 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
   // 14-dic-2026 (Santiago: «pésimo… botones raros con nombres raros, no es algo fácil práctico»; «si deseo prender el 2031 con esta
   // inversión no se pone el valor»). Ingresos y egresos de tus páginas: el renglón dice en una línea cómo está y tiene un solo botón,
   // «Editar». Tocar «Editar» o cualquier casilla abre el mismo panel: cuánto al mes, hasta qué año y Guardar. Nada cambia sin Guardar.
-  const hoyY = new Date().getFullYear();
+  const hoyY = anioCal(1); // el año 1 del escenario (su año base)
   const itemDe = (key, esG) => { if (!key) return null;
     if (!esG) { const l = user.ingresos || []; for (let k = 0; k < l.length; k++) if (l[k] && claveIngreso(l, k) === key) return l[k]; return null; }
     for (const [cat, items] of Object.entries(user.gastos || user.gas || {})) for (let k = 0; k < (items || []).length; k++) if (items[k] && claveGasto(cat, items, k) === key) return items[k];
     return null; };
-  const mensualPagina = (it) => (it ? montoPromedioMensual({ ...it, desdeAnio: undefined, hastaAnio: undefined }) * (String(it.moneda || "").toUpperCase() === "USD" ? (trmUsable(user.trm) || 0) : 1) : 0);
+  const mensualPagina = (it) => (it ? conHoyDeEscenarios(() => montoPromedioMensual({ ...it, desdeAnio: undefined, hastaAnio: undefined })) * (String(it.moneda || "").toUpperCase() === "USD" ? (trmUsable(user.trm) || 0) : 1) : 0);
   const filaTermina = (x, campo, etq) => { const dato = !x.key && x.dato ? x.dato : null, key = x.key || dato;
     if (!key || demo) return filaTerminaSimple(x, campo, etq);
     const esG = campo === "gastosTerminan", pagina = esG ? "Gastos" : "Ingresos", tipoF = esG ? "gasto" : "ingreso", hoyCampo = esG ? "gastoHoy" : "ingresoHoy";
