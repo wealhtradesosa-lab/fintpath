@@ -8,6 +8,7 @@
 // así que lo ven su ficha, Impuestos y la proyección. Reemplaza el panel que estuvo en Resumen.
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { C, F, R, S, card } from "../lib/designTokens";
+import { textoCuenta, textoFuturo } from "../lib/ecosistemaTexto.js";
 import { ecosistema, geometriaActivo } from "../lib/ecosistema.js";
 import { resolverAlerta } from "../lib/red.js";
 import { fmtPctEs } from "../lib/formato.js";
@@ -18,8 +19,8 @@ const ConexionesPorRevisar = lazy(() => import("./ConexionesPorRevisar.jsx"));
 // Con un activo escogido, el resto se atenúa pero se sigue leyendo (Santiago, 15-dic-2026: «quedan del todo apagados el
 // resto y no sabe uno cómo verlos todos encendidos otra vez»).
 const ATENUADO = 0.4;
-const ANCHO_RED = 820;
-const ANCHO_FICHA = 32; // el botón que lleva a la ficha, en la esquina de cada activo            // desde aquí cabe la red en tres columnas; más angosto, un activo debajo del otro
+const ANCHO_RED = 820;            // desde aquí cabe la red en tres columnas; más angosto, un activo debajo del otro
+const ANCHO_FICHA = 32;           // el botón que lleva a la ficha, en la esquina de cada activo
 const NODO = { anchoActivo: 280, altoNodo: 50, altoActivo: 196, paso: 58 };
 const anchoNodoDe = (ancho) => Math.max(200, Math.min(300, Math.round(ancho * 0.26))); // más ancho, más nombre a la vista
 const SALUD = { sano: ["Sano", C.ok], vigilar: ["Vigilar", C.warn], cuesta: ["Te cuesta", C.danger], uso: ["De uso", C.subtle] };
@@ -68,31 +69,12 @@ export default function Ecosistema(props) {
 }
 
 /** Lo que se lee de un activo, en una frase con sus cifras. */
-/** Lo conectado que empieza en un año futuro: se dice aparte, porque hoy no cuenta. */
-function textoFuturo(a, fm) {
-  const f = a.futuro, piezas = [];
-  if (f.entra > 0.5) piezas.push(`le entrarán ${fm(f.entra)} al año`);
-  if (f.sale > 0.5) piezas.push(`le saldrán ${fm(f.sale)} al año`);
-  return piezas.length ? `Desde ${f.desde} ${piezas.join(" y ")}: es lo proyectado, hoy no cuenta.` : `Tiene algo que empieza en ${f.desde}: hoy no cuenta.`;
-}
-
-/** De dónde sale «rinde», en palabras y con sus cifras: lo que trae, menos lo que gasta, más lo que se valoriza, sobre lo que vale. */
-function textoCuenta(a, fm) {
-  const c = a.cuenta;
-  if (!c || !(c.valor > 0)) return "";
-  const piezas = [];
-  if (c.renta > 0.5) piezas.push(`${fm(c.renta)} ${a.reinvierte > 0.5 ? "que rinde según la tasa de su ficha" : "de ingresos"}`);
-  if (c.gastos > 0.5) piezas.push(`menos ${fm(c.gastos)} de gastos`);
-  if (Math.abs(c.valorizacion) > 0.5) piezas.push(`${c.valorizacion > 0 ? "más" : "menos"} ${fm(Math.abs(c.valorizacion))} de valorización`);
-  return piezas.length ? ` La cuenta: ${piezas.join(", ")}, sobre los ${fm(c.valor)} que vale.` : "";
-}
-
 function lecturaDeActivo(a, e, fm) {
   const partes = [];
   if (a.totalEntra > 0.5 && a.totalSale > 0.5) partes.push(`Le entran ${fm(a.totalEntra)} y le salen ${fm(a.totalSale)} al año: ${a.deja >= 0 ? "deja" : "le faltan"} ${fm(Math.abs(a.deja))}.`);
   else if (a.totalEntra > 0.5) partes.push(`Le entran ${fm(a.totalEntra)} al año y no tiene gastos ni deudas conectados.`);
   else if (a.totalSale > 0.5) partes.push(`${a.futuro ? "Hoy no" : "No"} trae ingresos y le salen ${fm(a.totalSale)} al año.`);
-  else if (a.totalEntra < 0.5 && a.totalSale < 0.5) partes.push(a.futuro ? "Hoy no mueve plata." : "No mueve plata al mes: no tiene ingresos, gastos ni deudas, y no tiene por qué tenerlos.");
+  else if (a.totalEntra < 0.5 && a.totalSale < 0.5) partes.push(a.futuro ? "Hoy no tiene ingresos ni gastos." : "No mueve plata al mes: no tiene ingresos, gastos ni deudas, y no tiene por qué tenerlos.");
   if (a.futuro) partes.push(textoFuturo(a, fm));
   if (Math.abs(a.crece) > 0.5) partes.push(`${textoCrece(a, fm)}.${a.crece > 0 ? " Esa plata se queda en el activo: no te llega al bolsillo." : ""}`);
   if (a.deUso) partes.push("Es de uso: cuesta tenerlo y no se mide contra tu vara.");

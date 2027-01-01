@@ -60,6 +60,13 @@ describe("infografías", () => {
     expect(b.reduce((s, r) => s + r.w * r.h, 0)).toBeCloseTo(760 * 300, 0);
   });
 
+  it("una renta que empieza en un año futuro no pinta el activo como si ya rentara", () => {
+    const d = (x) => ({ inv: [{ id: "lo", n: "Lote", tp: "Lote", va: 400_000_000, tasa: 25 }], ingresos: [{ id: "i", nombre: "Arriendo bodega", categoria: "Arriendo", activoId: "lo", mensual: 8_000_000, ...x }] });
+    const clase = (x) => mapaPatrimonio(calcularMetricas(d(x), { anio: 2026, mes: 7 })).clases[0];
+    expect(clase({ desdeAnio: 2029 })).toMatchObject({ rentaAnual: 0, estado: "sin_renta" });
+    expect(mapaPatrimonio(calcularMetricas({ ...d(), ingresos: [] }, { anio: 2026, mes: 7 })).clases[0].rentaAnual).toBe(100_000_000); // sin nada conectado, manda la ficha
+  });
+
   it("la escala del medidor llega al menos a Abundancia (200 %)", () => {
     expect(escalaMedidor(50)).toBe(200);
     expect(escalaMedidor(260)).toBe(300);

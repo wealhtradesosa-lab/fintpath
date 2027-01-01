@@ -133,14 +133,14 @@ describe("ecosistema de conexiones", () => {
     // Lo proyectado va aparte, con su año y lo que traerá.
     expect(lote.entra.find((n) => n.tipo === "ingreso")).toMatchObject({ anual: 0, desde: en, anualFuturo: 102_000_000 });
     expect(lote.sale.find((n) => n.tipo === "deuda")).toMatchObject({ anual: 0, saldo: 0, desde: en, anualFuturo: 108_000_000, saldoFuturo: 600_000_000 });
-    expect(lote.futuro).toEqual({ desde: en, entra: 102_000_000, sale: 108_000_000 });
+    expect(lote.futuro).toEqual([{ desde: en, entra: 102_000_000, sale: 108_000_000 }]);
     // Y no suma en la cuenta de todo.
     expect(x.resumen.total).toMatchObject({ ingresos: 0, nIngresos: 0, cuotas: 0, deudas: 0, nDeudas: 0, gastos: 5_990_400 });
     // Sin año de inicio, la misma renta sí cuenta hoy (es lo que le pasó a Santiago: 29,4 %).
     const y = ecosistema({ ...base, ingresos: [{ ...base.ingresos[0], desdeAnio: undefined }] }).activos.find((a) => a.id === "lote");
     expect(y.totalEntra).toBe(102_000_000);
     expect(y.pct).toBeCloseTo(29.417, 2);
-    expect(y.futuro).toMatchObject({ entra: 0 }); // sigue pendiente el crédito de la obra
+    expect(y.futuro).toMatchObject([{ entra: 0 }]); // sigue pendiente el crédito de la obra
     // Lo directo de un dueño que empieza después también va aparte.
     const z = ecosistema({ ...base, ingresos: [...base.ingresos, { id: "i2", nombre: "Pensión", categoria: "Pensión", owner: "own_1", sinActivo: true, mensual: 4_000_000, desdeAnio: en }] });
     const sosa = z.grupos.find((g) => g.nombre === "Sosa");

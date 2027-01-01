@@ -138,7 +138,8 @@ const CLASES = [
 
 /**
  * Patrimonio por clase. Renta anual de cada activo: sus ingresos vinculados
- * (met.rentaPorActivo, bruto) o, si no hay, la tasa escrita en el activo.
+ * (met.rentaPorActivo, bruto) o, si no hay, la tasa escrita en el activo. Si su
+ * renta conectada empieza en un año futuro o ya terminó, hoy no renta.
  * `estado`: "renta" (con renta conocida), "sin_renta", "pierde" (vale menos de
  * lo que costó y no renta).
  */
@@ -165,7 +166,7 @@ export function mapaPatrimonio(met) {
     const clase = CLASES.find((c) => c.tipos.includes(tp)) || { key: "otros", nombre: "Otros", en: "Other" };
     const g = grupos[clase.key] || (grupos[clase.key] = { key: clase.key, nombre: tx(clase.nombre, clase.en), valor: 0, costo: 0, rentaAnual: 0, n: 0 });
     g.valor += va; g.costo += costo(i); g.n += 1;
-    g.rentaAnual += rentaMensual(i) > 0 ? rentaMensual(i) * 12 : va * (num(i.tasa) / 100);
+    g.rentaAnual += rentaMensual(i) > 0 ? rentaMensual(i) * 12 : (met.sinRentaEsteAnio || {})[i.id] ? 0 : va * (num(i.tasa) / 100);
   });
   const total = Object.values(grupos).reduce((s, g) => s + g.valor, 0);
   if (!(total > 0)) return null;

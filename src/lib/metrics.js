@@ -313,6 +313,11 @@ export function calcularBase(d = {}, opts = {}) {
     if (i && i.sim === false) { ocultos.ingresos += mensualIngreso(i, trm, mens); ocultos.nIngresos++; }
   });
 
+  // Activos cuya renta conectada está toda fuera de sus años (empieza después o ya terminó): hoy no rentan, y la tasa
+  // de su ficha no se toma como si ya rindieran. Misma regla de `rentaBrutaAnual` (rentabilidadActivo.js).
+  const sinRentaEsteAnio = {};
+  ingresos.forEach((i) => { if (i.activoId) sinRentaEsteAnio[i.activoId] = sinRentaEsteAnio[i.activoId] !== false && fueraDeAnios(i, aMed); });
+
   // 1) Ingresos brutos por tipo; el pasivo, agrupado por activo vinculado.
   let iaBruto = 0, ipBruto = 0;
   const rentaPorActivo = {};      // activoId → renta mensual bruta
@@ -466,7 +471,7 @@ export function calcularBase(d = {}, opts = {}) {
     coberturaPasiva: ob > 0 ? (ip / ob) * 100 : 0,
     activosTotal, deudaTotal, patrimonioNeto,
     liquidos, colchonMeses, invertibles, invertiblesIds: invertiblesLista.map((i) => i.id),
-    rentaPorActivo, rentaNetaPorActivo, costoPorActivo, detallePasivo,
+    rentaPorActivo, sinRentaEsteAnio, rentaNetaPorActivo, costoPorActivo, detallePasivo,
     ingresosPorGrupo, gastosPorCategoria,
     // Valorización anual declarada (campo opcional `valorizacionPct` del activo).
     valorizacionAnual: inv.reduce((s, i) => s + valorActivo(i) * (num(i.valorizacionPct) / 100), 0),

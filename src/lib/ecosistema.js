@@ -46,7 +46,7 @@ function conTope(lista, tope = TOPE_NODOS) {
  * activos[]: { id, nombre, titularId, titular, valor, entra[], sale[], entraTodo[], saleTodo[], totalEntra, totalSale, deja,
  *              debes, pct, salud: "sano"|"vigilar"|"cuesta"|"uso"|null, porConectar, deUso, financiero, reinvierte, valoriza, crece (lo que se
  *              queda en el activo al año), cuenta: {renta, gastos, valorizacion, valor} (las piezas de «rinde») | null,
- *              futuro: {desde, entra, sale} | null (lo conectado que empieza en un año futuro: hoy no cuenta),
+ *              futuro: [{desde, entra, sale}] | null (lo conectado que empieza en un año futuro, por año: hoy no cuenta),
  *              pendienteTasa, conexiones }
  * sinConexion[]: activos sin movimiento ni datos de rendimiento (en cada grupo van como `quietos`).
  */
@@ -92,7 +92,10 @@ export function ecosistema(user = {}, cfg = {}) {
       ...c.deudas.map((x) => { const { id, k, nombre, cuota, saldo, pendienteTasa } = x, fut = aFuturo("deuda", x); return { id: `d:${id || k}`, tipo: "deuda", nombre, anual: fut ? 0 : alAnio(cuota), saldo: fut ? 0 : num(saldo), pendienteTasa: !!pendienteTasa, ...fut }; }),
     ];
     const despues = [...entraTodo, ...saleTodo].filter((n) => n.desde);
-    const futuro = despues.length ? { desde: Math.min(...despues.map((n) => n.desde)), entra: entraTodo.reduce((t, n) => t + (n.anualFuturo || 0), 0), sale: saleTodo.reduce((t, n) => t + (n.anualFuturo || 0), 0) } : null;
+    // Lo que entra y lo que sale pueden empezar en años distintos (el crédito en 2028, la renta en 2029): una etapa por año.
+    const porAnio = {};
+    despues.forEach((n) => { const e = (porAnio[n.desde] = porAnio[n.desde] || { desde: n.desde, entra: 0, sale: 0 }); e[n.tipo === "ingreso" ? "entra" : "sale"] += n.anualFuturo || 0; });
+    const futuro = despues.length ? Object.values(porAnio).sort((x, y) => x.desde - y.desde) : null;
     const totalEntra = entraTodo.reduce((t, x) => t + x.anual, 0), totalSale = saleTodo.reduce((t, x) => t + x.anual, 0), deja = totalEntra - totalSale;
     const f = fila[a.id], pct = f && f.estado !== "sin_dato" && f.va > 0 ? f.pct : null;
     // Sano: rinde más que tu vara y se sostiene solo. Vigilar: se sostiene, pero rinde menos. Te cuesta: le sale más de lo que le entra.
