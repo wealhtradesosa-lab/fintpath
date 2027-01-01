@@ -24,6 +24,13 @@ describe("rentabilidadActivos", () => {
     expect(rentaBrutaAnual({ tasa: 10 }, 1000, 60)).toBe(60);   // lo conectado manda
     expect(rentaBrutaAnual({}, 1000)).toBe(0);                  // sin dato no se inventa
     expect(rentaBrutaPct({ tasa: 10 }, 1000, 60)).toBe(6);
+    // Lo conectado manda aunque hoy sume cero (una renta que empieza en un año futuro): la tasa no se toma como rendimiento de hoy.
+    expect(rentaBrutaAnual({ tasa: 10 }, 1000, 0, true)).toBe(0);
+    expect(rentaBrutaPct({ tasa: 10 }, 1000, 0, true)).toBe(0);
+    const lote = [{ id: "lote", tasa: 24.9, valorizacionPct: 6 }];
+    const hoy = rentabilidadActivos(lote, { valor: () => 410_000_000, rentaAnual: { lote: 0 }, gastoAnual: {}, conIngreso: { lote: true }, inflacion: 5 });
+    expect(hoy.conDato[0]).toMatchObject({ renta: 0, valorizacion: 24_600_000 });
+    expect(rentabilidadActivos(lote, { valor: () => 410_000_000, rentaAnual: {}, gastoAnual: {}, inflacion: 5 }).conDato[0].renta).toBeCloseTo(102_090_000, 3); // sin nada conectado, la tasa de la ficha
     expect(rentaBrutaPct({ tasa: 10 }, 0, 60)).toBe(0);
     // La casa de Orlando: vale US$562.000, renta $20.250.000 al mes en pesos, y quedó guardada con 43.238,4 % por la cuenta vieja.
     const trm = 3502.5, casa = { tasa: 43238.4, moneda: "USD", va: 562_000 };
