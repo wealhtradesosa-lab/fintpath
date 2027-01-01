@@ -19,6 +19,7 @@ import { extrasIngresoDelMes } from "../lib/ingresosExtra.js";
 import ProyeccionPatrimonio from "./ProyeccionPatrimonio";
 import CtaUnaAccion from "./CtaUnaAccion";
 import { montoPromedioMensual, montoDelMes, MESES, getMesActual, getFrecuencia, getMonto, getMontosMensuales, estaPagadoEnAño, FRECUENCIAS, getRangoMeses, rangoEfectivo, totalAnualItem, ultimoMesPorFin, textoFechaFin } from "../lib/flowHelpers.js";
+import { sinMarcasDeLectura } from "../lib/lecturaDelAnio.js";
 import PageHeader from "./PageHeader";
 import { ChartGradients, ChartTooltip, axisProps, gridProps, CHART } from "../lib/chartTheme.jsx";
 import { TRM_PROVISIONAL, trmUsable } from "../lib/trm.js";
@@ -68,15 +69,18 @@ const fm = (n) => (_fmVista ? _fmVista(n) : fmPesos(n));
 export { cuotaDeudaDelMes, retencionDelMes };
 // ═══════════════════════════════════════════════════════════════════════════
 
+// 1-ene-2027: la cuota de una deuda que la venta planeada de su activo paga (lib/lecturaDelAnio.js) sale hasta el mes
+// anterior a esa venta. Sin esa marca, ultimoMesPorFin devuelve 12 y todo queda como antes.
+const hastaDeDeuda = (d) => Math.min(Number(d?.hastaMes) || 12, ultimoMesPorFin(d, getMesActual().año));
 const cuotaDeudaEnMes = (d, mes) => {
   const desde = Number(d?.desdeMes) || 1;
-  const hasta = Number(d?.hastaMes) || 12;
+  const hasta = hastaDeDeuda(d);
   return mes >= desde && mes <= hasta;
 };
 // Fracción del año en que la deuda está activa (para el promedio prospectivo)
 const fraccionAñoDeuda = (d) => {
   const desde = Number(d?.desdeMes) || 1;
-  const hasta = Number(d?.hastaMes) || 12;
+  const hasta = hastaDeDeuda(d);
   return Math.max(0, hasta - desde + 1) / 12;
 };
 
@@ -730,7 +734,8 @@ export default function SimuladorAvanzado({ user, impuestoData, totals, fmt, onN
       trm,
     };
     // 29-oct-2026: escalado al impuesto referente (declaración) — ver lib/impuestoReferente.js
-    const dynTax = estimarImpuestoReferente(userSim, user._calRef || {});
+    // 1-ene-2027: sin las marcas de la lectura del año, como en el Dashboard: si no mueves nada, el impuesto es el mismo.
+    const dynTax = estimarImpuestoReferente(sinMarcasDeLectura(userSim), user._calRef || {});
 
     let impuestoBrutoAnual = 0;
     let retencionAnual = 0;
@@ -2263,15 +2268,17 @@ ${(() => { const av = [];
                         // aplica al mes visible → fila informativa sin slider
                         if (!cuotaDeudaEnMes(d, mesVisualizado)) {
                           const desdeD = Number(d.desdeMes) || 1;
-                          const hastaD = Number(d.hastaMes) || 12;
+                          const hastaD = hastaDeDeuda(d);
                           const terminada = mesVisualizado > hastaD;
                           const mesRefL = MESES.find(m => m.v === (terminada ? hastaD : desdeD))?.l || "";
+                          // La paga la venta planeada de su activo: se dice eso, no «última cuota».
+                          const porVenta = terminada && d._seVende && hastaD < (Number(d.hastaMes) || 12) ? (textoFechaFin(d) || {}).texto : null;
                           return (
                             <div key={"d_"+idx} style={{ marginBottom: 6, background: terminada ? T.gn + "0A" : "rgba(var(--fp-ink),0.03)", padding: "9px 12px", borderRadius: 8, borderLeft: "3px solid " + (terminada ? T.gn : T.txt3), display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, opacity: terminada ? 1 : 0.75 }}>
                               <span style={{ fontSize: 12, color: T.txt2, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.nombre||d.n||"Deuda"}</span>
                               <span style={{ display: "flex", alignItems: "baseline", gap: 8, flexShrink: 0 }}>
                                 <span style={{ fontSize: 11, color: terminada ? T.gn : T.txt3, fontWeight: 700, background: terminada ? T.gn + "15" : "transparent", padding: terminada ? "2px 8px" : 0, borderRadius: 10 }}>
-                                  {terminada ? `Terminada · última cuota ${mesRefL}` : `empieza en ${mesRefL}`}
+                                  {porVenta || (terminada ? `Terminada · última cuota ${mesRefL}` : `empieza en ${mesRefL}`)}
                                 </span>
                                 <span style={{ fontSize: 12, fontWeight: 600, color: T.txt3, fontFamily: "monospace", textDecoration: terminada ? "line-through" : "none" }}>{fm(cuota * fxDe(d.moneda))}/mes</span>
                               </span>

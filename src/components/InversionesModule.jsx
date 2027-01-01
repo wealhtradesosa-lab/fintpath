@@ -1072,12 +1072,12 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                     {/* Año y mes en un renglón; el precio en el suyo (con tres en fila, el rótulo largo del precio bajaba su casilla). */}
                     <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) minmax(0,1fr)",gap:8}}>
                       <In l="Año en que lo vendes" value={form.ventaAnio || ""} onChange={(v) => setForm((p) => ({ ...p, ventaAnio: v }))} options={opcionesAnio(new Date().getFullYear(), 11, form.ventaAnio).map((y) => ({ v: String(y), l: String(y) }))} />
-                      <In l="Mes en que lo vendes" value={form.ventaMes || "1"} onChange={(v) => setForm((p) => ({ ...p, ventaMes: v }))} options={MESES_VENTA.map((l, k) => ({ v: String(k + 1), l }))} />
+                      <In l="Mes en que lo vendes" value={form.ventaMes || ""} onChange={(v) => setForm((p) => ({ ...p, ventaMes: v }))} options={[{ v: "", l: "Elige el mes" }, ...MESES_VENTA.map((l, k) => ({ v: String(k + 1), l }))]} />
                     </div>
                     <In l="Precio estimado de venta" value={form.ventaPrecio ? Number(String(form.ventaPrecio).replace(/\D/g, "")).toLocaleString("es-CO") : ""} onChange={(v) => setForm((p) => ({ ...p, ventaPrecio: String(v).replace(/\D/g, "") }))} placeholder="Vacío: lo que valga ese año" />
                     {/* 1-ene-2027: un año que ya pasó se sigue mostrando como está escrito; solo la persona lo cambia. */}
                     {anioEscrito(form.ventaAnio) != null && anioEscrito(form.ventaAnio) < new Date().getFullYear() ? <div data-testid="venta-anio-pasado" style={{fontSize:12,color:"var(--fp-alerta)",marginTop:6,lineHeight:1.5}}>{`Tenías la venta para ${anioEscrito(form.ventaAnio)} y ese año ya pasó. Si todavía no lo vendiste, elige otro año. Si ya no piensas venderlo, marca «No por ahora».`}</div> : null}
-                    <div style={{fontSize:12,color:T.txt3,marginTop:6,lineHeight:1.5}}>Es lo que esperas hoy. El <b>mes</b> lo usa tu plan de ese año (en «Año entrante»): desde ese mes se apagan su renta, sus gastos y su deuda. En <b>Próximos 10 años</b> la venta cuenta desde que empieza ese año: te llega la plata (menos la deuda conectada a este activo, que se paga con la venta) y decides si pagas deudas, compras, construyes o inviertes. En cada escenario puedes cambiar el año o quitar la venta sin tocar Patrimonio. El impuesto de la venta (ganancia ocasional) valídalo con tu contador.</div>
+                    <div style={{fontSize:12,color:T.txt3,marginTop:6,lineHeight:1.5}}>Es lo que esperas hoy. Desde ese <b>mes</b> dejan de contar su renta, sus gastos y la cuota de su deuda: en tu año en curso (Ingresos, Gastos, Deudas y Resultado) y en tu plan de «Año entrante». Sin mes, cuenta desde enero. En <b>Próximos 10 años</b> la venta cuenta desde que empieza ese año: te llega la plata (menos la deuda conectada a este activo, que se paga con la venta) y decides si pagas deudas, compras, construyes o inviertes. En cada escenario puedes cambiar el año o quitar la venta sin tocar Patrimonio. El impuesto de la venta (ganancia ocasional) valídalo con tu contador.</div>
                   </>)}
                 </div>
               )}
@@ -1225,7 +1225,13 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                   {/* 9-dic-2026 (Santiago: "si uno agrega algo que tiene renta también debería poder poner desde qué año empieza a rentar"). La renta ligada lleva desdeAnio: hoy no cuenta y Mi futuro la pone desde ese año. */}
                   <div style={{marginTop:4,marginBottom:10}}><FechaInicio que="renta" desdeAnio={form.desdeAnio} tokens={T} onChange={(patch) => setForm((p) => ({ ...p, ...patch, _desdeAnioTocado: true }))} /></div>
                   {/* 9-dic-2026 (Santiago: "la ficha de cada inversión debería dejar decir empieza tal año, termina tal año o no termina"). */}
-                  <div style={{marginBottom:10}}><FechaFin que="ingreso" finAnio={form.finAnio} finMes={form.finMes} tokens={T} onChange={(patch) => setForm((p) => ({ ...p, ...patch, _finTocado: true }))} /></div>
+                  {/* 1-ene-2027 (Santiago: «si se vende un activo no tiene sentido que pregunte si el ingreso también se acaba, pues eso se acaba si se vende el activo… es como preguntar dos veces lo mismo»). Con la venta escrita arriba, la renta termina sola ese mes: no se vuelve a preguntar. Si ya tenía su propia fecha de fin, se sigue mostrando; y se puede decir que termina antes. */}
+                  {form.vende === "si" && anioEscrito(form.ventaAnio) != null && !(parseInt(form.finAnio, 10) > 0) && !form._finAparte
+                    ? <div data-testid="fin-por-venta" style={{marginBottom:10,background:T.bg3,borderRadius:12,padding:"14px 16px",fontSize:13,color:T.txt2,lineHeight:1.5}}>
+                        Esta renta termina sola cuando vendes el activo ({(() => { const m = Math.round(Number(form.ventaMes)); return m >= 1 && m <= 12 ? MESES_VENTA[m - 1].toLowerCase() + " de " : ""; })()}{anioEscrito(form.ventaAnio)}). No tienes que ponerle fecha de fin.{" "}
+                        <button type="button" onClick={() => setForm((p) => ({ ...p, _finAparte: true }))} style={{background:"none",border:"none",padding:0,color:T.txt,textDecoration:"underline",cursor:"pointer",fontSize:13,fontFamily:"inherit"}}>Termina antes de la venta</button>
+                      </div>
+                    : <div style={{marginBottom:10}}><FechaFin que="ingreso" finAnio={form.finAnio} finMes={form.finMes} tokens={T} onChange={(patch) => setForm((p) => ({ ...p, ...patch, _finTocado: true }))} /></div>}
                 </>)}
                 <div style={{marginTop:8}}>
                   <In l="¿Cuánto sube el valor de este activo al año? (%)" value={form.valorizacionPct} onChange={(v) => setForm((p) => ({ ...p, valorizacionPct: v }))} type="number" placeholder="Ej: 5" />

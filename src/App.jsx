@@ -1790,7 +1790,7 @@ export default function FinPath(){
     const totalGas=aportesObligatorios+gastosFamiliares;
     const brutoTotal=ing.reduce((s,i)=>s+(montoPromedioMensual(i)*(i.moneda==="USD"?trm:1)),0);
     const totalDeu=deu.reduce((s,d)=>s+(d.mt||0),0);
-    const totalCuotas=deu.reduce((s,d)=>s+(d.pg||0),0);
+    const totalCuotas=deu.reduce((s,d)=>s+montoPromedioMensual({...d,mensual:d.pg||0}),0);/* 1-ene-2027: el mismo motor del Dashboard (una cuota que la venta planeada de su activo paga cuenta solo hasta ese mes) */
     const totalPat=inv.reduce((s,i)=>s+vaCOP(i,trm),0);
     // Retención + impuesto neto vienen del motor cT ya calculado (t)
     const retencionMensual=Math.round(t.retencionMensual||0);
@@ -2898,7 +2898,7 @@ export default function FinPath(){
           Misma lógica determinística que getCoach("contrarian"); no toca Asesor IA. */}
       {hasContrarianHomeData(u) && (()=>{
         try{
-          const alert=getTopContrarianAlert(u,t,trmPais||u?.trm);
+          const alert=getTopContrarianAlert(uv,t,trmPais||u?.trm);/* 1-ene-2027: la misma lectura del año que `t` */
           if(!alert)return <ContrarianHomeCard muted T={T}/>;
           return <ContrarianHomeCard alert={alert} T={T} onCta={()=>{
             if(alert.advId){

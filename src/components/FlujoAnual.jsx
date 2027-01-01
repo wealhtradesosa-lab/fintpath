@@ -24,6 +24,7 @@ import { tx, esUS, esEN, plata, plataCorta, pct as pctR, num as numR, nombreMes 
 import { nombreCategoria } from "../lib/infografia.js";
 import { useState, useMemo } from "react";
 import VentasDelAnio from "./VentasDelAnio.jsx";
+import { sinMarcasDeLectura } from "../lib/lecturaDelAnio.js";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   CartesianGrid, Legend, Line, ComposedChart, ReferenceLine,
@@ -101,7 +102,10 @@ export default function FlujoAnual({ user, trm = 4200, isEN = false }) {
     const deudas = user?.deu || user?.deudas || [];
 
     // Impuestos y retención (constantes al mes, anualizados ÷ 12)
-    const taxData = estimarImpuestoReferente(user, calibracionReferente(user, { modo: "actual" }));
+    // 1-ene-2027: el impuesto se estima con tus datos sin las marcas de la lectura del año (lib/lecturaDelAnio.js), igual que
+    // en el Dashboard y en Impuestos: así el saldo de fin de año de aquí es el mismo «Quedará» de allá.
+    const paraImpuesto = sinMarcasDeLectura(user);
+    const taxData = estimarImpuestoReferente(paraImpuesto, calibracionReferente(paraImpuesto, { modo: "actual" }));
     let impuestoBrutoAnual = 0;
     let retencionAnual = 0;
     (taxData?.detalle || []).forEach(td => {
@@ -344,7 +348,10 @@ export default function FlujoAnual({ user, trm = 4200, isEN = false }) {
     const deudas = user?.deu || user?.deudas || [];
 
     // Impuestos anualizados (mismo cálculo que en datosMensuales)
-    const taxData = estimarImpuestoReferente(user, calibracionReferente(user, { modo: "actual" }));
+    // 1-ene-2027: el impuesto se estima con tus datos sin las marcas de la lectura del año (lib/lecturaDelAnio.js), igual que
+    // en el Dashboard y en Impuestos: así el saldo de fin de año de aquí es el mismo «Quedará» de allá.
+    const paraImpuesto = sinMarcasDeLectura(user);
+    const taxData = estimarImpuestoReferente(paraImpuesto, calibracionReferente(paraImpuesto, { modo: "actual" }));
     let impuestoBrutoAnual = 0;
     let retencionAnual = 0;
     (taxData?.detalle || []).forEach(td => {

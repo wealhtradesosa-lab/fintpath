@@ -6,6 +6,7 @@ vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new 
 import { ventasPlaneadas, paraLeerElAnio, sinMarcasDeLectura, ventasDelAnioEscritas } from "../../src/lib/lecturaDelAnio.js";
 import { montoDelMes, totalAnualItem, montoPromedioMensual, ultimoMesPorFin, labelVigenciaBadge, textoFechaFin, finDe, fijarAhora } from "../../src/lib/flowHelpers.js";
 import { cuotaDeudaDelMes } from "../../src/lib/flujoMes.js";
+import { calcularBase } from "../../src/lib/metrics.js";
 
 // Los gastos no tienen id (se guardan por categoría y posición); los ingresos y las deudas sí.
 const cuenta = () => ({
@@ -195,5 +196,64 @@ describe("la marca nunca se guarda", () => {
     const sinVenta = paraLeerElAnio({ ...v, inv: [{ ...u.inv[0], ventaAnio: undefined, ventaMes: undefined }, u.inv[1]] });
     expect(JSON.stringify(sinVenta)).not.toContain("_seVende");
     expect(totalAnualItem(sinVenta.ingresos[1])).toBe(108e6);
+  });
+});
+
+// 1-ene-2027 (revisión independiente del cambio 273). La deuda que la venta paga estaba a medias: el flujo mes a mes dejaba de
+// cobrarla, pero las cuentas del Dashboard (metrics) la reponían en «este mes», y su saldo se salía del patrimonio antes de
+// tiempo (y al cambiar de año saltaba).
+describe("el Dashboard con una deuda que la venta paga", () => {
+  const base = (u, opts) => calcularBase({ ...u, gastos: u.gas, deudas: u.deu }, opts);
+  it("su cuota cuenta hasta el mes anterior a la venta: en el promedio del año y mes por mes", () => {
+    const v = paraLeerElAnio(cuenta());
+    expect(base(v, {}).sd).toBeCloseTo((5e6 * 7 + 1.5e6 * 12) / 12, 0);               // promedio: 7 meses de hipoteca + el carro
+    expect(base(v, { base: "mes", anio: 2027, mes: 7 }).sd).toBe(6.5e6);              // julio: las dos
+    expect(base(v, { base: "mes", anio: 2027, mes: 8 }).sd).toBe(1.5e6);              // agosto: ya no sale la hipoteca
+    expect(base(v, { base: "mes", anio: 2027, mes: 12 }).sd).toBe(1.5e6);
+    expect(base(cuenta(), { base: "mes", anio: 2027, mes: 12 }).sd).toBe(6.5e6);      // sin la lectura del año, como antes
+  });
+  it("su saldo sigue en el patrimonio mientras el activo siga en Patrimonio, también al cambiar de año", () => {
+    const crudo = base(cuenta(), {}), leido = base(paraLeerElAnio(cuenta()), {});
+    expect(leido.deudaTotal).toBe(440e6);
+    expect(leido.deudaTotal).toBe(crudo.deudaTotal);
+    expect(leido.patrimonioNeto).toBe(crudo.patrimonioNeto);
+    // venta en enero o sin mes: la cuota no cuenta en todo el año, el saldo sigue
+    const enero = cuenta(); enero.inv[0].ventaMes = 1;
+    const e = base(paraLeerElAnio(enero), {});
+    expect(e.deudaTotal).toBe(440e6);
+    expect(e.sd).toBe(1.5e6);
+    // el 2 de enero de 2028 nada salta
+    const antes = fijarAhora({ año: 2028, mes: 1 });
+    try {
+      const b28 = base(paraLeerElAnio(cuenta()), {});
+      expect(b28.deudaTotal).toBe(440e6);
+      expect(b28.patrimonioNeto).toBe(crudo.patrimonioNeto);
+      expect(b28.sd).toBe(1.5e6);
+    } finally { fijarAhora(antes); }
+  });
+});
+
+describe("las dos marcas de lectura se quitan", () => {
+  it("la de la fecha de fin y la de la venta, en ingresos, gastos y deudas", () => {
+    const u = cuenta();
+    u.ingresos[0] = { ...u.ingresos[0], finAnio: 2027, finMes: 4 };
+    u.gas.Hogar[0] = { ...u.gas.Hogar[0], finAnio: 2028, finMes: 6 };
+    const v = paraLeerElAnio(u);
+    expect(v.ingresos[0]._delAnio).toBe(true);
+    expect(v.gas.Hogar[0]._delAnio).toBe(true);
+    expect(v.ingresos[1]).toMatchObject({ _seVende: { mes: 8 } });
+    expect(v.ingresos[1]._delAnio).toBeUndefined();                                    // sin fecha de fin propia no lleva esa marca
+    const limpio = sinMarcasDeLectura(v);
+    expect(JSON.stringify(limpio)).not.toMatch(/_delAnio|_seVende|_ventasPlan/);
+    expect(limpio.ingresos).toEqual(u.ingresos);
+    expect(limpio.gas).toEqual(u.gas);
+    expect(limpio.deu).toEqual(u.deu);
+    // también con las otras dos llaves con que llegan los datos a algunas pantallas
+    const otro = sinMarcasDeLectura({ ingresos: v.ingresos, gastos: v.gas, deudas: v.deu });
+    expect(JSON.stringify(otro)).not.toMatch(/_delAnio|_seVende/);
+  });
+  it("leer dos veces da lo mismo que leer una", () => {
+    const u = cuenta(); u.ingresos[0] = { ...u.ingresos[0], finAnio: 2027, finMes: 4 };
+    expect(paraLeerElAnio(paraLeerElAnio(u))).toEqual(paraLeerElAnio(u));
   });
 });
