@@ -22,6 +22,8 @@ export default function VentasDelAnio({ user, año, fm, tokens: T, onUsos = null
   const fila = { display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, lineHeight: 1.7 };
   const boton = { background: "rgba(var(--fp-ink),0.1)", color: T.txt, border: "1px solid rgba(var(--fp-ink),0.28)", borderRadius: 8, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer", minHeight: 36, whiteSpace: "nowrap" };
   const queEs = (u) => (u.tipo === "deuda" ? tx(`Pagar ${u.nombre || "una deuda"}`, `Pay off ${u.nombre || "a debt"}`) : u.tipo === "aporta" ? tx(`Invertir más en ${u.nombre || "un activo"}`, `Invest more in ${u.nombre || "an asset"}`) : tx(`Crear la inversión ${u.nombre || ""}`, `Create the investment ${u.nombre || ""}`).trim());
+  // Sin ninguna venta ese año, ninguna decisión cuenta y el motivo es uno solo: se dice una vez, arriba de la lista.
+  const sinVentas = ventas.length === 0;
   const porQue = (u) => ({
     sinVenta: tx(`en Patrimonio ya no hay nada escrito para vender ni que venza en ${año}, así que no hay capital`, `nothing is written to sell or mature in ${año} anymore, so there is no capital`),
     deudaNoEsta: tx("esa deuda ya no está entre tus deudas por pagar", "that debt is no longer among your debts to pay"),
@@ -73,16 +75,23 @@ export default function VentasDelAnio({ user, año, fm, tokens: T, onUsos = null
       </>) : (
         <div style={{ fontSize: 15, fontWeight: 600, color: T.txt }}>{tx(`Tu capital en ${año}`, `Your capital in ${año}`)}</div>
       )}
-      {/* Lo guardado que hoy no cuenta no se esconde ni se borra solo: se dice por qué, y la persona decide. */}
+      {/* Lo guardado que hoy no cuenta no se esconde ni se borra solo: se dice por qué, y la persona decide. Si el motivo es
+          el mismo para todas (ya no hay venta ese año), se dice una sola vez. */}
       {c.sinEfecto.length > 0 && (
         <div data-testid="capital-sin-efecto" style={{ marginTop: 12, fontSize: 13, color: T.txt2, lineHeight: 1.5 }}>
-          <div style={{ color: "var(--fp-alerta)", fontWeight: 600 }}>{c.sinEfecto.length === 1 ? tx("Una decisión con tu capital hoy no cuenta:", "One decision with your capital doesn't count today:") : tx(`${c.sinEfecto.length} decisiones con tu capital hoy no cuentan:`, `${c.sinEfecto.length} decisions with your capital don't count today:`)}</div>
+          <div style={{ color: "var(--fp-alerta)", fontWeight: 600 }}>
+            {sinVentas
+              ? (c.sinEfecto.length === 1 ? tx(`Tienes una decisión guardada con el capital de ${año}, pero en Patrimonio ya no hay nada escrito para vender ni que venza en ${año}: no hay capital, y hoy no cuenta.`, `You have one saved decision with the ${año} capital, but nothing is written to sell or mature in ${año} anymore: there is no capital, so it doesn't count today.`)
+                : tx(`Tienes ${c.sinEfecto.length} decisiones guardadas con el capital de ${año}, pero en Patrimonio ya no hay nada escrito para vender ni que venza en ${año}: no hay capital, y hoy no cuentan.`, `You have ${c.sinEfecto.length} saved decisions with the ${año} capital, but nothing is written to sell or mature in ${año} anymore: there is no capital, so they don't count today.`))
+              : (c.sinEfecto.length === 1 ? tx("Una decisión con tu capital hoy no cuenta:", "One decision with your capital doesn't count today:") : tx(`${c.sinEfecto.length} decisiones con tu capital hoy no cuentan:`, `${c.sinEfecto.length} decisions with your capital don't count today:`))}
+          </div>
           {c.sinEfecto.map((u) => (
             <div key={u.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", padding: "8px 0", borderTop: `1px solid ${T.border}`, marginTop: 8 }}>
-              <span style={{ minWidth: 0 }}><span style={{ color: T.txt }}>{queEs(u)} · {plata(u.monto)} {tx("en", "in")} {mesTxt(Math.min(12, Math.max(1, Math.round(Number(u.mes)) || 1)))}</span>: {porQue(u)}.</span>
+              <span style={{ minWidth: 0 }}><span style={{ color: T.txt }}>{queEs(u)} · {plata(u.monto)} {tx("en", "in")} {mesTxt(Math.min(12, Math.max(1, Math.round(Number(u.mes)) || 1)))}</span>{sinVentas ? "" : <>: {porQue(u)}.</>}</span>
               {onUsos && <button type="button" style={boton} aria-label={tx(`Quitar ${u.nombre || "la decisión"}`, `Remove ${u.nombre || "the decision"}`)} onClick={() => quitarGuardada(u)}>{tx("Quitar", "Remove")}</button>}
             </div>
           ))}
+          {sinVentas && <div style={{ marginTop: 8 }}>{tx("Si vuelves a escribir la venta en Patrimonio, vuelven a contar tal como las dejaste.", "If you write the sale again in Net Worth, they count again just as you left them.")}</div>}
         </div>
       )}
     </div>

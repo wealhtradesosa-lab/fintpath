@@ -371,8 +371,16 @@ describe("el cuadro de «Resultado»", () => {
     const u = con([fondo()]); delete u.inv[0].ventaAnio;
     const html = pinta(paraLeerElAnio(u, 2027), { onUsos: alGuardar });
     expect(html).toContain("Tu capital en 2027");
-    expect(html).toContain("en Patrimonio ya no hay nada escrito para vender ni que venza en 2027, así que no hay capital");
+    expect(html).toContain("Tienes una decisión guardada con el capital de 2027, pero en Patrimonio ya no hay nada escrito para vender ni que venza en 2027: no hay capital, y hoy no cuenta.");
+    expect(html).toContain("Crear la inversión Fondo de prueba · $350.000.000 en octubre");
+    expect(html).toContain("Si vuelves a escribir la venta en Patrimonio, vuelven a contar tal como las dejaste.");
     expect(html).not.toContain("Lo que vendes en 2027");
+    // Con varias, el motivo se dice una sola vez.
+    const varias = con([fondo(), pagaLocal(), alLote()]); delete varias.inv[0].ventaAnio;
+    const htmlVarias = pinta(paraLeerElAnio(varias, 2027), { onUsos: alGuardar });
+    expect(htmlVarias).toContain("Tienes 3 decisiones guardadas con el capital de 2027");
+    expect(cuantas(htmlVarias, "ya no hay nada escrito para vender")).toBe(1);
+    expect(cuantas(htmlVarias, ">Quitar<")).toBe(3);
     // Sin ventas ni decisiones, no hay cuadro.
     expect(pinta(paraLeerElAnio({ ...cuenta(), inv: [] }, 2027), { onUsos: alGuardar })).toBe("");
   });
@@ -380,6 +388,18 @@ describe("el cuadro de «Resultado»", () => {
     const u = cuenta(); u.inv[1] = { ...u.inv[1], ventaAnio: 2027, ventaMes: 11, ventaPrecio: 1_200_000_000 };
     const html = pinta(paraLeerElAnio(con([{ id: "u4", tipo: "deuda", ref: "id:hap", nombre: "Hipoteca apartamento", monto: 200_000_000, saldo: 200_000_000, mes: 3 }], 2027, u), 2027), { onUsos: alGuardar });
     expect(html).toContain("«Hipoteca apartamento» ya la pagas antes con tu capital: esta venta no la descuenta.");
+  });
+});
+
+describe("la misma plata no se cuenta dos veces", () => {
+  it("si Patrimonio ya dice que este año le inviertes a ese activo, el formulario lo avisa al elegirlo", () => {
+    const u = cuenta(); u.inv[2] = { ...u.inv[2], aportes: [{ id: "ap_1", año: 2027, mes: 11, monto: 437_000_000 }, { id: "ap_0", año: 2026, mes: 5, monto: 10_000_000 }] };
+    const c = capitalDelAnio(u, 2027);
+    expect(c.siguen).toEqual([{ id: "apto", nombre: "Apartamento de prueba" }, { id: "lote", nombre: "Lote de prueba", yaAnotado: [{ mes: 11, monto: 437_000_000 }] }]);
+    const form = (activoId) => renderToStaticMarkup(React.createElement(UsarCapital, { año: 2027, ventas: c.ventas, usos: c.usos, deudasParaPagar: c.deudasParaPagar, siguen: c.siguen, fu: { tipo: "aporta", mes: 1, monto: "", activoId }, setFu: () => {} }));
+    expect(form("lote")).toContain("En Patrimonio ya tienes anotado invertirle a este activo $437.000.000 en noviembre de 2027. Eso sale de tu mes, no de este capital. Si es la misma plata, quítalo en Patrimonio para no contarla dos veces.");
+    expect(form("apto")).not.toContain("ya tienes anotado");
+    expect(form("")).not.toContain("ya tienes anotado");
   });
 });
 
@@ -397,5 +417,25 @@ describe("la misma pantalla en «Año entrante» y en el año en curso", () => {
     // No ofrece la deuda que ya paga la venta.
     expect(abierto).toContain("Crédito local · debes $300.000.000");
     expect(abierto).not.toContain("Hipoteca casa · debes");
+  });
+});
+
+describe("«Resultado» del año, completo", () => {
+  it("el cuadro del capital sale en el año en curso con sus opciones, y los pagos puntuales de un activo ya vendido no se anuncian como pendientes", async () => {
+    const { default: FlujoAnual } = await import("../../src/components/FlujoAnual.jsx");
+    const u = cuenta();
+    u.gas["Inmueble arrendado"] = [{ c: "Predial casa", m: 7_000_000, frecuencia: "anual", mesPago: 3, activoId: "casa" }, { c: "Predial apartamento", m: 5_000_000, frecuencia: "anual", mesPago: 4, activoId: "apto" }];
+    const html = renderToStaticMarkup(React.createElement(FlujoAnual, { user: paraLeerElAnio(con([pagaLocal(), fondo()], 2027, u), 2027), trm: 4000, onCapital: () => {} }));
+    expect(html).toContain("Resultado 2027");
+    expect(html).toContain("¿Qué haces con los $150.000.000 que te quedan por usar?");
+    expect(html).toContain("Creas la inversión Fondo de prueba. Te paga $3.500.000 al mes desde octubre.");
+    // La casa se vende en enero: su predial de marzo ya no se paga. El del apartamento, sí.
+    expect(html).toContain("Próximos pagos del año");
+    expect(html).toContain("Predial apartamento");
+    expect(html).not.toContain("Predial casa");
+    // Sin la función para guardar (otra pantalla que solo muestra), no hay botones.
+    const soloVer = renderToStaticMarkup(React.createElement(FlujoAnual, { user: paraLeerElAnio(con([pagaLocal()], 2027, u), 2027), trm: 4000 }));
+    expect(soloVer).toContain("Pagas Crédito local.");
+    expect(soloVer).not.toContain("¿Qué haces con");
   });
 });

@@ -394,6 +394,13 @@ export function UsarCapital({ año, ventas = [], usos = [], cfg = {}, deudasPara
     const llegaTxt = tx(`Tu capital llega en ${[...new Set(ventas.map((v) => mesF(v.mes)))].join(" y ")}.`, `Your capital comes in ${[...new Set(ventas.map((v) => mesL(v.mes)))].join(" and ")}.`);
     const titulo = f.tipo === "deuda" ? tx("Pagar una deuda con tu capital", "Pay off a debt with your capital") : f.tipo === "aporta" ? tx("Invertir en algo que ya tienes", "Invest in something you already have") : tx("Crear una inversión nueva", "Create a new investment");
     const conRenta = (f.rentaModo || "no") !== "no";
+    // 1-ene-2027: si Patrimonio ya dice que este año le inviertes a ese activo (con su mes), esa plata sale del mes a mes. Se
+    // avisa al elegirlo, para que la misma inversión no quede contada dos veces (una del mes y otra del capital).
+    const aSel = f.tipo === "aporta" ? siguen.find((x) => String(x.id) === String(f.activoId)) : null;
+    const yaAnotadoTxt = aSel && (aSel.yaAnotado || []).length
+      ? tx(`En Patrimonio ya tienes anotado invertirle a este activo ${aSel.yaAnotado.map((x) => `${plata(x.monto)} en ${mesF(x.mes)}`).join(" y ")} de ${año}. Eso sale de tu mes, no de este capital. Si es la misma plata, quítalo en Patrimonio para no contarla dos veces.`,
+        `Your Net Worth already says you invest ${aSel.yaAnotado.map((x) => `${plata(x.monto)} in ${mesL(x.mes)}`).join(" and ")} ${año} in this asset. That comes out of your month, not this capital. If it's the same money, remove it there so it isn't counted twice.`)
+      : null;
     const dSel = f.tipo === "deuda" ? deudasParaPagar.find((x) => x.key === f.ref) : null, faltaSel = dSel ? faltaDe(dSel) : 0;
     // Lo más que tiene sentido pagar o invertir ahora: lo que queda por usar (y, en una deuda, lo que le falta).
     const tope = Math.max(0, porUsarForm), sugerido = f.tipo === "deuda" ? (dSel && dSel.saldo > 0 ? (tope > 0.5 ? Math.min(faltaSel, tope) : faltaSel) : 0) : tope;
@@ -422,7 +429,7 @@ export function UsarCapital({ año, ventas = [], usos = [], cfg = {}, deudasPara
         ) : (<>
           <div style={E.rejilla}>
             {f.tipo === "aporta"
-              ? <Campo ancho etiqueta={tx("¿En cuál de tus activos inviertes?", "Which of your assets?")}>
+              ? <Campo ancho etiqueta={tx("¿En cuál de tus activos inviertes?", "Which of your assets?")} nota={yaAnotadoTxt}>
                   <select style={E.campo} value={f.activoId} onChange={(ev) => pon({ activoId: ev.target.value })}>
                     <option value="">{tx("Elige un activo", "Choose an asset")}</option>
                     {siguen.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}

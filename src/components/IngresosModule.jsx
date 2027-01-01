@@ -690,7 +690,7 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
   const handleEdit = (item) => {
     // 1-ene-2027: la renta de lo que inviertes con el capital de una venta (`_delCapital`, lib/lecturaDelAnio.js) no es un
     // ingreso guardado: existe solo en la lectura del año. Se cambia donde se decidió, en «Resultado» del año.
-    if (item._delCapital) { if (onIrACapital) onIrACapital(); return; }
+    if (item._delCapital) { if (onIrACapital) onIrACapital(item._delCapital.anio); return; }
     // 14-nov-2026: un ingreso que solo existe como ingreso único se abre en su
     // propio formulario (lista, agregar otro, quitar), no en el de recurrentes.
     if (item.soloExtras) { setExtraIng(item.id); return; }
@@ -1154,7 +1154,7 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
                     </td>
                     <td style={{ padding: "10px 14px", color: T.txt3, fontSize: 12 }}>{item._delCapital ? <span data-testid="ing-del-capital">{item._delCapital.tipo === "aporta" ? "lo que le inviertes" : "inversión nueva"} con tu capital de {item._delCapital.anio}</span> : item.desdePatrimonio ? <span style={{ color: T.blue }}>viene de Patrimonio</span> : item.capital > 0 ? "$" + Math.round(item.capital).toLocaleString("es-CO") + (item.tasa ? " • " +fmtTasaEs(item.tasa)+"" : "") : item.fuente || "—"}</td>
                     {/* 1-ene-2027: la renta de lo que inviertes con tu capital no se prende, edita ni borra aquí: se cambia donde se decidió. */}
-                    {item._delCapital ? <td style={{ padding: "10px 14px", whiteSpace: "nowrap" }}><button type="button" data-testid="ing-ir-a-capital" onClick={() => onIrACapital && onIrACapital()} style={{ background: "none", border: "none", padding: 0, color: T.txt2, fontSize: 12, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit" }}>Cambiar en Resultado {item._delCapital.anio}</button></td> :
+                    {item._delCapital ? <td style={{ padding: "10px 14px", whiteSpace: "nowrap" }}><button type="button" data-testid="ing-ir-a-capital" onClick={() => onIrACapital && onIrACapital(item._delCapital.anio)} style={{ background: "none", border: "none", padding: 0, color: T.txt2, fontSize: 12, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit" }}>Cambiar en Resultado {item._delCapital.anio}</button></td> :
                     <td style={{ padding: "10px 14px", whiteSpace: "nowrap" }}><div style={{display:"flex",alignItems:"center",gap:4}}>
                       <button onClick={() => { if (!guardEdit(role)) return; const upd = items.map(x => x.id === item.id ? {...x, sim: !(item.sim!==false)} : x); onUpdate(upd); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 14, padding: "2px 6px" }} title={item.sim===false?"Mostrar en simulador":"Ocultar del simulador"}><Interruptor on={item.sim!==false} /></button>
                       <MenuFila onEditar={() => { if (item.desdePatrimonio) { if (onIrAPatrimonio) { onIrAPatrimonio(item.activoId); return; } avisar("Este ingreso nace de un activo: edítalo en Patrimonio (cuánto vale, cuánto paga y cuándo)."); return; } handleEdit(item); }} onEliminar={() => { if (!guardEdit(role)) return; confirmar("¿Eliminar este registro?").then((ok) => { if (ok) onUpdate(items.filter((i) => i.id !== item.id)); }); }} editarTitulo={item.desdePatrimonio ? "Editar en Patrimonio" : "Editar"} /></div>

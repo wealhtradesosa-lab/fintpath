@@ -153,7 +153,8 @@ const comoVentaDelMotor = (v) => ({ ...v, id: v.activoId, estado: v.tipo, ligado
  *   cap: { disponible: number, usado: number, porUsar: number },
  *   primerMes: number,         // el mes de la primera venta: antes no hay capital
  *   deudasParaPagar: Array<{ key: string, nombre: string, saldo: number }>,
- *   siguen: Array<{ id, nombre: string }>,   // los activos que sigues teniendo (a los que puedes invertirles)
+ *   siguen: Array<{ id, nombre: string, yaAnotado?: Array<{ mes: number, monto: number }> }>,   // los activos que sigues
+ *                              // teniendo (a los que puedes invertirles); `yaAnotado`: lo que Patrimonio ya dice que le inviertes ese año
  * }}
  */
 export function capitalDelAnio(user = {}, año, plan = null) {
@@ -176,7 +177,12 @@ export function capitalDelAnio(user = {}, año, plan = null) {
     cap: resumenCapital(ventas, usos, {}),
     primerMes: ventas.length ? Math.min(...ventas.map((v) => v.mes || 1)) : 1,
     deudasParaPagar: vivas,
-    siguen: (u.inv || []).filter((a) => a && a.id != null && a.sim !== false && !seVan.has(a.id)).map((a) => ({ id: a.id, nombre: a.n || a.nombre || a.name || "Activo" })),
+    siguen: (u.inv || []).filter((a) => a && a.id != null && a.sim !== false && !seVan.has(a.id)).map((a) => {
+      // Lo que en Patrimonio ya dice que le inviertes ese año, con su mes (inv.aportes, lib/aportesInversion.js): eso sale del
+      // mes a mes, no del capital. El formulario lo avisa para que la misma plata no se cuente dos veces.
+      const yaAnotado = (a.aportes || []).filter((x) => x && Math.round(num(x.año)) === Y && num(x.monto) > 0).map((x) => ({ mes: Math.min(12, Math.max(1, Math.round(num(x.mes)) || 1)), monto: num(x.monto) * aBase(a.moneda, u.trm) }));
+      return { id: a.id, nombre: a.n || a.nombre || a.name || "Activo", ...(yaAnotado.length ? { yaAnotado } : {}) };
+    }),
   };
 }
 
