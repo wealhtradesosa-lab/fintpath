@@ -12,14 +12,18 @@ describe("regla de «lo que te sobra cada año»", () => {
   it("sin regla, todo lo que sobra pasa al año siguiente", () => {
     const { r, cuenta } = corre({});
     expect(r.sobraUsada[2]).toBe(0);
-    expect(cuenta[1].pasa - cuenta[0].pasa * (1 + r.tasaReserva)).toBeCloseTo(r.filas[2].cf, 0); // 7-dic-2026: lo que no usas rinde a la tasa de tu Reserva disponible
+    // 7-dic-2026: lo que no usas rinde a la tasa de tu Reserva disponible. 31-dic-2026: lo que te sobra en el año entra al cerrarlo y
+    // rinde desde el siguiente, igual que en el cálculo (antes aquí rendía también el año en que entraba).
+    expect(cuenta[1].antes).toBeCloseTo(cuenta[0].pasa, 0); // en el año 1 todo lo que pasa es lo que sobró del año: todavía no rinde
+    expect(cuenta[1].pasa - cuenta[1].antes).toBeCloseTo(r.filas[2].cf, 0);
+    expect(cuenta[2].antes).toBeCloseTo(cuenta[1].antes * (1 + r.tasaReserva) + r.filas[2].cf, 0);
   });
   it("manda el porcentaje a cada inversión y el resto queda disponible; la cuenta del año cierra", () => {
     const { r, cuenta } = corre({ sobraDestinos: [{ id: "ib", pct: 50 }, { id: "cd", pct: 30 }] }), cf = r.filas[3].cf;
     expect(ent(r, 3, "ib")).toBeCloseTo(cf * 0.5, 0); expect(ent(r, 3, "cd")).toBeCloseTo(cf * 0.3, 0);
     expect(r.sobraUsada[3]).toBeCloseTo(cf * 0.8, 0);
     expect(cuenta[2].flujo).toBeCloseTo(cf * 0.2, 0);                                  // lo que queda disponible ese año
-    expect(cuenta[2].pasa - cuenta[1].pasa * (1 + r.tasaReserva)).toBeCloseTo(cf * 0.2, 0);                  // y eso es lo único que suma al año siguiente
+    expect(cuenta[2].pasa - cuenta[2].antes).toBeCloseTo(cf * 0.2, 0);                  // y eso es lo único que suma al año siguiente
   });
   it("empieza en el año que se le diga: antes, nada se manda", () => {
     const { r, cuenta } = corre({ sobraDestinos: [{ id: "ib", pct: 50 }], sobraDesde: 4 });
