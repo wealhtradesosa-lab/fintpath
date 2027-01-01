@@ -151,7 +151,7 @@ export default function AbonoDeudaModal({ deuda, fm, T, onGuardar, onCerrar }) {
             {abonos.map((a) => (
               <div key={a.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "5px 0", borderBottom: `1px solid ${T.border}`, fontSize: 13 }}>
                 <span style={{ color: T.txt2 }}>{MESES[a.mes - 1]?.l} · {a.pagadoTotal ? tx(`pagaste ${fm(a.pagadoTotal)}${a.incluyeCuota ? " (con la cuota)" : ""} · abono ${fm(a.monto)}`, fm(a.monto)) : fm(a.monto)}{a.saldoDespues === 0 ? tx(" · saldada", " · paid off") : a.efecto === "cuota" ? tx(" · bajó la cuota", " · lower payment") : tx(" · bajó el plazo", " · shorter term")}</span>
-                <button type="button" onClick={() => { confirmar(tx("¿Quitar este abono? El saldo vuelve a como estaba.", "Remove this payment?")).then((ok) => { if (ok) onGuardar(eliminarAbono(deuda, a.id), true); }); }}
+                <button type="button" onClick={() => { confirmar(deuda.pagada === true && !(Number(deuda.pagadaMes) === Number(a.mes) && a.saldoDespues === 0) ? tx("¿Quitar este abono? La deuda sigue marcada como pagada: su saldo queda en $0.", "Remove this payment? The debt stays marked as paid off: its balance stays at $0.") : tx("¿Quitar este abono? El saldo vuelve a como estaba.", "Remove this payment?")).then((ok) => { if (ok) onGuardar(eliminarAbono(deuda, a.id), true); }); }}
                   style={{ background: "none", border: "none", color: T.txt3, fontSize: 12, cursor: "pointer", textDecoration: "underline" }}>{tx("Quitar", "Remove")}</button>
               </div>
             ))}

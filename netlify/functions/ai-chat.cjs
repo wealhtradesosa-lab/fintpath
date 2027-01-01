@@ -36,6 +36,14 @@ const KNOWLEDGE_CO = `
 - Impuesto al patrimonio: aplica si patrimonio líquido > 72,000 UVT (~$3.7B COP). Tarifa 0.5% a 1.5%
 - Dividendos de sociedades nacionales (Arts. 242 y 254-1, Ley 2277/2022): la parte no gravada se suma a la cédula general y paga con la tabla del Art. 241; se descuenta el 19% de lo que exceda 1.090 UVT. La parte gravada (Art. 49 par. 2) paga primero la tarifa de sociedades (35%). Dividendos del exterior: cédula general, con descuento por impuestos pagados afuera
 - Ganancia ocasional (venta activos >2 años): 15%
+- REFORMA: LEY 2646 DE 2026 (Ley de Rescate Económico, sancionada el 24-dic-2026). Lo de arriba rige hasta el año gravable 2026 (la declaración que se presenta en 2027). Desde el AÑO GRAVABLE 2027 (la declaración de 2028):
+  · Tabla Art. 241 (UVT): 0-720: 0% | 720-1090: 9% | 1090-1700: 19% (+33 UVT) | 1700-4100: 28% (+149) | 4100-8670: 33% (+821) | 8670-18970: 35% (+2.329) | 18970-31000: 37% (+5.934) | >31000: 39% (+10.385)
+  · Renta exenta del 25% laboral: tope 630 UVT al año. Tope conjunto Art. 336: 40% y 1.180 UVT. Dependientes: 40 UVT por dependiente (hasta 4), por fuera del tope.
+  · Dividendos de persona natural residente (Art. 242): cédula aparte, 0% hasta 300 UVT y 10% sobre el exceso; se deroga el descuento del Art. 254-1.
+  · Impuesto al patrimonio de personas: derogado desde 2027 (el causado el 1-ene-2026 sí se paga).
+  · Ya no declaran renta las personas con ingresos brutos menores de 1.040 UVT (antes 1.400), si además cumplen los demás topes.
+  · Sociedades: sobretasa de 5 puntos (40% total) en 2027-2028 para renta líquida desde 38.000 UVT; en 2029-2030 depende del PIB.
+  · UVT 2027: $55.673 (Resolución DIAN 000045 del 23-dic-2026).
 - GANANCIA OCASIONAL EN VENTA DE INMUEBLES (verificado 28-oct-2026):
   · Art. 300: activo fijo poseído 2 años o más → GO al 15% (Arts. 313-314, Ley 2277/2022). Menos de 2 años → renta ordinaria (persona natural hasta 39%, sociedad 35%).
   · Costo fiscal: se elige el MAYOR entre (a) Art. 69: compra + mejoras + contribuciones por valorización (+ reajuste Art. 70: 5,81% AG 2025, Decreto 449/2026); (b) Art. 73 SOLO personas naturales: costo de compra × factor de la tabla del Decreto 449/2026 (ej. urbano comprado en 2008 ×4,16; 2010 ×3,12; 2015 ×1,68; 2020 ×1,22); (c) Art. 72: avalúo catastral o autoavalúo del AÑO ANTERIOR a la venta que figure en predial o renta (personas y sociedades). No sirve avalúo de perito ni corregir declaraciones para subir valores. Si el inmueble no está en la renta, la DIAN (Oficio 561/2021) no admite el avalúo.

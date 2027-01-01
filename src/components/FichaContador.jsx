@@ -49,7 +49,7 @@ export default function FichaContador({ titular, ficha, fechaPago, estado, estad
           <div style={F.label}>Total a pagar al declarar en {sig}</div>
           <div style={{ ...F.monoXl, color: C.warn }}>{mm(k.totalAlDeclarar)}</div>
           {fechaPago && <div style={F.caption}>Se paga {fechaPago} de {sig}</div>}
-          {ficha.ahorro > 0 && <div style={{ ...F.caption, color: C.ok, fontWeight: 600, marginTop: 4 }}>Con las estrategias marcadas: {mm(Math.max(0, k.totalAlDeclarar - ficha.ahorro))} (ahorro estimado {mm(ficha.ahorro)})</div>}
+          {ficha.ahorro > 0 && <div style={{ ...F.caption, color: C.ok, fontWeight: 600, marginTop: 4 }}>Ya incluye las estrategias marcadas (ahorro estimado {mm(ficha.ahorro)}){k.sinEstrategias != null ? ` · sin ellas: ${mm(k.sinEstrategias)}` : ""}</div>}
         </div>
         <div style={{ background: C.raised, borderRadius: R.lg, padding: "6px 14px 8px" }}>
           {fila(`Impuesto de renta estimado ${ficha.anoEst}`, k.impuesto, { sub: k.rango ? `Rango probable ${mm(k.rango[0])} – ${mm(k.rango[1])}` : undefined })}

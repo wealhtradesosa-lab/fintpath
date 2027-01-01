@@ -31,14 +31,15 @@ describe("año futuro: interruptores por escenario", () => {
     expect(filas.some((f) => f.nombre === "Mayordomos")).toBe(true);
     expect(filas.some((f) => f.nombre === "Arriendo")).toBe(false);
   });
-  it("render: muestra apagados tachados y lo nuevo en «Nuevos en tus datos de hoy»", () => {
+  it("render: lo apagado se cuenta aparte en su grupo y lo nuevo pregunta si lo sumas", () => {
     // 10-dic-2026: un escenario sin nada tocado ya no se abre solo; este tiene un interruptor guardado.
+    // 29-dic-2026: «Ajusta» va por pasos; lo que no es de un activo está en el paso 3, en grupos que se abren.
     const esc = { id: "e1", nombre: "Mi 2027", año: 2027, cambios: [], activos: { "ing:salario": true }, conocidos: ["ing:salario", "gas:Vivienda:arriendo", "gas:Hogar:mayordomos"] };
-    const html = renderToString(createElement(SimuladorFuturo, { user, escenarios: [esc], onUpdate: () => {}, pasoInicial: "ajustar" }));
-    expect(html).toContain("Mayordomos");
-    expect(html).toContain("apagado en el simulador de hoy");
-    expect(html).toContain("cosa nueva");          // Administración Óscar no estaba al crear el escenario
+    const html = renderToString(createElement(SimuladorFuturo, { user, escenarios: [esc], onUpdate: () => {}, pasoInicial: "ajustar", subInicial: 3 }));
+    expect(html).toContain("Sumar a 2027"); expect(html).toContain("Dejar por fuera"); // Administración Óscar no estaba al crear el escenario
     expect(html).toContain("Administración Óscar");
-    expect(html).toContain("El interruptor dice si cuenta");
+    expect(html).toContain("Apaga el interruptor de lo que no vaya a contar");
+    // Mayordomos está apagado en el simulador de hoy: el grupo de gastos dice que cuenta 1 de 2.
+    expect(html).toContain("1<!-- --> de 2 cuentan");
   });
 });

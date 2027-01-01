@@ -144,6 +144,14 @@ function calcMetrics(inv, deudas, trm, rentaVinculadaMes = 0, gastoVinculadoMes 
 
 // Inversiones que suelen tener plazo (vencen y devuelven el capital).
 const TIPOS_CON_PLAZO = ["Fondo de Inversión", "CDT", "Renta Fija", "Negocio", "Otro"];
+/** 29-dic-2026: lo que se guarda de «¿Piensas venderlo?». Sin venta (o con vencimiento), las claves van vacías. */
+export function ventaParaGuardar(form = {}) {
+  const conPlazo = TIPOS_CON_PLAZO.includes(form.tipo) && form.plazo === "si";
+  const a = parseInt(form.ventaAnio, 10), hoy = new Date().getFullYear();
+  if (conPlazo || form.vende !== "si" || !(a > hoy)) return { ventaAnio: undefined, ventaMes: undefined, ventaPrecio: undefined };
+  const precio = Number(String(form.ventaPrecio || "").replace(/\D/g, "")) || 0;
+  return { ventaAnio: a, ventaMes: undefined, ventaPrecio: precio > 0 ? precio : undefined };
+}
 const MES_CORTO = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 // Qué parte de lo que rinde le llega a la persona: vacío = 100; 0 es 0 (antes `parseFloat(x) || 100` convertía el 0 en 100).
 export const parteRecibe = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? x : 100; };
@@ -516,6 +524,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       costoFiscal: inv.costoFiscal != null ? String(inv.costoFiscal) : "",
       tasa: String(inv.tasa || ""),
       plazo: Number(inv.venceAnio) > 0 ? "si" : "no", venceAnio: inv.venceAnio ? String(inv.venceAnio) : "", venceMes: inv.venceMes ? String(inv.venceMes) : "",
+      vende: Number(inv.ventaAnio) > 0 ? "si" : "no", ventaAnio: inv.ventaAnio ? String(inv.ventaAnio) : "", ventaMes: inv.ventaMes ? String(inv.ventaMes) : "", ventaPrecio: inv.ventaPrecio ? String(inv.ventaPrecio) : "",
       valorizacionPct: inv.valorizacionPct != null ? String(inv.valorizacionPct) : "",
       rentaOrigen: inv.rentaOrigen || "",
       tasaLegacy: !!inv.tasa && !inv.rentaOrigen,
@@ -604,6 +613,8 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       venceAnio: TIPOS_CON_PLAZO.includes(form.tipo) && form.plazo === "si" && parseInt(form.venceAnio, 10) > 0 ? parseInt(form.venceAnio, 10) : undefined,
       aportesPlan: planParaGuardar(form).aportesPlan,
       venceMes: TIPOS_CON_PLAZO.includes(form.tipo) && form.plazo === "si" && parseInt(form.venceAnio, 10) > 0 ? Math.max(1, Math.min(12, parseInt(form.venceMes, 10) || 12)) : undefined,
+      // 29-dic-2026: venta estimada (lib/futuro10.js → vencimientosPatrimonio). Cada escenario la puede cambiar.
+      ...ventaParaGuardar(form),
     };
     // 9-dic-2026 (Codex, PR 205): la plata que le metes este año (con su mes) queda en inv.aportes, como hacía «Le metí más plata».
     {
@@ -1019,6 +1030,24 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                   </>)}
                 </div>
               )}
+              {/* 29-dic-2026 (Santiago: «poder decir en patrimonio cuándo se estima la venta de un activo… y con esa plata pagar
+                  deudas e invertir; los escenarios futuros sí deben poder cambiarlo»). Es lo que esperas hoy: cada escenario de
+                  Próximos 10 años arranca con esta venta y la puede cambiar sin tocar Patrimonio. */}
+              {!(TIPOS_CON_PLAZO.includes(form.tipo) && form.plazo === "si") && (
+                <div style={{gridColumn:"1/-1",background:T.bg3,borderRadius:12,padding:"14px 16px"}}>
+                  <div style={{fontSize:12,fontWeight:700,color:T.txt2,marginBottom:10}}>¿Piensas venderlo?</div>
+                  <div style={{display:"flex",gap:8,marginBottom:form.vende === "si" ? 10 : 0}}>
+                    {[["no","No por ahora"],["si","Sí, estimo venderlo"]].map(([v,l]) => <button key={v} type="button" onClick={() => setForm((p) => ({ ...p, vende: v, ventaAnio: v === "si" ? (p.ventaAnio || String(new Date().getFullYear() + 1)) : p.ventaAnio }))} style={{flex:1,padding:"9px 10px",borderRadius:10,cursor:"pointer",fontSize:13,fontWeight:600,border:"1px solid "+((form.vende||"no")===v?T.green:T.border),background:(form.vende||"no")===v?"rgba(0,200,5,0.1)":"transparent",color:(form.vende||"no")===v?T.green:T.txt2}}>{l}</button>)}
+                  </div>
+                  {form.vende === "si" && (<>
+                    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                      <div style={{flex:1,minWidth:140}}><In l="Año en que lo vendes" value={form.ventaAnio || ""} onChange={(v) => setForm((p) => ({ ...p, ventaAnio: v }))} options={Array.from({ length: 10 }, (_, k) => String(new Date().getFullYear() + 1 + k)).map((y) => ({ v: y, l: y }))} /></div>
+                      <div style={{flex:1,minWidth:140}}><In l="Precio estimado de venta" value={form.ventaPrecio ? Number(String(form.ventaPrecio).replace(/\D/g, "")).toLocaleString("es-CO") : ""} onChange={(v) => setForm((p) => ({ ...p, ventaPrecio: String(v).replace(/\D/g, "") }))} placeholder="Si lo dejas vacío, se usa lo que valga ese año" /></div>
+                    </div>
+                    <div style={{fontSize:12,color:T.txt3,marginTop:6,lineHeight:1.5}}>Es lo que esperas hoy. En <b>Próximos 10 años</b> cada escenario arranca con esta venta: ese año te llega la plata (menos la deuda conectada a este activo, que se paga con la venta) y decides si pagas deudas, compras, construyes o inviertes. En cada escenario puedes cambiar el año o quitar la venta sin tocar Patrimonio. El impuesto de la venta (ganancia ocasional) valídalo con tu contador.</div>
+                  </>)}
+                </div>
+              )}
               <div id="inv-genera" style={{gridColumn:"1/-1",background:T.bg3,borderRadius:12,padding:"14px 16px",border:form._faltaGenera?`1px solid ${T.red}`:undefined}}>
                 {/* 21-oct-2026 — Aquí nace el ingreso del activo (un solo origen).
                     Santiago: "activo Puerto Madero: cuánto vale, cuánto renta, y esa
@@ -1046,7 +1075,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                   {["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo) && <div style={{display:"flex",gap:8,marginBottom:10}}>
                     {[[false,"Una sola renta"],[true,"Varias unidades (casas, apartamentos, locales)"]].map(([v,l]) => <button key={String(v)} type="button" onClick={() => setForm((p) => v ? ({ ...p, unidades: p.unidades || unidadesIniciales(p) }) : ({ ...p, unidades: null }))} style={{flex:1,padding:"8px 10px",borderRadius:10,cursor:"pointer",fontSize:12.5,fontWeight:600,border:`1px solid ${!!form.unidades === v ? T.green : T.border}`,background:!!form.unidades === v ? T.bg2 : "transparent",color:!!form.unidades === v ? T.green : T.txt}}>{l}</button>)}
                   </div>}
-                  {form.unidades ? <UnidadesRenta form={form} setForm={setForm} trm={trm} gastosMes={editId ? (gastoPorActivo[editId] || 0) / 12 : 0} cuotasMes={(deudas || []).filter((d) => d && d.sim !== false && editId && (d.la || d.link) === editId).reduce((t, d) => t + (Number(d.pg ?? d.pago) || 0) * (String(d.moneda || "COP").toUpperCase() === "USD" ? (trm || 0) : 1), 0)} /> : (<>
+                  {form.unidades ? <UnidadesRenta form={form} setForm={setForm} trm={trm} gastosMes={editId ? (gastoPorActivo[editId] || 0) / 12 : 0} cuotasMes={(deudas || []).filter((d) => d && d.sim !== false && d.pagada !== true && editId && (d.la || d.link) === editId).reduce((t, d) => t + (Number(d.pg ?? d.pago) || 0) * (String(d.moneda || "COP").toUpperCase() === "USD" ? (trm || 0) : 1), 0)} /> : (<>
                   <div style={{fontSize:12,fontWeight:600,color:T.txt3,letterSpacing:"0.06em",marginBottom:6}}>¿Cómo lo recibes?</div>
                   <div style={{display:"flex",gap:8,marginBottom:10}}>
                     {[["fijo", ["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo) ? "Arriendo: $ al mes" : "Monto fijo: $ al mes"],["tasa","Rendimiento: % anual sobre el valor"]].map(([v,l]) => <button key={v} type="button" onClick={() => setForm((p) => ({ ...p, modo: v }))} style={{flex:1,padding:"8px 10px",borderRadius:10,cursor:"pointer",fontSize:12,fontWeight:600,border:`1px solid ${(form.modo||"fijo")===v?T.blue:T.border}`,background:(form.modo||"fijo")===v?"rgba(59,130,246,0.12)":"transparent",color:(form.modo||"fijo")===v?T.blue:T.txt2}}>{l}</button>)}
@@ -1141,7 +1170,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                     const renta = (parseFloat(form.renta) || 0) * fx(form.modo === "tasa" ? form.moneda : form.rentaMoneda) + otrosOk.reduce((t, x) => t + montoPromedioMensual(x) * fx(x.moneda), 0);
                     if (!(renta > 0)) return null;
                     const gastos = (gastoPorActivo[editId] || 0) / 12;
-                    const cuotas = (deudas || []).filter((d) => d && d.sim !== false && (d.la || d.link) === editId).reduce((t, d) => t + (Number(d.pg ?? d.pago) || 0) * fx(d.moneda), 0);
+                    const cuotas = (deudas || []).filter((d) => d && d.sim !== false && d.pagada !== true && (d.la || d.link) === editId).reduce((t, d) => t + (Number(d.pg ?? d.pago) || 0) * fx(d.moneda), 0);
                     const queda = renta - gastos - cuotas;
                     const fm = (v) => "$" + Math.round(v).toLocaleString("es-CO");
                     const fila = (l, v, c) => <div style={{display:"flex",justifyContent:"space-between",gap:8}}><span style={{color:T.txt2}}>{l}</span><span style={{color:c||T.txt,fontVariantNumeric:"tabular-nums"}}>{v}</span></div>;

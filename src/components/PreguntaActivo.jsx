@@ -23,13 +23,20 @@ export default function PreguntaActivo({ tipo = "gasto", activos = [], activoId 
   const nom = (id) => { const a = lista.find((q) => activoConId(q) && String(q.id) === String(id)); return a ? (a.n || a.nombre || tx("Activo sin nombre", "Unnamed asset")) : ""; };
   const cambia = (patch) => { if (onChange) onChange(patch); setOtro(false); setSel(""); };
 
+  // 29-dic-2026 (Santiago: «¿esto aplica para nóminas?… que la plataforma lo explique bien»). Sí aplica: el
+  // mayordomo de una finca o el portero de un edificio trabajan para un activo. Con nómina la pregunta se dice así.
+  const esNomina = tipo === "gasto" && categoria === "Nómina";
+  const NO = esNomina ? tx("No pertenece a un activo", "Doesn't belong to an asset") : tx("No, es independiente", "No, it's independent");
   const TITULO = {
-    gasto: tx("¿Es de alguno de tus activos?", "Does it belong to one of your assets?"),
+    gasto: esNomina ? tx("¿Esta nómina pertenece a un activo? Por ejemplo, un local, una bodega o una finca", "Does this payroll belong to an asset? For example, a shop, a warehouse or a farm") : tx("¿Es de alguno de tus activos?", "Does it belong to one of your assets?"),
     ingreso: esArriendo ? tx("¿De qué propiedad sale?", "Which property does it come from?") : tx("¿Sale de alguno de tus activos?", "Does it come from one of your assets?"),
     deuda: tx("¿Es la deuda de alguno de tus activos?", "Is this the debt of one of your assets?"),
   }[tipo];
   const PARA = {
-    gasto: tx("Así sabes cuánto te deja cada activo al mes: su renta menos lo que cuesta mantenerlo.", "This way you see what each asset leaves you per month: its income minus what it costs to keep."),
+    gasto: esNomina
+      ? tx("Como el mayordomo de una finca o el celador de una bodega. Si ese activo genera ingresos (arriendo, cosechas, ganado), el salario se resta de lo que te deja y de su renta en la declaración. Si no genera ingresos, ves cuánto te cuesta tenerlo al año. Y si algún día lo vendes, el salario deja de contar en tus proyecciones. Si el empleado trabaja para ti en general (empleada del hogar, oficina), elige «No pertenece a un activo».",
+          "For example, the caretaker of a farm or a building's doorman. If you connect it, its cost is subtracted from what that asset leaves you, and if you ever sell the asset the salary stops counting in your projections. If they work for you in general, you don't need to connect it.")
+      : tx("Así sabes cuánto te deja cada activo al mes: su renta menos lo que cuesta mantenerlo.", "This way you see what each asset leaves you per month: its income minus what it costs to keep."),
     ingreso: tx("Así ves cuánto renta cada activo y cuáles no te están pagando nada.", "This way you see what each asset earns and which ones pay you nothing."),
     deuda: tx("Así ves cuánto del activo es tuyo y cuánto es del banco.", "This way you see how much of the asset is yours and how much is the lender's."),
   }[tipo];
@@ -72,7 +79,7 @@ export default function PreguntaActivo({ tipo = "gasto", activos = [], activoId 
   if (sinActivo) {
     return (
       <div style={caja} data-pregunta-activo="independiente">
-        <div style={{ fontSize: 13, color: c.txt }}>{tx("Marcaste que es independiente: no sale de ningún activo.", "You marked it as independent: it doesn't belong to any asset.")} <button type="button" style={lnk} onClick={() => cambia(respuestaActivo.deshacer())}>{tx("Deshacer", "Undo")}</button></div>
+        <div style={{ fontSize: 13, color: c.txt }}>{esNomina ? tx("Marcaste que esta nómina no pertenece a un activo: su costo cuenta en tus gastos generales.", "You marked that this payroll doesn't belong to an asset: the cost counts in your general expenses.") : tx("Marcaste que es independiente: no sale de ningún activo.", "You marked it as independent: it doesn't belong to any asset.")} <button type="button" style={lnk} onClick={() => cambia(respuestaActivo.deshacer())}>{tx("Deshacer", "Undo")}</button></div>
       </div>
     );
   }
@@ -87,13 +94,13 @@ export default function PreguntaActivo({ tipo = "gasto", activos = [], activoId 
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
           {onCrearActivo ? <button type="button" style={btn(false)} onClick={onCrearActivo}>{tx("Crear activo", "Create asset")}</button> : null}
-          <button type="button" style={btn(false)} onClick={() => cambia(respuestaActivo.independiente())}>{tx("No, es independiente", "No, it's independent")}</button>
+          <button type="button" style={btn(false)} onClick={() => cambia(respuestaActivo.independiente())}>{NO}</button>
         </div>
       </div>
     );
   }
   // 4) Sin responder. Si suena a algo de un activo (o es un arriendo) la pregunta va completa; si no, discreta.
-  const destacada = sug.parece || esArriendo || (tipo === "deuda" && !!sug.activoId);
+  const destacada = esNomina || sug.parece || esArriendo || (tipo === "deuda" && !!sug.activoId);
   const sugerido = sug.activoId && nom(sug.activoId) ? sug.activoId : "";
   return (
     <div style={destacada ? { ...caja, borderColor: c.am } : { ...caja, background: "transparent", padding: "8px 14px" }} data-pregunta-activo={destacada ? "pregunta" : "discreta"}>
@@ -104,7 +111,7 @@ export default function PreguntaActivo({ tipo = "gasto", activos = [], activoId 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8, alignItems: "center" }}>
         {sugerido ? <button type="button" style={btn(true)} onClick={() => cambia(respuestaActivo.conectar(sugerido))}>{tx(`Sí, es de «${nom(sugerido)}»`, `Yes, it's "${nom(sugerido)}"`)}</button> : null}
         {!otro ? <button type="button" style={btn(false)} onClick={() => setOtro(true)}>{sugerido ? tx("Es de otro activo", "It's another asset") : tx("Elegir el activo", "Pick the asset")}</button> : null}
-        <button type="button" style={btn(false)} onClick={() => cambia(respuestaActivo.independiente())}>{tx("No, es independiente", "No, it's independent")}</button>
+        <button type="button" style={btn(false)} onClick={() => cambia(respuestaActivo.independiente())}>{NO}</button>
       </div>
       {otro ? <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
         {select(sel, setSel)}

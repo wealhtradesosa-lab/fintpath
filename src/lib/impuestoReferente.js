@@ -17,9 +17,10 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { estimarImpuesto } from "./taxCO.js";
+import { fijarAhora } from "./flowHelpers.js";
 import { esUS } from "./region.js";
 import { estimarImpuestoUS } from "./impuestoUS.js";
-import { ultimaDeclaracion, declaracionesOrdenadas, estimarDesdeDeclaracion, calculosGODelTitular, impuestoDeclarado, retencionDeclarada, lista2026DesdeIngresos, listaVigente, saldoDeclarado, opcionesCostos } from "./rentaDesdeDeclaracion.js";
+import { ultimaDeclaracion, declaracionesOrdenadas, estimarDesdeDeclaracion, calculosGODelTitular, impuestoDeclarado, retencionDeclarada, lista2026DesdeIngresos, listaVigente, saldoDeclarado, opcionesCostos, aplicarEstrategias } from "./rentaDesdeDeclaracion.js";
 
 const num = (v) => Number(v) || 0;
 const bruto = (d) => (d?.impBruto != null ? num(d.impBruto) : num(d?.impuesto));
@@ -62,15 +63,24 @@ export function calibracionReferente(u, { modo = "actual", hoy = new Date() } = 
     if (!e) continue;
     // El pago al declarar sí lleva la ganancia ocasional (se paga en la misma declaración):
     // mismo número que «Te toca pagar» de la Calculadora.
+    // 25-dic-2026 (Santiago, Lagoon: «la proyección del 2027 sigue considerando el impuesto sin los ahorros de gastos»).
+    // Antes se usaba la lista GUARDADA tal cual: si era de antes de armarla desde Mi dinero (renglones sin su ingreso ni su
+    // activo), los gastos unidos a cada activo no restaban y las cuotas de mayo y julio salían sin ese ahorro, aunque la
+    // Calculadora sí lo mostraba. Ahora se rearma igual que la Calculadora; la única diferencia es la ganancia ocasional.
     const respTodo = { ...(u?.estimadoRenta?.[o.id] || {}) };
-    if (respTodo.lista2026 == null && resp.lista2026) respTodo.lista2026 = resp.lista2026;
+    { const l = listaVigente(u, o, respTodo); if (l) respTodo.lista2026 = l; }
     let eTodo = e; try { eTodo = estimarDesdeDeclaracion(o, respTodo, { ...gos, ...opcionesCostos(u, respTodo, o) }) || e; } catch { /* sin GO */ }
+    // 25-dic-2026: las estrategias marcadas «Lo voy a hacer» en la Calculadora (sección «Oportunidades para pagar menos»)
+    // bajan el impuesto, las cuotas de la declaración y el anticipo en el Año entrante y el flujo de caja.
+    let ce = e, ceTodo = eTodo;
+    try { ce = aplicarEstrategias(o, e, resp.estr); ceTodo = aplicarEstrategias(o, eTodo, respTodo.estr); } catch { /* sin estrategias */ }
     // Si el motor casi no ve ingresos de este titular, no sirve como base de escala: valor absoluto.
     cal[o.name] = {
-      ownerId: o.id, type: o.type || (e.nat ? "natural" : "juridica"), renta: e.renta, ret: e.ret, ano: e.anoEst,
+      ownerId: o.id, type: o.type || (e.nat ? "natural" : "juridica"), renta: ce.renta, ret: e.ret, ano: e.anoEst,
       // Lo que se paga al presentar la declaración de e.anoEst (en e.anoEst + 1): saldo + anticipo del año siguiente.
-      saldo: eTodo.saldo, anticipoSiguiente: eTodo.anticipoSiguiente, totalAlDeclarar: eTodo.totalAlDeclarar, anoDeclaracion: e.anoEst,
-      fImp: mb > e.renta * 0.05 ? e.renta / mb : null,
+      saldo: ceTodo.saldo, anticipoSiguiente: ceTodo.anticipoSiguiente, totalAlDeclarar: ceTodo.totalAlDeclarar, anoDeclaracion: e.anoEst,
+      ahorroEstrategias: ce.ahorroEstrategias || 0, totalSinEstrategias: eTodo.totalAlDeclarar,
+      fImp: mb > ce.renta * 0.05 ? ce.renta / mb : null,
       // 14-dic-2026 (Santiago: «10 MM al mes de impuestos… yo no pago cada mes»). La retención del año que viene sale del
       // motor, ingreso por ingreso (salario por franjas, arriendo 3,5 %, intereses 7 % o la tasa del ingreso). Escalarla con
       // la de la calculadora arrastraba la proporción de la última declaración (un salario de 2025 mucho más alto).
@@ -116,6 +126,18 @@ export function estimarImpuestoReferente(u, cal) {
   if (esUS()) return estimarImpuestoUS(u);
   const est = estimarImpuesto(u);
   return aplicarReferente(est, cal || u?._calRef || calibracionReferente(u));
+}
+
+/**
+ * 31-dic-2026. El impuesto «de hoy» con el que se comparan los escenarios de Próximos 10 años cuando son de un año anterior
+ * (lib/anioEscenarios.js): el que se calculaba al cierre de ese año, con los ingresos que contaban ese año y la declaración
+ * que había entonces. Si se comparara el impuesto de hoy (con los ingresos de este año) contra un escenario que se lee desde
+ * el año pasado, la diferencia entre los dos años se tomaría por un ajuste y se le sumaría a todos los años del escenario.
+ */
+export function impuestoReferenteAlCierre(u, anio) {
+  const antes = fijarAhora({ año: anio, mes: 12 });
+  try { return estimarImpuestoReferente(u, calibracionReferente(u, { modo: "actual", hoy: new Date(anio, 11, 31, 12) })); }
+  finally { fijarAhora(antes); }
 }
 
 // ─── En qué mes se paga ───────────────────────────────────────────────────

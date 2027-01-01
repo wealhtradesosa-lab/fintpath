@@ -1,4 +1,5 @@
 import { esUS } from "./region.js";
+import { costoNomina, nominaActiva } from "./nomina.js";
 // ═══════════════════════════════════════════════════════════════════════════
 // flowHelpers.js — Motor de flujo de caja con frecuencia y estado por año
 //
@@ -106,7 +107,7 @@ export const getMonto = (item) => {
 };
 
 // Obtiene la frecuencia con default "mensual" (retrocompat con items viejos)
-export const getFrecuencia = (item) => item?.frecuencia || "mensual";
+export const getFrecuencia = (item) => (nominaActiva(item?.nomina) ? "variable" : item?.frecuencia || "mensual");
 
 // Obtiene el mes de pago con default enero
 export const getMesPago = (item) => Number(item?.mesPago) || 1;
@@ -178,7 +179,11 @@ export const mesesActivosDelAño = (item) => {
 // Cada posición es el monto del mes correspondiente (índice 0 = enero, 11 = diciembre).
 // Ej: [15M, 15M, 8M, 8M, 40M, 15M, 15M, 40M, 8M, 8M, 15M, 15M] → variable
 // Retrocompat: si no existe, retorna array de 12 ceros.
-export const getMontosMensuales = (item) => {
+// 29-dic-2026: un gasto de nómina (item.nomina, lib/nomina.js) calcula sus 12 montos
+// con el salario mínimo y el auxilio del año: salario + aportes cada mes, primas en
+// junio y diciembre y la liquidación que escribió el usuario en su mes.
+export const getMontosMensuales = (item, año) => {
+  if (nominaActiva(item?.nomina)) return costoNomina(item.nomina, año ?? getMesActual().año).montos;
   if (Array.isArray(item?.montosMensuales) && item.montosMensuales.length === 12) {
     return item.montosMensuales.map(v => Number(v) || 0);
   }
@@ -428,7 +433,7 @@ function montoDelMesBase(item, año, mes) {
   if (freq === "variable") {
     const { desde, hasta } = getRangoMeses(item);
     if (mes < desde || mes > hasta) return 0;
-    const montos = getMontosMensuales(item);
+    const montos = getMontosMensuales(item, año);
     return montos[mes - 1] || 0;
   }
 
@@ -474,7 +479,18 @@ function montoDelMesBase(item, año, mes) {
  * Obtiene el mes actual (1-12) y el año actual.
  * Wrapper util para consistencia.
  */
+// 31-dic-2026: los escenarios de Próximos 10 años se leen con su año base (lib/futuro10.js → conHoyDeEscenarios). Mientras se
+// calcula un escenario de un año anterior, «hoy» para estos promedios es diciembre de ese año; al terminar el cálculo vuelve a
+// ser la fecha de verdad. Nadie más debe usar esto: el resto de la app siempre trabaja con la fecha real.
+let _ahoraFija = null;
+/** Fija «hoy» ({ año, mes }) o lo suelta (null). Devuelve lo que había, para dejarlo como estaba al terminar. */
+export function fijarAhora(v) {
+  const antes = _ahoraFija;
+  _ahoraFija = v && Number(v.año) > 2000 ? { año: Math.round(Number(v.año)), mes: Math.min(12, Math.max(1, Math.round(Number(v.mes)) || 12)) } : null;
+  return antes;
+}
 export function getMesActual() {
+  if (_ahoraFija) return { ..._ahoraFija };
   const now = new Date();
   return { año: now.getFullYear(), mes: now.getMonth() + 1 };
 }

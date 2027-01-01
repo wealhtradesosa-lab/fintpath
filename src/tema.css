@@ -124,12 +124,40 @@ html[data-tema="claro"] .fp-app { --fp-azul: #1d5fd6; --inf-dorado-tx: #7d6218; 
 .fp-range::-moz-range-track { background: transparent; }
 .fp-range:focus-visible { box-shadow: 0 0 0 3px rgba(var(--fp-ink), 0.18); }
 
+/* ═══ 29-dic-2026 · Año entrante, «Tu capital mes a mes» (AjustaAnio.jsx → TablaCapital) ═══
+   En pantalla ancha cada movimiento va en una línea: mes · qué pasa · monto · cuánto te queda.
+   En el celular (más abajo): el mes y el monto arriba, y lo demás debajo. */
+.fp-capital-fila { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto 190px; column-gap: 12px; align-items: baseline; }
+.fp-capital-fila > .fp-cf-queda { text-align: right; }
+/* «Cambiar» y «Quitar» de una decisión van debajo de su frase, alineados con ella (96 px del mes + 12 de separación). */
+.fp-cf-acc { padding-left: 108px; }
+/* 29-dic-2026 (Santiago: «uno no sabe que es botón»). En los pasos del Año entrante todo botón responde: se aclara al pasar
+   el cursor (un velo del color de la tinta, sirve en claro y en oscuro) y muestra un borde al enfocarlo con el teclado. */
+.fp-ajusta button:not(:disabled):hover { box-shadow: inset 0 0 0 999px rgba(var(--fp-ink), 0.08); }
+.fp-ajusta button:not(:disabled):active { transform: translateY(1px); }
+.fp-ajusta button:focus-visible { outline: 2px solid var(--fp-txt); outline-offset: 2px; }
+/* Los cuatro pasos del Año entrante van como pestañas con una raya debajo: sin esquinas redondeadas. */
+.fp-paso-pestana { border-radius: 0; }
+
 /* ═══ 5-nov-2026 · Auditoría móvil (Santiago: "auditoría completa de que el sitio esté bien
    diagramado para celular") ═══ */
 @media (max-width: 640px) {
   /* Encabezados de sección: los botones van debajo del título, no al lado (el título y el
      resumen quedaban en una columna angosta, una palabra por línea). */
   .fp-ph { grid-template-columns: 1fr !important; gap: 14px !important; align-items: start !important; }
+  /* 29-dic-2026: detalle que solo cabe en pantallas anchas (p. ej. «frente a hoy» en la tira de abajo del Año entrante). */
+  .fp-solo-ancho { display: none !important; }
+  .fp-capital-fila { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "mes monto" "txt txt" "queda queda"; row-gap: 2px; }
+  .fp-capital-fila > .fp-cf-mes { grid-area: mes; }
+  .fp-capital-fila > .fp-cf-monto { grid-area: monto; }
+  .fp-capital-fila > .fp-cf-txt { grid-area: txt; }
+  .fp-capital-fila > .fp-cf-queda { grid-area: queda; text-align: left; }
+  .fp-cf-acc { padding-left: 0; }
+  /* Filas de botones del Año entrante (las tres decisiones con el capital, «Agregar…», «Volver / Seguir»): en el celular,
+     uno debajo del otro y a todo el ancho, en el mismo orden. En «Volver / Seguir» el principal (el último del HTML) va primero. */
+  .fp-fila-botones { flex-direction: column !important; align-items: stretch !important; }
+  .fp-fila-botones.fp-principal-primero { flex-direction: column-reverse !important; }
+  .fp-fila-botones > span:empty { display: none; }
   /* Tablas de Ingresos, Gastos y Deudas: el nombre queda fijo a la izquierda y se ocultan
      las columnas de clasificación, para que el monto se vea sin deslizar. */
   .fp-tm th:first-child, .fp-tm td:first-child:not([colspan]) { position: sticky; left: 0; z-index: 1; background: var(--fp-card); }

@@ -1,7 +1,11 @@
 // Orden Art. 206-10 ET (spec Tributario 24-oct-2026): la base del 25 % se toma
 // después de INCRNGO, deducciones, PV/AFC exentas (30 % / 3.800 UVT) y cesantías
 // exentas (206-4); todo bajo el tope Art. 336 (40 % / 1.340 UVT).
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+// 31-dic-2026: estas pruebas tienen las cifras de 2026 y el año sale de la fecha; se fija a mediados de 2026 para que
+// no cambien el 1 de enero (igual que us-tax-2026.test.js).
+vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-06-15T12:00:00")); });
 import { estimarImpuesto, DEFAULT_AG, uvtForYear } from "../../src/lib/taxCO.js";
 import { AG_RECOS, UVT_RECOS, generarRecomendacionesEstrategicas, ahorroAporteTaxCO, ETIQUETA_AG_RECOS, NOTA_FIJA_PV_AFC } from "../../src/lib/recomendacionesEstrategicas.js";
 import { adapterOwnerPlan, ahorroPvAfc, saldoResumen, etiquetaAG, topePvAfcAnual, AG_PROYECCION, topeMedicinaMensual } from "../../src/lib/ownerPlanAdapter.js";

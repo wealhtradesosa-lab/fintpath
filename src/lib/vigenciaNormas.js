@@ -13,9 +13,10 @@
 import { UVT_BY_AG } from "./taxCO.js";
 import { TABLA_ART73_AG, ULTIMO_AG_ART70, NORMA_GO_VERIFICADA } from "./normaGananciaOcasional.js";
 import { US_TAX_YEAR, US_MAX_TAX_YEAR } from "./jurisdictions/usStateTax.js";
+import { SMMLV_POR_AÑO, AUXILIO_TRANSPORTE_POR_AÑO } from "./nomina.js";
 
 /** Fecha de la última revisión completa de normas nuevas (la mueve el revisor semanal). */
-export const ULTIMA_REVISION_NORMATIVA = "2026-11-30";
+export const ULTIMA_REVISION_NORMATIVA = "2026-12-29";
 
 const d = (s) => new Date(s + "T12:00:00");
 
@@ -32,6 +33,17 @@ export function normasPendientes(hoy = new Date()) {
   } else if (maxUvt < y + 1 && hoy >= d(`${y}-12-10`)) {
     out.push({ id: "uvt", gravedad: "media", titulo: `Falta la UVT ${y + 1}`,
       detalle: "La DIAN la publica en noviembre o diciembre. Cárgala antes del 1 de enero." });
+  }
+
+  // 29-dic-2026: salario mínimo y auxilio de transporte (nómina, lib/nomina.js). Salen por
+  // decreto a fines de diciembre; el del año en curso es obligatorio.
+  const maxSmmlv = Math.min(...[SMMLV_POR_AÑO, AUXILIO_TRANSPORTE_POR_AÑO].map((t) => Math.max(...Object.keys(t).map(Number))));
+  if (maxSmmlv < y) {
+    out.push({ id: "smmlv", gravedad: "alta", titulo: `Falta el salario mínimo ${y}`,
+      detalle: `La nómina calcula con el de ${maxSmmlv}. Cárgalo con el auxilio de transporte en SMMLV_POR_AÑO y AUXILIO_TRANSPORTE_POR_AÑO (src/lib/nomina.js).` });
+  } else if (maxSmmlv < y + 1 && hoy >= d(`${y}-12-26`)) {
+    out.push({ id: "smmlv", gravedad: "media", titulo: `Falta el salario mínimo ${y + 1}`,
+      detalle: "El Gobierno lo decreta a fines de diciembre. Cárgalo con el auxilio de transporte antes del 1 de enero." });
   }
 
   // Reajuste Art. 70 y factores Art. 73 del año gravable anterior: salen entre febrero y mayo.
@@ -71,4 +83,5 @@ export const RESUMEN_VIGENCIA = () => ({
   gananciaOcasionalVerificada: NORMA_GO_VERIFICADA,
   irsAñoFiscal: US_TAX_YEAR,
   irsCargadoHasta: US_MAX_TAX_YEAR,
+  salarioMinimoHasta: Math.max(...Object.keys(SMMLV_POR_AÑO).map(Number)),
 });

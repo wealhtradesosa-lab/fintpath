@@ -767,6 +767,7 @@ export async function exportResumenContadorPDF({ titular, e, cambios = [], estra
 
     autoTable(doc, { ...tableStyle, startY: y, head: [[pdfTxt(`Estimado ${e.anoEst}`), ""]], body: [
       ["Impuesto estimado (rango +/-10%)", `${MMpdf(e.total)} (${MMpdf(e.rango[0])} - ${MMpdf(e.rango[1])})`],
+      ...(e.ahorroEstrategias > 0 ? [["Incluye estrategias marcadas (ahorro)", "-" + MMpdf(e.ahorroEstrategias)]] : []),
       ["Retenciones estimadas", MMpdf(e.ret)], ["Anticipo ya pagado", MMpdf(e.antPagado)], ["Saldo del impuesto", MMpdf(e.saldo)],
       [pdfTxt(`Anticipo ${e.anoEst + 1} (Art. 807, ${Math.round(e.pctA * 100)}%)`), MMpdf(e.anticipoSiguiente)], ["Total a pagar al declarar", MMpdf(e.totalAlDeclarar)],
     ].map(([a, b]) => [pdfTxt(a), pdfTxt(b)]), columnStyles: { 1: { halign: "right" } } });
