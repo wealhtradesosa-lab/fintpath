@@ -13,6 +13,7 @@ import { confirmar } from "../lib/dialogos.js";
 // ═══════════════════════════════════════════════════════════════════════════
 import { tamanoCifra } from "../lib/infografia.js";
 import { anioCal, rendimientoSinAhorro, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
+import { conAnioBaseF10 } from "../lib/anioEscenarios.js";
 import { useMemo, useState } from "react";
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
 import { ChartTooltip } from "../lib/chartTheme.jsx";
@@ -30,7 +31,10 @@ const eje = { tick: { fill: INF.tx2, fontSize: 12 }, axisLine: { stroke: INF.eje
 const grid = { strokeDasharray: "0", stroke: INF.grid, vertical: false };
 const th = { textAlign: "right", fontWeight: 600, color: INF.tx2, padding: "6px 8px", borderBottom: `1px solid ${INF.linea}`, whiteSpace: "nowrap" };
 const td = { textAlign: "right", padding: "6px 8px", borderBottom: `1px solid ${INF.linea}`, color: INF.tx, whiteSpace: "nowrap" };
-const anioTxt = (a) => (a === 0 ? tx("Hoy", "Today") : String(anioCal(a)));
+// 1-ene-2027: cada escenario corre en sus propios 10 años. `anio1` es el año 1 de los planes que se comparan (todos del mismo
+// período); sin él, el de la sección (anioCal).
+const anioDe = (anio1) => (t) => (anio1 ? anio1 + Math.round(Number(t) || 1) - 1 : anioCal(t));
+const anioTxtDe = (anio1) => (a) => (a === 0 ? tx("Hoy", "Today") : String(anioDe(anio1)(a)));
 
 /** Métricas de un plan para comparar. */
 function medir(r, inflacionPct) {
@@ -83,11 +87,11 @@ function reparto(planes, cuando = "fin") {
   return { orden, grupos, porPlan, totales, fotos };
 }
 
-export function Reparto({ m }) {
+export function Reparto({ m, anio1 = null }) {
   const [sel, setSel] = useState(null);
   const [cuando, setCuando] = useState("fin");
   const { orden, grupos, porPlan, totales, fotos } = useMemo(() => reparto(m, cuando), [m, cuando]);
-  const A = anioCal(10), A1 = anioCal(1);
+  const A = anioDe(anio1)(10), A1 = anioDe(anio1)(1);
   const enHoy = esUS() ? tx("en dólares de hoy", "in today's dollars") : tx("en pesos de hoy", "in today's pesos");
   return (
     <div style={card}>
@@ -122,8 +126,10 @@ export function Reparto({ m }) {
   );
 }
 
-export default function PlanComparador({ planes, inflacionPct = inflacionDefaultPct(), onVer, onRecomendar, onEditar, onBorrar, onGuardarBorrador, onDescartarBorrador }) {
+export default function PlanComparador({ planes, inflacionPct = inflacionDefaultPct(), onVer, onRecomendar, onEditar, onBorrar, onGuardarBorrador, onDescartarBorrador, anio1 = null }) {
   const [modo, setModo] = useState("nominal");
+  const anio = anioDe(anio1), anioTxt = anioTxtDe(anio1);
+  const conSusAnios = (fn) => (anio1 ? conAnioBaseF10(anio1, fn) : fn());
   const m = useMemo(() => planes.map((p, i) => ({ ...p, color: p.esHoy ? INF.gris : INF.serie[i % INF.serie.length], k: "p" + i, med: medir(p.r, inflacionPct) })), [planes, inflacionPct]);
   const d = (f) => (modo === "real" ? f.deflactor || 1 : 1);
   const curvas = (m[0]?.r.filas || []).map((_, i) => { const row = { anio: anioTxt(i) }; m.forEach((p) => { const f = p.r.filas[i]; if (f) row[p.k] = f.patrimonio / d(f); }); return row; });
@@ -149,10 +155,10 @@ export default function PlanComparador({ planes, inflacionPct = inflacionDefault
             {p.recomendado && <span style={{ position: "absolute", top: -10, left: "50%", transform: "translateX(-50%)", background: INF.teja, color: INF.sobreColor, fontSize: 12, fontWeight: 600, borderRadius: 999, padding: "1px 10px", whiteSpace: "nowrap" }}>{tx("Recomendado", "Recommended")}</span>}
             <div style={{ fontSize: 12, color: INF.tx2, letterSpacing: 0.6 }}>{p.esHoy ? tx("Punto de partida", "Starting point") : `${tx("Escenario", "Scenario")} ${letra}`}</div>
             <div style={{ fontSize: 16, fontWeight: 600, margin: "2px 0 4px" }}>{p.nombre}</div>
-            <div style={{ fontSize: 12, color: INF.tx2, lineHeight: 1.45, flex: 1 }}>{p.esHoy ? tx("Sin vender ni invertir en nada nuevo", "No selling and no new investments") : p.descripcion || resumenEscenario(p.r)}</div>
+            <div style={{ fontSize: 12, color: INF.tx2, lineHeight: 1.45, flex: 1 }}>{p.esHoy ? tx("Sin vender ni invertir en nada nuevo", "No selling and no new investments") : p.descripcion || conSusAnios(() => resumenEscenario(p.r))}</div>
             <div style={{ containerType: "inline-size", marginTop: 10 }}><div data-testid="f10-comp-fin" style={{ fontSize: tamanoCifra(fmM(patrimonioFinalHoy(p.r)), 22), whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", letterSpacing: "-0.01em" }}>{fmM(patrimonioFinalHoy(p.r))}</div></div>
             <div style={{ fontSize: 11.5, color: INF.tx2 }}>{esUS() ? tx(`en dólares de hoy (inflación ${fmPct(inflacionDe(p.r), 1)} al año)`, `in today's dollars (${fmPct(inflacionDe(p.r), 1)} yearly inflation)`) : tx(`en pesos de hoy (inflación ${fmPct(inflacionDe(p.r), 1)} al año)`, `in today's pesos (${fmPct(inflacionDe(p.r), 1)} yearly inflation)`)}</div>
-            <div style={{ fontSize: 12, color: p.med.real != null && p.med.real >= 0 ? INF.txOk : INF.txBad }}>{anioCal(10)} · {p.med.real == null ? "—" : `${p.med.real >= 0 ? "+" : ""}${fmPct(p.med.real, 1)} ${tx("real al año, sin tu ahorro", "real a year, excluding savings")}`}</div>
+            <div style={{ fontSize: 12, color: p.med.real != null && p.med.real >= 0 ? INF.txOk : INF.txBad }}>{anio(10)} · {p.med.real == null ? "—" : `${p.med.real >= 0 ? "+" : ""}${fmPct(p.med.real, 1)} ${tx("real al año, sin tu ahorro", "real a year, excluding savings")}`}</div>
             {!p.esHoy && p.id && onRecomendar && <button onClick={(e) => { e.stopPropagation(); onRecomendar(p.id); }} style={{ marginTop: 8, alignSelf: "flex-start", background: "none", border: `1px solid ${INF.linea}`, borderRadius: 999, color: p.recomendado ? INF.txTeja : INF.tx2, fontSize: 12, padding: "2px 8px", cursor: "pointer" }}>{p.recomendado ? tx("Recomendado", "Recommended") : tx("Marcar como recomendado", "Mark as recommended")}</button>}
             {/* 24-oct-2026 (Santiago: "cada tarjeta debería tener su borrar, editar"). */}
             {!p.esHoy && (p.id ? (onEditar || onBorrar) : (onGuardarBorrador || onDescartarBorrador)) && <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
@@ -181,11 +187,11 @@ export default function PlanComparador({ planes, inflacionPct = inflacionDefault
       </div>
 
 
-      <Reparto m={m} />
+      <Reparto m={m} anio1={anio1} />
 
       <div style={card}>
         <h3 style={h3}>{tx("Tus escenarios en cinco números", "Your scenarios in five numbers")}</h3>
-        <p style={lead}>{tx(`Al mes, en ${anioCal(1)}. «Crece invertido» es lo que producen las inversiones que no recibes (se reinvierte); «Produce en total» suma la renta que llega y lo que crece.`, `Per month, in ${anioCal(1)}. "Grows invested" is what investments earn that you don't receive (it's reinvested); "Total earned" adds the income you receive and what grows.`)}</p>
+        <p style={lead}>{tx(`Al mes, en ${anio(1)}. «Crece invertido» es lo que producen las inversiones que no recibes (se reinvierte); «Produce en total» suma la renta que llega y lo que crece.`, `Per month, in ${anio(1)}. "Grows invested" is what investments earn that you don't receive (it's reinvested); "Total earned" adds the income you receive and what grows.`)}</p>
         <div style={{ overflowX: "auto" }}><div style={{ minWidth: 560 }}><ResponsiveContainer width="100%" height={280}>
           <BarChart data={seis} margin={{ top: 10, right: 6, left: 6, bottom: 0 }}>
             <CartesianGrid {...grid} />
