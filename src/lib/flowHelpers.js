@@ -150,7 +150,9 @@ export const getRangoMeses = (item) => ({
 // mayo. Lo que se descarta son los meses de antes de empezar y de después de
 // terminar, que no movieron nada porque el concepto no existía.
 export const rangoEfectivo = (item) => {
-  const declarado = getRangoMeses(item);
+  // 1-ene-2027: si tiene fecha de fin este año (finAnio/finMes), el tramo termina ahí.
+  const fin = ultimoMesPorFin(item, getMesActual().año), d0 = getRangoMeses(item);
+  const declarado = fin < 12 ? { desde: d0.desde, hasta: Math.min(d0.hasta, fin) } : d0;
   if (getFrecuencia(item) !== "variable") return declarado;
   const montos = getMontosMensuales(item);
   let primero = null, ultimo = null;
@@ -172,7 +174,8 @@ export const mesesActivosDelAño = (item) => {
   const freq = getFrecuencia(item);
   if (freq !== "mensual") return null; // solo aplica a mensuales
   const { desde, hasta } = getRangoMeses(item);
-  return Math.max(0, hasta - desde + 1);
+  // 1-ene-2027: si tiene fecha de fin este año, los meses después del fin no cuentan.
+  return Math.max(0, Math.min(hasta, ultimoMesPorFin(item, getMesActual().año)) - desde + 1);
 };
 
 // Obtiene el array de 12 montos mensuales para frecuencia "variable".
@@ -306,7 +309,23 @@ export function labelVigenciaBadge(item) {
  */
 export function fueraDeAnios(item, año) {
   const d = Number(item && item.desdeAnio) || 0, h = Number(item && item.hastaAnio) || 0;
-  return (d > 0 && año < d) || (h > 0 && año > h);
+  return (d > 0 && año < d) || (h > 0 && año > h) || ultimoMesPorFin(item, año) === 0;
+}
+/**
+ * 1-ene-2027 (Santiago: «si en Mi dinero yo dije que algo deja de rentar en una fecha específica, usted no tiene por qué
+ * moverla»). La fecha de fin de un ingreso o un gasto (`finAnio`/`finMes`, «¿tiene fecha de fin?») vale en TODAS las pantallas,
+ * también en el año en curso: antes solo la leían las proyecciones, y en «Este año» algo que terminaba en octubre seguía
+ * contando hasta diciembre (y al año siguiente volvía a contar completo).
+ * Devuelve el último mes de `año` en que el item cuenta: 12 si no termina ese año, 0 si terminó antes, o su mes de fin.
+ * Es también como se apagan la renta y los gastos de un activo cuando se confirma su venta (lib/yaLoVendi.js).
+ */
+export function ultimoMesPorFin(item, año) {
+  const fa = Math.round(Number(item && item.finAnio)) || 0;
+  if (!(fa > 0)) return 12;
+  if (año > fa) return 0;
+  if (año < fa) return 12;
+  const fm = Math.round(Number(item && item.finMes));
+  return fm >= 1 && fm <= 12 ? fm : 12;
 }
 export const empiezaDespues = (item, año = getMesActual().año) => (Number(item && item.desdeAnio) || 0) > año;
 
@@ -314,6 +333,9 @@ export function totalAnualItem(item) {
   const freq = getFrecuencia(item);
   const { año: añoActual } = getMesActual();
   if (fueraDeAnios(item, añoActual)) return 0;
+  // 1-ene-2027: si termina este año, el total es la suma de sus meses hasta el fin (lo mismo que muestra el mes a mes).
+  const fin = ultimoMesPorFin(item, añoActual);
+  if (fin < 12) { let t = 0; for (let m = 1; m <= fin; m++) t += montoDelMesBase(item, añoActual, m); return t; }
   // SEMÁNTICA PAGADO v2 (20-jul-2026): el total ANUAL incluye lo pagado —
   // es plata que salió/entró este año (contable). Solo el promedio
   // PROSPECTIVO (montoPromedioMensual) excluye pagados.
@@ -362,6 +384,7 @@ export const estaPagadoEnAño = (item, año) => {
  */
 export function montoPromedioMensual(item) {
   if (fueraDeAnios(item, getMesActual().año)) return 0;
+  if (ultimoMesPorFin(item, getMesActual().año) < 12) return totalAnualItem(item) / 12; // 1-ene-2027: termina este año
   const freq = getFrecuencia(item);
   // 14-nov-2026 (Santiago: "el hecho de que un gasto haya salido no quiere decir que no se vea").
   // Antes, un gasto no mensual marcado como pagado devolvía 0: un seguro anual pagado salía del
@@ -408,6 +431,7 @@ export function prepagoDelAño(item, año) {
 
 export function montoDelMes(item, año, mes) {
   if (fueraDeAnios(item, año)) return 0;
+  if (mes > ultimoMesPorFin(item, año)) return 0; // 1-ene-2027: después de su fecha de fin no cuenta, con cualquier frecuencia
   const pp = prepagoDelAño(item, año);
   if (pp && mes === pp.mes) return pp.incluyeMes ? pp.monto : montoDelMesBase(item, año, mes) + pp.monto;
   if (pp && mes > pp.mes && mes <= pp.hastaMes) return 0; // meses que ese pago dejó cubiertos
