@@ -27,7 +27,7 @@ const DeudasModule = lazy(() => import("./components/DeudasModule"));
 import { sincronizarGastosActivo, conectar, sincronizarUnidades, sincronizarIngresosActivo, fijarInicio } from "./lib/planActivo.js";
 import { limpiarFinanciados, gastosQuePaga } from "./lib/financiado.js";
 import { cerrarDeudasPagadas } from "./lib/deudaPagada.js";
-import { conVentasPlaneadas, sinMarcasDeVenta } from "./lib/ventaPlaneada.js";
+import { paraLeerElAnio, sinMarcasDeLectura } from "./lib/lecturaDelAnio.js";
 const InversionesModule = lazy(() => import("./components/InversionesModule"));
 const MiCuenta = lazy(() => import("./components/MiCuenta"));
 const TarjetaMP = lazy(() => import("./components/TarjetaMP"));
@@ -668,14 +668,15 @@ export default function FinPath(){
     return n;
   });
   const[u,_setU]=useState(null);
-  // 1-ene-2027: la marca de la venta planeada (`_seVende`, lib/ventaPlaneada.js) solo existe para leer el año en curso. Todo
-  // lo que se guarda pasa por aquí, y aquí se quita: así nunca queda escrita en tus datos ni llega a los escenarios.
-  const setU=(v)=>{if(typeof v==="function"){_setU(p=>{const r=v(p);return sinMarcasDeVenta(r)||p})}else{_setU(sinMarcasDeVenta(v))}};
-  // Tus datos para LEER el año en curso: lo conectado a un activo que se vende (o vence) lleva la fecha de esa venta, y el
-  // motor del flujo deja de contarlo desde ese mes. Lo usan el Dashboard, Ingresos, Gastos, Deudas, «Resultado» y «Ajusta» del
-  // año, el resumen y el PDF. Patrimonio, el Ecosistema, los impuestos y los escenarios («Año entrante», «Próximos 10 años»)
-  // siguen leyendo `u`: hoy el activo todavía es tuyo, y en un escenario la venta la decide el escenario.
-  const uv=useMemo(()=>conVentasPlaneadas(u),[u]);
+  // 1-ene-2027: las marcas de la lectura del año (`_delAnio`, `_seVende`; lib/lecturaDelAnio.js) solo existen para leer. Todo
+  // lo que se guarda pasa por aquí, y aquí se quitan: así nunca quedan escritas en tus datos ni llegan a los escenarios.
+  const setU=(v)=>{if(typeof v==="function"){_setU(p=>{const r=v(p);return sinMarcasDeLectura(r)||p})}else{_setU(sinMarcasDeLectura(v))}};
+  // Tus datos para LEER el año en curso: lo que tiene fecha de fin deja de contar desde esa fecha, y lo conectado a un activo
+  // que se vende (o vence) deja de contar desde el mes de esa venta. Lo usan el Dashboard, Ingresos, Gastos, Deudas,
+  // «Resultado» y «Ajusta» del año, el resumen y el PDF. Patrimonio, el Ecosistema, los impuestos y los escenarios («Año
+  // entrante», «Próximos 10 años») siguen leyendo `u`: en un escenario cada renglón es la base entera, y es el escenario el
+  // que decide cuándo se acaba o se vende.
+  const uv=useMemo(()=>paraLeerElAnio(u),[u]);
   // 29-dic-2026: la copia de trabajo del escenario del año entrante se guarda sola con la cuenta, para no perderla al salir.
   // Ese guardado no muestra «Sincronizado»: todavía no has tocado «Guardar» y el aviso confundiría («¿se guardó o no?»).
   const guardadoCallado=useRef(0);

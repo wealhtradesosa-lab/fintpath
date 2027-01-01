@@ -2,7 +2,18 @@
 // moverla»). La fecha de fin de un ingreso o un gasto vale también en el año en curso. Datos inventados.
 import { describe, it, expect, vi } from "vitest";
 vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2027-03-15T12:00:00")); });
-import { montoDelMes, totalAnualItem, montoPromedioMensual, ultimoMesPorFin, fueraDeAnios, rangoEfectivo, mesesActivosDelAño, sumasPorMesDelAño, labelVigenciaBadge, textoFechaFin, promedioMesActivo, mesesVaciosFuturos } from "../../src/lib/flowHelpers.js";
+import * as F from "../../src/lib/flowHelpers.js";
+import { paraLeerElAnio } from "../../src/lib/lecturaDelAnio.js";
+
+// La fecha de fin cuenta en la LECTURA del año en curso (lib/lecturaDelAnio.js): así llegan los renglones a Ingresos, Gastos,
+// el Dashboard y el resultado del año. `L` lee un renglón igual que la plataforma; las funciones del motor de estas pruebas
+// reciben el renglón ya leído.
+const L = (item) => paraLeerElAnio({ ingresos: [item] }).ingresos[0];
+const con = (fn) => (item, ...r) => fn(L(item), ...r);
+const montoDelMes = con(F.montoDelMes), totalAnualItem = con(F.totalAnualItem), montoPromedioMensual = con(F.montoPromedioMensual), ultimoMesPorFin = con(F.ultimoMesPorFin),
+  fueraDeAnios = con(F.fueraDeAnios), rangoEfectivo = con(F.rangoEfectivo), mesesActivosDelAño = con(F.mesesActivosDelAño), labelVigenciaBadge = con(F.labelVigenciaBadge),
+  textoFechaFin = con(F.textoFechaFin), promedioMesActivo = con(F.promedioMesActivo), mesesVaciosFuturos = con(F.mesesVaciosFuturos);
+const sumasPorMesDelAño = (lista, año) => F.sumasPorMesDelAño(lista.map(L), año);
 
 const meses = (item, año = 2027) => Array.from({ length: 12 }, (_, k) => montoDelMes(item, año, k + 1));
 
@@ -62,6 +73,18 @@ describe("la fecha de fin vale en el año en curso", () => {
   });
 });
 
+describe("sin la lectura del año, el renglón va completo (así lo leen los escenarios)", () => {
+  it("la fecha de fin no recorta nada si el renglón no viene de la lectura del año", () => {
+    const renta = { nombre: "Arriendo", mensual: 2_000_000, frecuencia: "mensual", finAnio: 2027, finMes: 10 };
+    expect(F.ultimoMesPorFin(renta, 2027)).toBe(12);
+    expect(F.totalAnualItem(renta)).toBe(24e6);
+    expect(F.montoPromedioMensual({ ...renta, finAnio: 2026 })).toBe(2e6);
+    expect(F.labelVigenciaBadge(renta)).toBeNull();
+    expect(L(renta)).toEqual({ ...renta, _delAnio: true });
+    expect(L({ nombre: "Salario", mensual: 1 })).toEqual({ nombre: "Salario", mensual: 1 });     // sin fecha de fin no lleva marca
+  });
+});
+
 // 1-ene-2027 (Santiago, con captura de Ingresos: «puse que [un ingreso] deja de recibirse a partir de [un mes], pero no dice nada
 // en el ítem… en cambio [otro] sí muestra de qué mes a qué mes… en unos sí, en otros no»). El renglón decía el periodo
 // solo si estaba escrito «de qué mes a qué mes». Con fecha de fin (mes y año) no decía nada.
@@ -108,5 +131,30 @@ describe("cada renglón dice su periodo", () => {
   });
   it("lo que empieza en un año futuro sigue diciéndolo primero", () => {
     expect(chip({ mensual: 1e6, frecuencia: "mensual", desdeAnio: 2028, finAnio: 2029, finMes: 3 })).toBe("Empieza en 2028 · hoy no cuenta");
+  });
+});
+
+// 1-ene-2027 (revisión automática del cambio 273). «Próximos 10 años» arma su base con lo que vale cada renglón completo y
+// decide él mismo cuándo se acaba (y el escenario puede decir «sigue»). Si la base llegara recortada por la fecha de fin
+// del año en curso, «sigue» proyectaría el renglón a medias para siempre, y uno que terminó el año pasado quedaría en cero.
+// Por eso la fecha de fin cuenta solo en la lectura del año (lib/lecturaDelAnio.js) y los escenarios leen los datos crudos.
+import { proyectarFuturo10 } from "../../src/lib/futuro10.js";
+describe("la fecha de fin del año en curso no recorta la base de «Próximos 10 años»", () => {
+  const cuenta = (fin) => ({ trm: 4000, inflacionPct: 4, inv: [{ id: "c", n: "Cuenta", liquido: true, va: 50e6 }],
+    ingresos: [{ id: "con", nombre: "Contrato", mensual: 12e6, frecuencia: "mensual", ...fin }, { id: "s", nombre: "Salario", mensual: 20e6, frecuencia: "mensual" }],
+    gas: { Vida: [{ c: "Vida", m: 8e6, frecuencia: "mensual" }] } });
+  const sinFin = () => proyectarFuturo10(cuenta({}), {});
+  it("con «sigue», un ingreso que termina este año se proyecta completo desde el año 2", () => {
+    const r = proyectarFuturo10(cuenta({ finAnio: 2027, finMes: 6 }), { ingresosTerminan: { "i:id:con": "sigue" } });
+    expect(r.filas[2].ingresos).toBeCloseTo(sinFin().filas[2].ingresos, -3);
+    expect(r.filas[5].ingresos).toBeCloseTo(sinFin().filas[5].ingresos, -3);
+  });
+  it("con «sigue», uno que terminó el año pasado también vuelve completo", () => {
+    const r = proyectarFuturo10(cuenta({ finAnio: 2026, finMes: 10 }), { ingresosTerminan: { "i:id:con": "sigue" } });
+    expect(r.filas[2].ingresos).toBeCloseTo(sinFin().filas[2].ingresos, -3);
+  });
+  it("sin decir nada, el plan lo acaba como siempre: desde el año 2 ya no cuenta", () => {
+    const r = proyectarFuturo10(cuenta({ finAnio: 2027, finMes: 6 }), {});
+    expect(sinFin().filas[2].ingresos - r.filas[2].ingresos).toBeGreaterThan(12e6 * 12);
   });
 });

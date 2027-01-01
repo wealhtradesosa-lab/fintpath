@@ -3,7 +3,7 @@
 // cuentan la renta, los gastos ni la cuota de la deuda que la venta paga. Nada se guarda. Datos inventados.
 import { describe, it, expect, vi } from "vitest";
 vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2027-03-15T12:00:00")); });
-import { ventasPlaneadas, conVentasPlaneadas, sinMarcasDeVenta, ventasDelAnioEscritas } from "../../src/lib/ventaPlaneada.js";
+import { ventasPlaneadas, paraLeerElAnio, sinMarcasDeLectura, ventasDelAnioEscritas } from "../../src/lib/lecturaDelAnio.js";
 import { montoDelMes, totalAnualItem, montoPromedioMensual, ultimoMesPorFin, labelVigenciaBadge, textoFechaFin, finDe, fijarAhora } from "../../src/lib/flowHelpers.js";
 import { cuotaDeudaDelMes } from "../../src/lib/flujoMes.js";
 
@@ -63,7 +63,7 @@ describe("la venta escrita en Patrimonio", () => {
 });
 
 describe("la venta se ve en el año en curso", () => {
-  const u = cuenta(), v = conVentasPlaneadas(u);
+  const u = cuenta(), v = paraLeerElAnio(u);
   it("la renta del activo cuenta hasta el mes anterior a la venta", () => {
     const renta = v.ingresos.find((x) => x.id === "arr");
     expect(ultimoMesPorFin(renta, 2027)).toBe(7);
@@ -102,97 +102,97 @@ describe("la venta se ve en el año en curso", () => {
   });
   it("sin ventas escritas devuelve los mismos datos", () => {
     const sin = cuenta(); delete sin.inv[0].ventaAnio; delete sin.inv[0].ventaMes;
-    expect(conVentasPlaneadas(sin)).toBe(sin);
+    expect(paraLeerElAnio(sin)).toBe(sin);
   });
 });
 
 describe("casos de la venta planeada", () => {
   it("si la venta no alcanza para la deuda, la cuota sigue", () => {
     const u = cuenta(); u.inv[0].ventaPrecio = 300_000_000;
-    const v = conVentasPlaneadas(u);
+    const v = paraLeerElAnio(u);
     expect(v.deu[0]).toBe(u.deu[0]);
     expect(cuotas(v.deu[0])).toEqual(new Array(12).fill(5e6));
     expect(ventasPlaneadas(u)[0]).toMatchObject({ pagoDeudas: 0, disponible: 300_000_000 });
   });
   it("una venta en enero: este año no cuenta nada de ese activo, y se dice", () => {
     const u = cuenta(); u.inv[0].ventaMes = 1;
-    const renta = conVentasPlaneadas(u).ingresos[1];
+    const renta = paraLeerElAnio(u).ingresos[1];
     expect(totalAnualItem(renta)).toBe(0);
     expect(chip(renta)).toBe("Venta de Casa de prueba en enero de 2027 · este año no cuenta");
   });
   it("sin mes escrito cuenta desde enero y el renglón lo dice", () => {
     const u = cuenta(); delete u.inv[0].ventaMes;
-    const renta = conVentasPlaneadas(u).ingresos[1];
+    const renta = paraLeerElAnio(u).ingresos[1];
     expect(totalAnualItem(renta)).toBe(0);
     expect(chip(renta)).toBe("Venta de Casa de prueba en 2027, sin mes · este año no cuenta");
   });
   it("una venta de un año siguiente no cambia este año, y el renglón dice cuándo es", () => {
     const u = cuenta(); u.inv[0] = { ...u.inv[0], ventaAnio: 2029, ventaMes: 3 };
-    const renta = conVentasPlaneadas(u).ingresos[1];
+    const renta = paraLeerElAnio(u).ingresos[1];
     expect(totalAnualItem(renta)).toBe(108e6);
     expect(labelVigenciaBadge(renta)).toMatchObject({ label: "Venta de Casa de prueba en marzo de 2029", sub: null, soloFin: true });
     expect(meses(renta, 2029)).toEqual([9e6, 9e6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   });
   it("una venta con fecha de un año anterior: ya no cuenta, y al cambiar de año tampoco vuelve", () => {
     const u = cuenta(); u.inv[0] = { ...u.inv[0], ventaAnio: 2026, ventaMes: 11 };
-    const renta = conVentasPlaneadas(u).ingresos[1];
+    const renta = paraLeerElAnio(u).ingresos[1];
     expect(totalAnualItem(renta)).toBe(0);
     expect(chip(renta)).toBe("Venta de Casa de prueba en noviembre de 2026 · ya no cuenta");
     // la venta de agosto de 2027, vista el 2 de enero de 2028
     const antes = fijarAhora({ año: 2028, mes: 1 });
     try {
-      const r28 = conVentasPlaneadas(cuenta()).ingresos[1];
+      const r28 = paraLeerElAnio(cuenta()).ingresos[1];
       expect(totalAnualItem(r28)).toBe(0);
       expect(chip(r28)).toBe("Venta de Casa de prueba en agosto de 2027 · ya no cuenta");
     } finally { fijarAhora(antes); }
   });
   it("si el renglón ya terminaba antes por su propia fecha, manda esa", () => {
     const u = cuenta(); u.ingresos[1] = { ...u.ingresos[1], finAnio: 2027, finMes: 4 };
-    const renta = conVentasPlaneadas(u).ingresos[1];
+    const renta = paraLeerElAnio(u).ingresos[1];
     expect(finDe(renta)).toMatchObject({ anio: 2027, mes: 4, causa: "fin" });
     expect(chip(renta)).toBe("Ene–Abr · termina en abril de 2027");
-    const tarde = conVentasPlaneadas({ ...u, ingresos: [u.ingresos[0], { ...u.ingresos[1], finMes: 11 }] }).ingresos[1];
+    const tarde = paraLeerElAnio({ ...u, ingresos: [u.ingresos[0], { ...u.ingresos[1], finMes: 11 }] }).ingresos[1];
     expect(chip(tarde)).toBe("Ene–Jul · venta de Casa de prueba en agosto de 2027");
   });
   it("un CDT que vence: sus intereses cuentan hasta el mes anterior", () => {
     const u = { trm: 4000, inv: [{ id: "cdt", n: "CDT de prueba", tp: "CDT", va: 300_000_000, venceAnio: 2027, venceMes: 6 }], ingresos: [{ id: "int", nombre: "Intereses CDT", mensual: 2_500_000, frecuencia: "mensual", activoId: "cdt" }], gas: {}, deu: [] };
-    const int = conVentasPlaneadas(u).ingresos[0];
+    const int = paraLeerElAnio(u).ingresos[0];
     expect(totalAnualItem(int)).toBe(12_500_000);
     expect(chip(int)).toBe("Ene–May · vencimiento de CDT de prueba en junio de 2027");
   });
   it("usar una parte del efectivo no apaga sus intereses; usarlo todo, sí", () => {
     const base = { trm: 4000, ingresos: [{ id: "int", nombre: "Intereses cuenta", mensual: 500_000, frecuencia: "mensual", activoId: "cta" }], gas: {}, deu: [] };
-    const parte = conVentasPlaneadas({ ...base, inv: [{ id: "cta", n: "Cuenta de ahorros", tp: "Cash", va: 100_000_000, ventaAnio: 2027, ventaMes: 5, ventaPrecio: 40_000_000 }] });
+    const parte = paraLeerElAnio({ ...base, inv: [{ id: "cta", n: "Cuenta de ahorros", tp: "Cash", va: 100_000_000, ventaAnio: 2027, ventaMes: 5, ventaPrecio: 40_000_000 }] });
     expect(parte.ingresos[0]._seVende).toBeUndefined();
-    const todo = conVentasPlaneadas({ ...base, inv: [{ id: "cta", n: "Cuenta de ahorros", tp: "Cash", va: 100_000_000, ventaAnio: 2027, ventaMes: 5 }] });
+    const todo = paraLeerElAnio({ ...base, inv: [{ id: "cta", n: "Cuenta de ahorros", tp: "Cash", va: 100_000_000, ventaAnio: 2027, ventaMes: 5 }] });
     expect(todo.ingresos[0]._seVende).toMatchObject({ mes: 5 });
   });
 });
 
 describe("la marca nunca se guarda", () => {
   it("se quita de lo que una pantalla devuelve para guardar, sin tocar nada más", () => {
-    const u = cuenta(), v = conVentasPlaneadas(u);
+    const u = cuenta(), v = paraLeerElAnio(u);
     // una pantalla edita otro renglón y devuelve la lista completa que recibió (con renglones marcados)
     const devuelto = { ...u, ingresos: v.ingresos.map((x) => (x.id === "sal" ? { ...x, mensual: 16_000_000 } : x)), gas: v.gas, deu: v.deu };
-    const limpio = sinMarcasDeVenta(devuelto);
+    const limpio = sinMarcasDeLectura(devuelto);
     expect(JSON.stringify(limpio)).not.toContain("_seVende");
     expect(limpio.ingresos.find((x) => x.id === "sal").mensual).toBe(16_000_000);
     expect(limpio.ingresos.find((x) => x.id === "arr")).toEqual(u.ingresos[1]);
     expect(limpio.gas).toEqual(u.gas);
     expect(limpio.deu).toEqual(u.deu);
-    expect("_ventasPlan" in sinMarcasDeVenta(v)).toBe(false);
+    expect("_ventasPlan" in sinMarcasDeLectura(v)).toBe(false);
   });
   it("si no hay nada que quitar devuelve el mismo objeto", () => {
     const u = cuenta();
-    expect(sinMarcasDeVenta(u)).toBe(u);
-    expect(sinMarcasDeVenta(null)).toBeNull();
+    expect(sinMarcasDeLectura(u)).toBe(u);
+    expect(sinMarcasDeLectura(null)).toBeNull();
   });
   it("si cambia la fecha en Patrimonio, la marca cambia sola; si se quita la venta, desaparece", () => {
-    const u = cuenta(), v = conVentasPlaneadas(u);
+    const u = cuenta(), v = paraLeerElAnio(u);
     // aunque llegue una copia marcada, se vuelve a calcular desde Patrimonio
-    const otroMes = conVentasPlaneadas({ ...v, inv: [{ ...u.inv[0], ventaMes: 11 }, u.inv[1]] });
+    const otroMes = paraLeerElAnio({ ...v, inv: [{ ...u.inv[0], ventaMes: 11 }, u.inv[1]] });
     expect(totalAnualItem(otroMes.ingresos[1])).toBe(90e6);
-    const sinVenta = conVentasPlaneadas({ ...v, inv: [{ ...u.inv[0], ventaAnio: undefined, ventaMes: undefined }, u.inv[1]] });
+    const sinVenta = paraLeerElAnio({ ...v, inv: [{ ...u.inv[0], ventaAnio: undefined, ventaMes: undefined }, u.inv[1]] });
     expect(JSON.stringify(sinVenta)).not.toContain("_seVende");
     expect(totalAnualItem(sinVenta.ingresos[1])).toBe(108e6);
   });

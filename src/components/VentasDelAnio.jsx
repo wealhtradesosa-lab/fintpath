@@ -3,7 +3,7 @@
 // que vence) en el año que se está mirando: en qué mes, por cuánto, qué deuda paga y cuánto queda de capital disponible.
 // Solo lee: las fechas y los precios se cambian en Patrimonio. La cuenta es la misma de «Año entrante» (cuentaDeVenta).
 import { tx, nombreMes } from "../lib/region.js";
-import { ventasDelAnioEscritas } from "../lib/ventaPlaneada.js";
+import { ventasDelAnioEscritas } from "../lib/lecturaDelAnio.js";
 
 export default function VentasDelAnio({ user, año, fm, tokens: T }) {
   const ventas = ventasDelAnioEscritas(user, año);

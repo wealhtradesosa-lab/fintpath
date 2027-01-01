@@ -2096,6 +2096,9 @@ const sinVigencia = (x) => {
     else if (reales.length && reales.length < 12) { out._vigencia = { variable: true, meses: reales.length }; out.frecuencia = "mensual"; out.mensual = reales.reduce((s2, v) => s2 + v, 0) / reales.length; out.desdeMes = 1; out.hastaMes = 12; delete out.montosMensuales; }
   }
   if (x.pagos) delete out.pagos;
+  // 1-ene-2027: las marcas de la lectura del año en curso (lib/lecturaDelAnio.js) no entran al plan: aquí el renglón es la
+  // base entera, y cuándo se acaba lo decide el plan (anioPlanFin) o el escenario («sigue»).
+  delete out._delAnio; delete out._seVende;
   return out;
 };
 // 12-dic-2026 (Santiago: «Puerto Madero con una renta de 65 MM, ¿de dónde trajo

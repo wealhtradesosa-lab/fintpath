@@ -347,9 +347,11 @@ export function fueraDeAnios(item, año) {
 }
 /**
  * 1-ene-2027 (Santiago: «si en Mi dinero yo dije que algo deja de rentar en una fecha específica, usted no tiene por qué
- * moverla»). La fecha de fin de un ingreso o un gasto (`finAnio`/`finMes`, «¿tiene fecha de fin?») vale en TODAS las pantallas,
- * también en el año en curso: antes solo la leían las proyecciones, y en «Este año» algo que terminaba en octubre seguía
- * contando hasta diciembre (y al año siguiente volvía a contar completo).
+ * moverla»). La fecha de fin de un ingreso o un gasto (`finAnio`/`finMes`, «¿tiene fecha de fin?») vale también en el año en
+ * curso: antes solo la leían las proyecciones, y en «Este año» algo que terminaba en octubre seguía contando hasta diciembre
+ * (y al año siguiente volvía a contar completo). Y lo mismo la venta planeada de su activo (ver finDe).
+ * Cuenta solo para los renglones de la lectura del año (lib/lecturaDelAnio.js): los escenarios siguen leyendo el renglón
+ * entero, como siempre.
  * Devuelve el último mes de `año` en que el item cuenta: 12 si no termina ese año, 0 si terminó antes, o su mes de fin.
  */
 export function ultimoMesPorFin(item, año) {
@@ -359,7 +361,11 @@ export function ultimoMesPorFin(item, año) {
   if (año < f.anio) return 12;
   return f.mes;
 }
+// La fecha de fin escrita en el renglón («¿tiene fecha de fin?») cuenta solo en la lectura del año en curso: la marca
+// `_delAnio` la pone lib/lecturaDelAnio.js al leer, nunca se guarda. Sin ella el renglón va completo, como siempre: los
+// escenarios («Año entrante», «Próximos 10 años») arman su base con el renglón entero y deciden ellos cuándo se acaba.
 const finEscrito = (item) => {
+  if (!item || !item._delAnio) return null;
   const fa = Math.round(Number(item && item.finAnio)) || 0;
   if (!(fa > 0)) return null;
   const fm = Math.round(Number(item.finMes));
@@ -369,7 +375,7 @@ const finEscrito = (item) => {
  * 1-ene-2027 (Santiago: «si [un activo] puse que se venda en agosto, ¿por qué no se ve que pare de generar ingreso en
  * agosto?… esto aquí es más a lo que viene»). La venta (o el vencimiento) que la persona escribió en Patrimonio termina lo que
  * está conectado a ese activo: su renta, sus gastos y la cuota de la deuda que esa venta paga. No se guarda en cada renglón:
- * lib/ventaPlaneada.js lo anota solo al leer (`_seVende`: { activo, tipo, anio, mes, sinMes, paga }) para las pantallas del
+ * lib/lecturaDelAnio.js lo anota solo al leer (`_seVende`: { activo, tipo, anio, mes, sinMes, paga }) para las pantallas del
  * año en curso. Los escenarios («Año entrante», «Próximos 10 años») reciben los datos sin esa marca: ahí la venta la decide
  * el escenario, que puede cambiarla o quitarla.
  * El último mes que cuenta es el anterior a la venta (lo mismo que hace «Año entrante»: desde el mes de la venta no cuenta).

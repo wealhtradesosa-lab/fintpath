@@ -1,18 +1,24 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// ventaPlaneada.js — La venta que escribiste en Patrimonio, a la vista en el año en curso.
+// lecturaDelAnio.js — Tus datos, leídos para el año en curso.
 //
-// 1-ene-2027 (Santiago: «si [un activo] puse que se venda en agosto, ¿por qué no se ve que pare de generar ingreso en
-// agosto?… esto aquí es más a lo que viene: yo calculo vender[lo] en agosto»). En Patrimonio cada activo puede decir cuándo
-// se vende (año y mes) o cuándo vence. Hasta hoy eso solo lo leían los planes («Año entrante», «Próximos 10 años»): en
-// Ingresos, Gastos, Deudas y el resultado del año en curso la renta de ese activo seguía contando los 12 meses.
+// 1-ene-2027. Dos cosas que la persona ya escribió y que el año en curso no tenía en cuenta:
+//   · La fecha de fin de un ingreso o un gasto («¿tiene fecha de fin?»). Santiago, con captura de Ingresos: «puse que [un
+//     ingreso] deja de recibirse a partir de [un mes], pero no dice nada en el ítem».
+//   · La venta (o el vencimiento) de un activo escrita en Patrimonio. Santiago: «si [un activo] puse que se venda en agosto,
+//     ¿por qué no se ve que pare de generar ingreso en agosto?… esto aquí es más a lo que viene».
+// Hasta hoy eso solo lo leían los planes («Año entrante», «Próximos 10 años»): en Ingresos, Gastos, Deudas y el resultado
+// del año en curso todo seguía contando los 12 meses.
 //
-// Regla (la misma de «Año entrante», lib/ventaEnAnio.js): desde el mes de la venta dejan de contar la renta y los gastos
-// conectados a ese activo, y la cuota de su deuda si la venta alcanza para pagarla completa.
+// Regla de la venta (la misma de «Año entrante», lib/ventaEnAnio.js): desde el mes de la venta dejan de contar la renta y
+// los gastos conectados a ese activo, y la cuota de su deuda si la venta alcanza para pagarla completa.
 //
-// Nada de esto se guarda. conVentasPlaneadas devuelve una COPIA para leer, donde cada renglón conectado lleva la marca
-// `_seVende`; el motor del flujo (flowHelpers.finDe) la respeta. Si cambias la fecha en Patrimonio, la marca cambia sola.
-// Los escenarios reciben los datos SIN la marca: ahí la venta la decide el escenario, que puede cambiarla o quitarla.
-// sinMarcasDeVenta la quita de cualquier cosa que vaya a guardarse. Funciones puras, sin React.
+// Nada de esto se guarda ni cambia tus datos. paraLeerElAnio devuelve una COPIA para leer donde:
+//   · cada ingreso o gasto con fecha de fin lleva `_delAnio` (su fecha de fin cuenta), y
+//   · cada renglón conectado a un activo que se vende lleva `_seVende` (con la fecha de esa venta).
+// El motor del flujo (flowHelpers.finDe) respeta esas marcas. Sin ellas un renglón va completo, como siempre: por eso los
+// escenarios reciben los datos SIN marcas. Ahí cada renglón es la base entera, y es el escenario el que decide cuándo se
+// acaba o se vende (y puede decir «sigue» o «no lo vendo»). sinMarcasDeLectura las quita de cualquier cosa que vaya a
+// guardarse. Funciones puras, sin React.
 // ═══════════════════════════════════════════════════════════════════════════
 import { cuentaDeVenta } from "./ventaEnAnio.js";
 import { claseDeActivo } from "./taxonomiaActivos.js";
@@ -60,7 +66,8 @@ export function ventasPlaneadas(user = {}) {
   }).filter(Boolean);
 }
 
-const sinMarca = (x) => { if (!x || typeof x !== "object" || !("_seVende" in x)) return x; const { _seVende, ...resto } = x; return resto; };
+const MARCAS = ["_seVende", "_delAnio"];
+const sinMarca = (x) => { if (!x || typeof x !== "object" || !MARCAS.some((m) => m in x)) return x; const { _seVende, _delAnio, ...resto } = x; return resto; };
 const listaSin = (l) => { if (!Array.isArray(l)) return l; let cambio = false; const out = l.map((x) => { const y = sinMarca(x); if (y !== x) cambio = true; return y; }); return cambio ? out : l; };
 const gasSin = (gas) => {
   if (!gas || typeof gas !== "object") return gas;
@@ -70,11 +77,11 @@ const gasSin = (gas) => {
 };
 
 /**
- * Quita la marca de la venta planeada de todo lo que va a guardarse. La marca solo sirve para leer: si una pantalla
- * devuelve una lista con renglones marcados (por ejemplo al editar otro renglón de la misma lista), aquí se limpia.
+ * Quita las marcas de lectura de todo lo que va a guardarse. Solo sirven para leer: si una pantalla devuelve una lista con
+ * renglones marcados (por ejemplo al editar otro renglón de la misma lista), aquí se limpia.
  * Devuelve el MISMO objeto si no había nada que quitar.
  */
-export function sinMarcasDeVenta(user) {
+export function sinMarcasDeLectura(user) {
   if (!user || typeof user !== "object") return user;
   const limpio = {};
   ["ingresos", "deu", "deudas"].forEach((k) => { if (Array.isArray(user[k])) { const l = listaSin(user[k]); if (l !== user[k]) limpio[k] = l; } });
@@ -85,27 +92,33 @@ export function sinMarcasDeVenta(user) {
 }
 
 /**
- * Tus datos para LEER el año en curso: cada ingreso y gasto conectado a un activo que se vende (o vence), y cada deuda que
- * esa venta paga, lleva `_seVende`. La lista de ventas va en `_ventasPlan`. Lo demás es exactamente lo mismo (mismas
- * referencias). Si no hay ventas escritas, devuelve los datos tal cual.
+ * Tus datos para LEER el año en curso. Lo que cambia frente a lo guardado:
+ *   · cada ingreso o gasto con fecha de fin lleva `_delAnio` (el motor deja de contarlo después de esa fecha);
+ *   · cada ingreso y gasto conectado a un activo que se vende (o vence), y cada deuda que esa venta paga, lleva `_seVende`;
+ *   · la lista de ventas va en `_ventasPlan`.
+ * Lo demás es exactamente lo mismo (mismas referencias). Si no hay nada que marcar, devuelve los datos tal cual.
  */
-export function conVentasPlaneadas(userCrudo) {
-  const user = sinMarcasDeVenta(userCrudo);
+export function paraLeerElAnio(userCrudo) {
+  const user = sinMarcasDeLectura(userCrudo);
   if (!user || typeof user !== "object") return user;
   const ventas = ventasPlaneadas(user);
-  if (!ventas.length) return user;
   const marcaDe = (v, extra) => ({ activoId: v.activoId, activo: v.nombre, tipo: v.tipo, anio: v.anio, mes: v.mes, ...(v.sinMes ? { sinMes: true } : {}), ...extra });
   const porActivo = new Map(ventas.filter((v) => v.apagaLoConectado).map((v) => [v.activoId, v]));
   const deudaPagada = new Map(ventas.flatMap((v) => v.deudas.filter((d) => d.pagada).map((d) => [d.k, v])));
-  const marcar = (x) => { const v = x && x.activoId != null ? porActivo.get(x.activoId) : null; return v ? { ...x, _seVende: marcaDe(v) } : x; };
+  const marcar = (x) => {
+    if (!x || typeof x !== "object") return x;
+    const v = x.activoId != null ? porActivo.get(x.activoId) : null, conFin = Number(x.finAnio) > 0;
+    return v || conFin ? { ...x, ...(conFin ? { _delAnio: true } : {}), ...(v ? { _seVende: marcaDe(v) } : {}) } : x;
+  };
   const lista = (l) => { if (!Array.isArray(l)) return l; let cambio = false; const out = l.map((x) => { const y = marcar(x); if (y !== x) cambio = true; return y; }); return cambio ? out : l; };
   const ingresos = lista(user.ingresos);
   const gasCrudo = gastosDe(user); let gasCambio = false; const gasOut = {};
   Object.entries(gasCrudo).forEach(([cat, items]) => { const l = lista(items); if (l !== items) gasCambio = true; gasOut[cat] = l; });
   const deudas = deudasDe(user); let deuCambio = false;
   const deu = deudas.map((d, k) => { const v = deudaPagada.get(k); if (!v) return d; deuCambio = true; return { ...d, _seVende: marcaDe(v, { paga: true }) }; });
+  if (ingresos === user.ingresos && !gasCambio && !deuCambio && !ventas.length) return user;
   const claveGas = user.gas ? "gas" : user.gastos ? "gastos" : "gas", claveDeu = user.deu ? "deu" : user.deudas ? "deudas" : "deu";
-  return { ...user, ingresos, ...(gasCambio ? { [claveGas]: gasOut } : {}), ...(deuCambio ? { [claveDeu]: deu } : {}), _ventasPlan: ventas };
+  return { ...user, ingresos, ...(gasCambio ? { [claveGas]: gasOut } : {}), ...(deuCambio ? { [claveDeu]: deu } : {}), ...(ventas.length ? { _ventasPlan: ventas } : {}) };
 }
 
 /** Las ventas y vencimientos que caen en un año, en orden de mes (para decirlas en el resultado de ese año). */

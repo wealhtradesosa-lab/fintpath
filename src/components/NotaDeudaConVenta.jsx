@@ -1,5 +1,5 @@
 // 1-ene-2027: el plan para quedar libre de deudas cuenta solo las cuotas. Si Patrimonio dice que un activo se vende y esa
-// venta paga su deuda (lib/ventaPlaneada.js), esa deuda termina antes de lo que dice el plan: se avisa, para que la página
+// venta paga su deuda (lib/lecturaDelAnio.js), esa deuda termina antes de lo que dice el plan: se avisa, para que la página
 // no diga dos cosas distintas sin explicarlo.
 import { tx } from "../lib/region.js";
 import { textoFechaFin } from "../lib/flowHelpers.js";
