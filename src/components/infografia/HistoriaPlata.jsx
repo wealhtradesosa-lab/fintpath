@@ -21,7 +21,7 @@
 //       que empieza después, apagado y con su año. Y el promedio de los 10 años.
 // No calcula nada nuevo: lee el resultado del motor (proyectarFuturo10).
 // ═══════════════════════════════════════════════════════════════════════════
-import { anioCal, cuentaPorAnio } from "../../lib/futuro10.js";
+import { anioCal, anioBaseF10, cuentaPorAnio } from "../../lib/futuro10.js";
 import { INF, fmM, fmPct } from "../../lib/informeTheme.js";
 import { tx, num } from "../../lib/region.js";
 
@@ -52,7 +52,10 @@ export default function HistoriaPlata({ r, anio = 1 }) {
   const bd = r.bolsaDetalle || {};
   const hoyT = t === 1;
   // «en 2026 (hoy)» / «en 2027»: así se nombra el año en todo el capítulo.
-  const enAnio = (k) => (k <= 1 ? tx(`en ${anioCal(1)} (hoy)`, `in ${anioCal(1)} (today)`) : tx(`en ${anioCal(k)}`, `in ${anioCal(k)}`));
+  // 1-ene-2027: «(hoy)» solo si el primer año del escenario es el año en curso. En un escenario armado en un año anterior
+  // ese primer año ya pasó: se nombra por su año, sin «(hoy)».
+  const primerAnioEsHoy = !anioBaseF10();
+  const enAnio = (k) => (k <= 1 && primerAnioEsHoy ? tx(`en ${anioCal(1)} (hoy)`, `in ${anioCal(1)} (today)`) : tx(`en ${anioCal(k)}`, `in ${anioCal(k)}`));
   const EnAnio = (k) => { const s = enAnio(k); return s.charAt(0).toUpperCase() + s.slice(1); };
   const vendIds = new Set((r.vendidos || []).map((v) => v.id));
   const serieDe = (id) => filas.map((f) => (f.porActivo || []).find((a) => a.id === id) || { valor: 0, renta: 0, rentaNueva: 0, crece: 0 });
@@ -354,7 +357,7 @@ export default function HistoriaPlata({ r, anio = 1 }) {
   const nVendeT = hoyT ? vendidos.length : salenDe(t).length;
   const deudasT = destinos.filter((x) => x.tipo === "deuda").reduce((s, x) => s + x.monto, 0);
   const invierteT = destinos.filter((x) => !x.queda && !["deuda", "colchon", "falta"].includes(x.tipo)).reduce((s, x) => s + x.monto, 0);
-  const nombreT = hoyT ? tx(`${anioCal(1)} (hoy)`, `${anioCal(1)} (today)`) : String(anioCal(t));
+  const nombreT = hoyT && primerAnioEsHoy ? tx(`${anioCal(1)} (hoy)`, `${anioCal(1)} (today)`) : String(anioCal(t));
 
   return (
     <div style={{ ...card, padding: "20px 20px 6px", marginBottom: 14, color: INF.tx }}>

@@ -880,7 +880,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
 
   return (
     <div>
-      <PageHeader label={paso === "resultado" ? tx(`Resultado ${año}`, `Result ${año}`) : tx(`Ajusta ${año}`, `Adjust ${año}`)} title={tx("¿Me alcanza con la vida que viene?", "Will my money cover the year ahead?")}
+      <PageHeader label={paso === "resultado" ? tx(`Proyección ${año}`, `Projection ${año}`) : tx(`Ajusta ${año}`, `Adjust ${año}`)} title={tx("¿Me alcanza con la vida que viene?", "Will my money cover the year ahead?")}
         subtitle={tx(`Tu vida de hoy proyectada a ${año}, con los cambios que sabes que vienen.`, `Your life today projected to ${año}, with the changes you know are coming.`)} />
 
       {/* ── Tus escenarios y su guardado: igual que en «Próximos 10 años» (29-dic-2026, Santiago: «no es muy claro si se
@@ -945,7 +945,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             [1, tx("Lo que tienes", "What you have"), tx(`${activosAnio.length} ${activosAnio.length === 1 ? "activo" : "activos"} · ${ventas.length ? `vendes ${ventas.length}` : "no vendes nada"}${nCambios1 ? ` · ${nCambios1} ${nCambios1 === 1 ? "cambio" : "cambios"}` : ""}`, `${activosAnio.length} assets · ${ventas.length ? `${ventas.length} sold` : "none sold"}${nCambios1 ? ` · ${nCambios1} changes` : ""}`), null, [txtRevisar(revisar1), nSugeridos ? tx(`${nSugeridos} ${nSugeridos === 1 ? "cosa" : "cosas"} por conectar`, `${nSugeridos} to link`) : null].filter(Boolean).join(" · ") || null],
             [2, tx("Tu capital", "Your capital"), ventas.length ? (capital.porUsar >= -0.5 ? tx(`${fm(capital.porUsar)} por usar`, `${fm(capital.porUsar)} left to use`) : tx(`Te faltan ${fm(-capital.porUsar)}`, `Short ${fm(-capital.porUsar)}`)) : tx("Sin ventas", "No sales"), null],
             [3, tx("Lo demás que cambia", "What else changes"), txtCambios3, null, txtRevisar(revisar3)],
-            [4, tx("Resultado", "Result"), (tipico.queda >= 0 ? tx(`Te sobran ${fm(tipico.queda)} al mes`, `${fm(tipico.queda)}/mo left over`) : tx(`Te faltan ${fm(-tipico.queda)} al mes`, `${fm(-tipico.queda)}/mo short`)) + (mesRegimen > 1 ? tx(` desde ${mesF(mesRegimen)}`, ` from ${mesL(mesRegimen)}`) : ""), tipico.queda >= 0 ? C.ok : C.danger, txtCortos ? txtCortos.charAt(0).toUpperCase() + txtCortos.slice(1) : null],
+            [4, tx("Proyección", "Projection"), (tipico.queda >= 0 ? tx(`Te sobran ${fm(tipico.queda)} al mes`, `${fm(tipico.queda)}/mo left over`) : tx(`Te faltan ${fm(-tipico.queda)} al mes`, `${fm(-tipico.queda)}/mo short`)) + (mesRegimen > 1 ? tx(` desde ${mesF(mesRegimen)}`, ` from ${mesL(mesRegimen)}`) : ""), tipico.queda >= 0 ? C.ok : C.danger, txtCortos ? txtCortos.charAt(0).toUpperCase() + txtCortos.slice(1) : null],
           ].map(([n, t, resumen, col, aviso]) => {
             const a = pasoActual === n;
             return (
@@ -1460,7 +1460,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             no pasa nada"; 29-dic: «no es muy clara la guardada»). «Tu mes» es el mes típico después del último cambio: lo dice
             («de diciembre en adelante») y avisa si en otros meses falta plata. Con cambios sin guardar, aquí mismo se guarda. */}
         {(paso === "ajustar" || !veredictoVisible || sinGuardar) && <div data-testid="tira-resultado" style={{ position: "sticky", bottom: "max(12px, env(safe-area-inset-bottom))", margin: "24px auto 0", maxWidth: 960, boxSizing: "border-box", zIndex: 20, padding: "8px 8px 8px 14px", background: C.surface, border: `1px solid ${C.borderStrong}`, borderRadius: R.md, display: "flex", alignItems: "center", gap: "6px 12px", flexWrap: "wrap", boxShadow: "0 6px 20px rgba(0,0,0,0.35)" }}>
-          <button type="button" onClick={() => irAPaso(4)} title={tx(`Ver el resultado de ${año}`, `See the ${año} result`)} style={{ flex: "1 1 240px", minWidth: 0, minHeight: 0, background: "none", border: "none", padding: "4px 0", cursor: "pointer", textAlign: "left", color: C.text, display: "flex", alignItems: "baseline", gap: "0 10px", flexWrap: "wrap" }}>
+          <button type="button" onClick={() => irAPaso(4)} title={tx(`Ver la proyección de ${año}`, `See the ${año} projection`)} style={{ flex: "1 1 240px", minWidth: 0, minHeight: 0, background: "none", border: "none", padding: "4px 0", cursor: "pointer", textAlign: "left", color: C.text, display: "flex", alignItems: "baseline", gap: "0 10px", flexWrap: "wrap" }}>
             <span style={{ fontSize: 13, color: C.muted }}>
               {paso === "ajustar" ? <span className="fp-solo-ancho">{tx(`Paso ${sub} de 4 · `, `Step ${sub} of 4 · `)}</span> : null}
               <b style={{ color: C.text }}>{paso === "resultado" && foco ? `${mesL(foco.mes)} ${año}` : tx(`Tu mes en ${año}`, `Your month in ${año}`)}</b>{!(paso === "resultado" && foco) && mesRegimen > 1 ? tx(`, de ${mesF(mesRegimen)} en adelante`, `, from ${mesL(mesRegimen)} on`) : ""}

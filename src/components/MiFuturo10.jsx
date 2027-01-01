@@ -14,7 +14,7 @@ import PlanComparador from "./PlanComparador";
 import EscenariosCreados, { AvisoCalculo } from "./infografia/EscenariosCreados";
 import { resultadoQueSeVe, alPasarAAjusta } from "../lib/escenarioVisto.js";
 import PlanTabla from "./PlanTabla";
-import { anioBaseDe } from "../lib/anioEscenarios.js";
+import { anioBaseDe, textoAniosDeProyeccion } from "../lib/anioEscenarios.js";
 
 import { fmtPlataEs } from "../lib/formato.js";
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
@@ -40,7 +40,7 @@ const AVISO_SIN_GUARDAR = { border: "1px solid rgba(245,181,68,0.45)", backgroun
 // decide en un solo lugar (paso 1): valor, renta, si sigue o se vende, si se
 // acaba. El paso 2 queda solo para lo que viene.
 // 3-nov-2026: textos en el idioma de la sesión (region.js); se resuelven al pintar.
-const pasosF10 = () => [tx("Lo que tienes", "What you have"), tx("Lo que viene", "What's coming"), tx("Tu plata", "Your money"), tx("Resultado", "Result"), tx("Guardar", "Save")];
+const pasosF10 = () => [tx("Lo que tienes", "What you have"), tx("Lo que viene", "What's coming"), tx("Tu plata", "Your money"), tx("Proyección", "Projection"), tx("Guardar", "Save")];
 // Cifras con el formato del país (CO: $1.234.567 · US: $1,234,567).
 const plata = (v) => "$" + miles(v);
 const fmtPctEs = (v, d = 1) => fmtPctR(v, d);
@@ -282,10 +282,12 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
 .fp-titulo-edit { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 2px 6px; margin-left: -7px; width: 100%; min-width: 0; outline: none; }
 .fp-titulo-edit:hover { border-color: rgba(var(--fp-ink),0.14); }
 .fp-titulo-edit:focus { border-color: var(--fp-azul, #4c7dff); }`}</style>
-      <PageHeader label={(() => { const a0 = anioCal(1), r = `${a0}–${a0 + 9}`; return vista === "creados" ? tx(`Resultado ${r}`, `Result ${r}`) : tx(`Ajusta ${r}`, `Adjust ${r}`); })()} title={tx("¿Cómo se ve tu patrimonio en 10 años?", "What does your net worth look like in 10 years?")} compact
-        subtitle={modoCrear === "tabla" ? tx("Arma tu escenario en una sola pantalla: revisas lo que tienes año por año, decides qué vendes y en qué inviertes, y lo guardas. Tus datos reales no se tocan.", "Build your scenario on one screen: review what you have year by year, decide what you sell and where you invest, and save it. Your real data isn't touched.") : tx("Cinco pasos: decides sobre lo que tienes, agregas lo que viene, mueves tu plata, miras el resultado y lo guardas. Tus datos reales no se tocan.", "Five steps: decide on what you have, add what's coming, move your money, see the result and save it. Your real data isn't touched.")} />
-      {/* 31-dic-2026: si los escenarios son de un año anterior, se dice por qué siguen empezando en ese año (y que nada se corrió). */}
-      {anioBase ? <div role="note" data-testid="f10-anio-base" style={{ fontSize: 13, lineHeight: 1.5, color: C.tx2, margin: "0 0 12px" }}>{tx(`Estos escenarios se armaron en ${anioBase}, por eso empiezan en ${anioBase}. Lo que pusiste en cada año sigue en su año.`, `These scenarios were built in ${anioBase}, so they start in ${anioBase}. Everything you set stays in its year.`)}</div> : null}
+      <PageHeader label={(() => { const a0 = anioCal(1), r = `${a0}–${a0 + 9}`; return vista === "creados" ? tx(`Proyección ${r}`, `Projection ${r}`) : tx(`Ajusta ${r}`, `Adjust ${r}`); })()} title={tx("¿Cómo se ve tu patrimonio en 10 años?", "What does your net worth look like in 10 years?")} compact
+        subtitle={modoCrear === "tabla" ? tx("Arma tu escenario en una sola pantalla: revisas lo que tienes año por año, decides qué vendes y en qué inviertes, y lo guardas. Tus datos reales no se tocan.", "Build your scenario on one screen: review what you have year by year, decide what you sell and where you invest, and save it. Your real data isn't touched.") : tx("Cinco pasos: decides sobre lo que tienes, agregas lo que viene, mueves tu plata, miras la proyección y guardas el escenario. Tus datos reales no se tocan.", "Five steps: decide on what you have, add what's coming, move your money, see the projection and save the scenario. Your real data isn't touched.")} />
+      {/* 31-dic-2026: si los escenarios son de un año anterior, se dice por qué siguen empezando en ese año (y que nada se corrió).
+          1-ene-2027 (Santiago: «el año pasado proyecté 10 años futuros, pues ya me faltan 9»): dice de qué año a qué año va la
+          proyección, cuántos años ya pasaron y cuántos le quedan. */}
+      {(() => { const t = anioBase ? textoAniosDeProyeccion(anioBase) : null; return t ? <div role="note" data-testid="f10-anio-base" style={{ fontSize: 13, lineHeight: 1.5, color: C.tx2, margin: "0 0 12px" }}>{tx(t.es, t.en)}</div> : null; })()}
       <div style={{ ...card, borderColor: C.am, fontSize: 12, color: C.tx2 }}>{avisoF10()}</div>
 
       {!vistaProp && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start" }}>
@@ -307,7 +309,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
         {/* 31-dic-2026 (Santiago: «parece que lee mal o trae algo viejo»). Si lo que ves no es exactamente lo guardado, se dice aquí arriba,
             con qué hacer: el resultado sale con tus cambios de «Ajusta» (lo mismo que ves en la tabla) hasta que los guardes o los descartes. */}
         {!demo && visto.version !== "guardado" ? <div role="status" data-testid="f10-version" style={AVISO_SIN_GUARDAR}>
-          <span style={{ fontSize: 14, color: C.tx, flex: "1 1 260px" }}>{visto.version === "conCambios" ? tx(`Este resultado incluye tus cambios de «Ajusta». Todavía no están guardados en «${visto.plan.nombre}».`, `This result includes your changes from "Adjust". They aren't saved in "${visto.plan.nombre}" yet.`)
+          <span style={{ fontSize: 14, color: C.tx, flex: "1 1 260px" }}>{visto.version === "conCambios" ? tx(`Esta proyección incluye tus cambios de «Ajusta». Todavía no están guardados en «${visto.plan.nombre}».`, `This projection includes your changes from "Adjust". They aren't saved in "${visto.plan.nombre}" yet.`)
             : visto.version === "guardadaSinCambios" ? tx(`Estás viendo «${visto.plan.nombre}» como quedó guardado. No incluye tus cambios sin guardar.`, `You're viewing "${visto.plan.nombre}" as saved. It doesn't include your unsaved changes.`)
             : tx("Este escenario es nuevo y todavía no está guardado.", "This scenario is new and isn't saved yet.")}</span>
           {visto.version === "nuevoSinGuardar" ? <button type="button" style={btnAccion(true)} onClick={() => { setVista("crear"); ir(4); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}>{tx("Ponerle nombre y guardarlo", "Name it and save it")}</button>
@@ -479,7 +481,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
 
       {paso === 3 && (<>
         <div style={{ ...card, marginBottom: 14 }}>
-          <TituloPaso n={4}>{tx("Resultado a 10 años", "10-year result")}</TituloPaso>
+          <TituloPaso n={4}>{tx("Proyección a 10 años", "10-year projection")}</TituloPaso>
           <div style={SUB_PASO}>{tx("Así se ve este escenario. Guárdalo en el paso 5 para compararlo con otros.", "Here's how this scenario looks. Save it in step 5 to compare it with others.")}</div>
         </div>
         <PlanInforme r={r} nombre={tx("Este escenario", "This scenario")} inflacionPct={esc.inflacionPct} />
@@ -1582,7 +1584,7 @@ function AnioPorAnio({ r, cfg, set, cuenta, anioSel, setAnioSel, nuevaEnAnio, re
     return <Ficha fuerte titulo={tx(`Así quedó tu ${A}`, `How your ${A} turned out`)} sub={tx(`Resumen de tu ${A} después de tus inversiones y pagos. Si cambias algo, se guarda solo.`, `Summary of your ${A} after your investments and payments. Any change saves automatically.`)} accion={<button type="button" style={btnAccion(false)} onClick={() => setEditarListo(true)}>{tx(`Editar tu ${A}`, `Edit your ${A}`)}</button>}>
       <SumaCierre g={g} sig={cuenta.find((y) => y.anio === anio + 1)} anio={anio} cf={fCon.cf || 0} />
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
-      {sigY ? <button type="button" style={{ ...btn(true), padding: "8px 12px" }} onClick={() => (irAnio ? irAnio(anio + 1) : ir(anio + 1))}>{tx(`Seguir con ${sigY} →`, `Go on to ${sigY} →`)}</button> : <button type="button" style={{ ...btn(true), padding: "8px 12px" }} onClick={irResultado}>{tx("Ver el resultado →", "See the result →")}</button>}
+      {sigY ? <button type="button" style={{ ...btn(true), padding: "8px 12px" }} onClick={() => (irAnio ? irAnio(anio + 1) : ir(anio + 1))}>{tx(`Seguir con ${sigY} →`, `Go on to ${sigY} →`)}</button> : <button type="button" style={{ ...btn(true), padding: "8px 12px" }} onClick={irResultado}>{tx("Ver la proyección →", "See the projection →")}</button>}
       </div>
     </Ficha>;
   })();
@@ -1595,7 +1597,7 @@ function AnioPorAnio({ r, cfg, set, cuenta, anioSel, setAnioSel, nuevaEnAnio, re
           <span style={{ width: 90, height: 6, borderRadius: 999, background: C.bd, overflow: "hidden", display: "inline-block" }} aria-hidden="true"><span style={{ display: "block", height: "100%", width: `${Math.round(listos / Math.max(1, N) * 100)}%`, background: C.gn }} /></span>
           <span>{listos === N ? tx("Organizaste los 10 años ✓", "All 10 years organized ✓") : tx(`Organizaste ${listos} de ${N} años`, `${listos} of ${N} years organized`)}</span>
           {sigue && sigue.anio !== anioSel && <button type="button" onClick={() => ir(sigue.anio)} style={enlace}>{tx(`Sigue: ${sigue.anio === 1 ? "hoy" : anioCal(sigue.anio)}`, `Next: ${sigue.anio === 1 ? "today" : anioCal(sigue.anio)}`)}</button>}
-          {listos === N && <button type="button" onClick={irResultado} style={enlace}>{tx("Ver el resultado →", "See the result →")}</button>}
+          {listos === N && <button type="button" onClick={irResultado} style={enlace}>{tx("Ver la proyección →", "See the projection →")}</button>}
         </div>; })()}
       </div>
       <p style={SUB_PASO}>{tx("Cada año decides dos cosas: qué haces con tu capital disponible y qué haces con lo que te sobra cada mes. Lo que no uses pasa al año siguiente. Cifras en pesos de cada año.", "Each year you decide two things: what to do with your available capital and what to do with your monthly surplus. What you don't use carries to the next year. Figures in each year's money.")}</p>
@@ -2050,8 +2052,8 @@ function ResultadoAnio({ r, cfg, cuenta, anioSel, setAnioSel, dejarListo, irAnio
     {problema && <div style={{ fontSize: 12.5, color: C.rd, marginTop: 12 }}>{tx("Antes de seguir, revisa este año: te pasaste o falta plata.", "Before moving on, check this year: you went over or you're short.")}</div>}
     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
       {anio > 1 ? <button type="button" style={{ ...btn(false), padding: "8px 12px" }} onClick={() => ir(anio - 1)}>← {anio === 2 ? tx("Hoy", "Today") : anioCal(anio - 1)}</button> : <span />}
-      {listo && !problema ? (sigY ? <button type="button" style={{ ...btn(true), padding: "8px 12px" }} onClick={() => (irAnio ? irAnio(anio + 1) : ir(anio + 1))}>{tx(`Seguir con ${sigY} →`, `Go on to ${sigY} →`)}</button> : <button type="button" style={{ ...btn(true), padding: "8px 12px" }} onClick={() => dejarListo && dejarListo(anio)}>{tx("Ver el resultado →", "See the result →")}</button>)
-        : <button type="button" disabled={problema} style={{ ...btn(true), padding: "8px 12px", opacity: problema ? 0.5 : 1, cursor: problema ? "not-allowed" : "pointer" }} onClick={() => dejarListo && dejarListo(anio)}>{sigY ? tx(`Terminé ${anioCal(anio)}, seguir con ${sigY} →`, `Done with ${anioCal(anio)}, go on to ${sigY} →`) : tx(`Terminé ${anioCal(anio)}, ver el resultado →`, `Done with ${anioCal(anio)}, see the result →`)}</button>}
+      {listo && !problema ? (sigY ? <button type="button" style={{ ...btn(true), padding: "8px 12px" }} onClick={() => (irAnio ? irAnio(anio + 1) : ir(anio + 1))}>{tx(`Seguir con ${sigY} →`, `Go on to ${sigY} →`)}</button> : <button type="button" style={{ ...btn(true), padding: "8px 12px" }} onClick={() => dejarListo && dejarListo(anio)}>{tx("Ver la proyección →", "See the projection →")}</button>)
+        : <button type="button" disabled={problema} style={{ ...btn(true), padding: "8px 12px", opacity: problema ? 0.5 : 1, cursor: problema ? "not-allowed" : "pointer" }} onClick={() => dejarListo && dejarListo(anio)}>{sigY ? tx(`Terminé ${anioCal(anio)}, seguir con ${sigY} →`, `Done with ${anioCal(anio)}, go on to ${sigY} →`) : tx(`Terminé ${anioCal(anio)}, ver la proyección →`, `Done with ${anioCal(anio)}, see the projection →`)}</button>}
     </div>
   </Ficha>;
 }
@@ -2132,7 +2134,7 @@ function SaldoFijo({ cuenta, cfg = {}, anioSel = 1, estadoGuardado = null, dejar
       <span style={{ fontWeight: 700, color: ok ? C.gn : C.rd, fontVariantNumeric: "tabular-nums" }}>{txt}</span>
       {sub && <span role="status" style={{ fontSize: 12, color: estadoGuardado === "error" ? C.rd : estadoGuardado === "sinGuardar" ? C.am : C.tx2 }}>{sub}</span>}
     </div>
-    {ok && dejarListo && <button type="button" onClick={(e) => { e.stopPropagation(); dejarListo(anioSel); }} style={{ ...btn(true), padding: "8px 12px", whiteSpace: "nowrap" }}>{sigY ? (listo ? tx(`Seguir con ${sigY} →`, `Go on to ${sigY} →`) : tx(`Terminé ${Y}, seguir con ${sigY} →`, `Done with ${Y}, go on to ${sigY} →`)) : (listo ? tx("Ver el resultado →", "See the result →") : tx(`Terminé ${Y}, ver el resultado →`, `Done with ${Y}, see the result →`))}</button>}
+    {ok && dejarListo && <button type="button" onClick={(e) => { e.stopPropagation(); dejarListo(anioSel); }} style={{ ...btn(true), padding: "8px 12px", whiteSpace: "nowrap" }}>{sigY ? (listo ? tx(`Seguir con ${sigY} →`, `Go on to ${sigY} →`) : tx(`Terminé ${Y}, seguir con ${sigY} →`, `Done with ${Y}, go on to ${sigY} →`)) : (listo ? tx("Ver la proyección →", "See the projection →") : tx(`Terminé ${Y}, ver la proyección →`, `Done with ${Y}, see the projection →`))}</button>}
   </div>;
 }
 

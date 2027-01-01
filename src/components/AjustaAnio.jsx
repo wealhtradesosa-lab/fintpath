@@ -1197,7 +1197,7 @@ export default function AjustaAnio({
           </details>
         ) : null}
       </div>
-      {navegar(ventas.length ? [tx("← Volver a tu capital", "← Back to your capital"), () => irA(2)] : [tx("← Volver a lo que tienes", "← Back to what you have"), () => irA(1)], [tx(`Ver el resultado de ${año} →`, `See the ${año} result →`), onVerResultado])}
+      {navegar(ventas.length ? [tx("← Volver a tu capital", "← Back to your capital"), () => irA(2)] : [tx("← Volver a lo que tienes", "← Back to what you have"), () => irA(1)], [tx(`Ver la proyección de ${año} →`, `See the ${año} projection →`), onVerResultado])}
     </>);
   };
 

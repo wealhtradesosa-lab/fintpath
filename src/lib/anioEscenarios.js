@@ -83,3 +83,40 @@ export function anioDeEscenarios(guardado, hoy = new Date().getFullYear()) {
   const b = anioBaseDe(guardado);
   return b != null && b < hoy ? b : hoy;
 }
+
+/**
+ * Los años de una proyección a 10 años vistos desde el año en curso: de cuándo a cuándo va, cuántos ya pasaron y cuántos le
+ * quedan. 1-ene-2027 (Santiago: «el año pasado proyecté 10 años futuros, pues ya me faltan 9»). Es solo para decirlo en
+ * pantalla: no mueve ni recalcula nada.
+ * @param base  el año en que empieza la proyección (su año base)
+ * @param hoy   el año en curso
+ * @param n     cuántos años cubre (10)
+ * @returns {{desde:number, hasta:number, pasaron:number, quedan:number, quedaDesde:number|null}|null} null si no hay año base
+ */
+export function aniosDeProyeccion(base, hoy = new Date().getFullYear(), n = 10) {
+  const b = base == null || base === "" ? NaN : Math.round(Number(base)), h = Math.round(Number(hoy));
+  if (!Number.isFinite(b) || b < 2000 || !Number.isFinite(h)) return null;
+  const pasaron = Math.max(0, Math.min(n, h - b)), quedan = n - pasaron;
+  return { desde: b, hasta: b + n - 1, pasaron, quedan, quedaDesde: quedan > 0 ? b + pasaron : null };
+}
+
+/**
+ * La frase que lo dice arriba de los escenarios, en español y en inglés. null mientras la proyección empiece en el año en
+ * curso (no hay nada que aclarar).
+ */
+export function textoAniosDeProyeccion(base, hoy = new Date().getFullYear(), n = 10) {
+  const a = aniosDeProyeccion(base, hoy, n);
+  if (!a || a.pasaron <= 0) return null;
+  if (a.quedan <= 0) return {
+    es: `Estos escenarios se armaron en ${a.desde}: su proyección iba de ${a.desde} a ${a.hasta}. Ese período ya terminó.`,
+    en: `These scenarios were built in ${a.desde}: their projection ran from ${a.desde} to ${a.hasta}. That period is over.`,
+  };
+  const pasoEs = a.pasaron === 1 ? "Ya pasó 1 año" : `Ya pasaron ${a.pasaron} años`;
+  const pasoEn = a.pasaron === 1 ? "1 year has passed" : `${a.pasaron} years have passed`;
+  const quedaEs = a.quedan === 1 ? `queda 1 (${a.hasta})` : `quedan ${a.quedan} (${a.quedaDesde}–${a.hasta})`;
+  const quedaEn = a.quedan === 1 ? `1 is left (${a.hasta})` : `${a.quedan} are left (${a.quedaDesde}–${a.hasta})`;
+  return {
+    es: `Estos escenarios se armaron en ${a.desde}: su proyección va de ${a.desde} a ${a.hasta}. ${pasoEs} y ${quedaEs}. Lo que pusiste en cada año sigue en su año.`,
+    en: `These scenarios were built in ${a.desde}: their projection runs from ${a.desde} to ${a.hasta}. ${pasoEn} and ${quedaEn}. Everything you set stays in its year.`,
+  };
+}
