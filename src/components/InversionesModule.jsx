@@ -1,4 +1,6 @@
-import { confirmar } from "../lib/dialogos.js";
+import { avisar, confirmar } from "../lib/dialogos.js";
+import YaLoVendiModal from "./YaLoVendiModal.jsx";
+import { confirmarVenta, deshacerVenta, sePuedeDeshacer, yaPasoDelAnio } from "../lib/yaLoVendi.js";
 import DosFormasCargar from "./DosFormasCargar.jsx";
 import { useState, useMemo, useEffect } from "react";
 import AporteInversionModal from "./AporteInversionModal";
@@ -26,7 +28,7 @@ import { conexionesActivo, disponiblesParaConectar } from "../lib/conexionesActi
 import { exportInversionesExcel } from "../lib/excelExport.js";
 import { exportPatrimonioPDF } from "../lib/pdfSectionExport.js";
 import { useRole, guardEdit } from "../lib/RoleContext.jsx";
-import { vaCOP, vcCOP, totalAnualItem, montoPromedioMensual } from "../lib/flowHelpers.js";
+import { vaCOP, vcCOP, totalAnualItem, montoPromedioMensual, MESES as MESES_FLUJO, getMesActual } from "../lib/flowHelpers.js";
 import { gastosDelUsuario, columnasPortafolio, estiloEncabezadoGrupo, estiloTablaPortafolio, estiloSeccionPortafolio, estiloFilaPortafolio, estiloCeldaCompleta, deudasSinActivo, ANCHO_ANGOSTO } from "../lib/patrimonioUI.js";
 
 const T = {
@@ -365,7 +367,7 @@ export function ConexionesDelActivo({ user, deudas, activoId, onConectar, onInic
   );
 }
 
-export default function InversionesModule({ inversiones, owners, deudas, onUpdate, fmt, onImport, user, trm, plan, onUpgrade, onCrearIngreso, onSyncIngreso, onSyncUnidades, onSyncGastos, onConectar, onInicio, onSyncIngresosPlan }) {
+export default function InversionesModule({ inversiones, owners, deudas, onUpdate, fmt, onImport, user, trm, plan, onUpgrade, onCrearIngreso, onSyncIngreso, onSyncUnidades, onSyncGastos, onConectar, onInicio, onSyncIngresosPlan, onYaPaso }) {
   // ── 14-sep-2026 · Rentabilidad por activo ────────────────────────────────
   // Primer uso del vínculo ingreso → activo. Antes un activo era solo un valor
   // de compra y uno actual: la plataforma no sabía si producía algo. Con el
@@ -427,6 +429,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
   // V4.9 - edit fix
   const [showForm, setShowForm] = useState(false);
   const [aporteDe, setAporteDe] = useState(null); // 14-nov-2026: id de la inversión con el formulario de aporte abierto
+  const [ventaDe, setVentaDe] = useState(null); // 1-ene-2027: id del activo con la ventana «Ya lo vendí» abierta
   const [busca, setBusca] = useState("");
   const [titularFiltro, setTitularFiltro] = useState("");
   const [cerrados, setCerrados] = useState({});
@@ -931,7 +934,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                       {inv.revisarFiscal && (
                         <div onClick={() => openEdit(inv)} style={{ fontSize: 11, fontWeight: 700, color: "#f59e0b", cursor: "pointer", marginBottom: 2 }}>Revisa: ¿qué tipo de inversión es? Elígelo para que tu renta quede bien calculada</div>
                       )}
-                      <div style={{ fontSize: 12, color: T.txt3 }}>{[loc, tipo, (() => { const r = rentaBrutaPct(inv, getVA(inv, trm), rentaPorActivo[inv.id], conIngreso[inv.id]); return r > 0 ? "renta " + fmtTasaEs(Math.round(r * 10) / 10) + " anual" : ""; })(), inv.venceAnio ? `vence ${MES_CORTO[Number(inv.venceMes) || 12]} ${inv.venceAnio}` : "", textoVenta(inv)].filter(Boolean).join(" • ")}</div>
+                      <div style={{ fontSize: 12, color: T.txt3 }}>{[loc, tipo, (() => { const r = rentaBrutaPct(inv, getVA(inv, trm), rentaPorActivo[inv.id], conIngreso[inv.id]); return r > 0 ? "renta " + fmtTasaEs(Math.round(r * 10) / 10) + " anual" : ""; })(), inv.venceAnio ? `vence ${MES_CORTO[Number(inv.venceMes) || 12]} ${inv.venceAnio}` : "", textoVenta(inv), inv.capitalDisponible ? "lo que te queda de tus ventas" : ""].filter(Boolean).join(" • ")}</div>
                       {(()=>{
                         if(!inv.owner || inv.owner==="") return null;
                         if(inv.owner==="na") return <div style={{fontSize:11,color:"var(--fp-txt3)",marginTop:2}}>N/A</div>;
@@ -948,7 +951,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                       <td style={{ padding: pad, textAlign: "right", whiteSpace: "nowrap", fontSize: 12, color: m.debtTotal > 0 ? T.red : T.txt3 }}>{m.debtTotal>0?fm(m.debtTotal):"-"}</td>
                       <td style={{ padding: pad }}><div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
                       <button onClick={() => { if (!guardEdit(role)) return; onUpdate(items.map(x => x.id === inv.id ? {...x, sim: !(inv.sim!==false)} : x)); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 14, padding: "2px 6px" }} title={inv.sim===false?"Mostrar en simulador":"Ocultar del simulador"}><Interruptor on={inv.sim!==false} /></button>
-                      <MenuFila onEditar={() => openEdit(inv)} onEliminar={() => { if (!guardEdit(role)) return; confirmar("¿Eliminar este activo?", { peligro: true, si: "Eliminar" }).then((ok) => { if (ok) onUpdate(items.filter((i) => i.id !== inv.id)); }); }} />
+                      <MenuFila extra={onYaPaso && getType(inv) !== "Cash" ? [{ label: "Ya lo vendí", icono: "pagado", onClick: () => { if (!guardEdit(role)) return; setVentaDe(inv.id); } }] : []} onEditar={() => openEdit(inv)} onEliminar={() => { if (!guardEdit(role)) return; confirmar("¿Eliminar este activo?", { peligro: true, si: "Eliminar" }).then((ok) => { if (ok) onUpdate(items.filter((i) => i.id !== inv.id)); }); }} />
                     </div></td>
                     </>) : (<>
                       <td style={{ padding: "12px 14px", fontSize: 12, color: T.txt3 }}>{tipo}</td>
@@ -959,7 +962,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                         <button onClick={() => { if (!guardEdit(role)) return; onUpdate(items.map(x => x.id === inv.id ? {...x, sim: !(inv.sim!==false)} : x)); }} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 14, padding: "2px 6px" }} title={inv.sim===false?"Mostrar en simulador":"Ocultar del simulador"}><Interruptor on={inv.sim!==false} /></button>
                       </td>
                       <td style={{ padding: "12px 14px", whiteSpace: "nowrap" }}><div style={{display:"flex",alignItems:"center",gap:4}}>
-                        <MenuFila onEditar={() => openEdit(inv)} onEliminar={() => { if (!guardEdit(role)) return; confirmar("¿Eliminar este activo?", { peligro: true, si: "Eliminar" }).then((ok) => { if (ok) onUpdate(items.filter((i) => i.id !== inv.id)); }); }} />
+                        <MenuFila extra={onYaPaso && getType(inv) !== "Cash" ? [{ label: "Ya lo vendí", icono: "pagado", onClick: () => { if (!guardEdit(role)) return; setVentaDe(inv.id); } }] : []} onEditar={() => openEdit(inv)} onEliminar={() => { if (!guardEdit(role)) return; confirmar("¿Eliminar este activo?", { peligro: true, si: "Eliminar" }).then((ok) => { if (ok) onUpdate(items.filter((i) => i.id !== inv.id)); }); }} />
                       </div></td>
                     </>)}
                   </tr>
@@ -1302,7 +1305,39 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
         </div>
       )}
     
+    {/* 1-ene-2027 (Santiago: «cada cosa tiene dos estados: pendiente y ya pasó»). Lo que ya pasó este año, con «Deshacer». */}
+    {(() => {
+      const añoYP = getMesActual().año, hechos = yaPasoDelAnio(user, añoYP).filter((h) => h.tipo === "venta");
+      if (!hechos.length) return null;
+      return (
+        <div data-testid="ya-paso" style={{ background: T.bg2, borderRadius: 12, border: `1px solid ${T.border}`, padding: "14px 18px", marginTop: 16, marginBottom: 16 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: T.txt, marginBottom: 6 }}>Ya pasó en {añoYP}</div>
+          {hechos.map((h) => (
+            <div key={h.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between", padding: "8px 0", borderTop: `1px solid ${T.border}` }}>
+              <div style={{ minWidth: 0, flex: "1 1 260px" }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: T.txt }}>{(MESES_FLUJO[h.mes - 1]?.l || "")}: vendiste {h.nombre}</div>
+                <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5 }}>
+                  {h.disponible > 0.5 ? `Te quedaron ${fm(Math.round(h.disponible))} de capital disponible.` : "No quedó capital disponible."}
+                  {(h.deudasPagadas || []).length ? ` Quedó pagada: ${h.deudasPagadas.map((d) => d.nombre).join(", ")}.` : ""}
+                </div>
+              </div>
+              <button type="button" onClick={async () => {
+                if (!guardEdit(role)) return;
+                const puede = sePuedeDeshacer(user, h);
+                if (!puede.ok) { avisar(puede.motivo); return; }
+                const ok = await confirmar(`¿Deshacer la venta de ${h.nombre}?\n\nVuelve a tu Patrimonio, con su renta, sus gastos y su deuda como estaban. La plata sale de «Capital disponible».`, { si: "Deshacer la venta" });
+                if (!ok) return;
+                const r = deshacerVenta(user, h.id);
+                if (r && onYaPaso) onYaPaso(r.cambios);
+              }} style={{ background: "transparent", border: `1px solid ${T.border}`, color: T.txt2, borderRadius: 8, padding: "8px 14px", fontSize: 13, cursor: "pointer" }}>Deshacer</button>
+            </div>
+          ))}
+        </div>
+      );
+    })()}
     <Disclaimer variante="general" idioma="es" T={T} compacto />
+  {ventaDe && onYaPaso ? <YaLoVendiModal user={user} activoId={ventaDe} fm={fm} T={T} onCerrar={() => setVentaDe(null)}
+      onConfirmar={(v) => { const r = confirmarVenta(user, v); if (r) onYaPaso(r.cambios); setVentaDe(null); }} /> : null}
   {aporteDe && (() => {
         const iv = items.find((x) => x.id === aporteDe);
         if (!iv) return null;
