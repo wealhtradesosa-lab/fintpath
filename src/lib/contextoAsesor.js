@@ -13,7 +13,7 @@
 // gastar contexto: cifras redondeadas a millones cuando pasan de $10 M.
 // ═══════════════════════════════════════════════════════════════════════════
 import { proyectarFuturo10, inversionesHoy, ingresosSueltosHoy, migrarModifica, resumenEscenario, conAnioBaseF10 } from "./futuro10.js";
-import { anioBaseDe } from "./anioEscenarios.js";
+import { anioBaseDe, anioBaseDeEscenario, anioBaseDelBorrador } from "./anioEscenarios.js";
 import { montoPromedioMensual } from "./flowHelpers.js";
 
 const CONFIG_INICIAL = { escenario: "base", decisiones: {}, norte: "equilibrio", mezcla: null, nuevas: [], reinversiones: [], futuros: { ingresos: [], activos: [], gastos: [] } };
@@ -113,6 +113,7 @@ function lineasPlan(nombre, cfg, user, extra = {}) {
   const cagrReal = f0.patrimonio > 0 && fin.patrimonioReal > 0 ? (Math.pow(fin.patrimonioReal / f0.patrimonio, 1 / anios) - 1) * 100 : null;
   const flujoMes = (x) => fmC((x.cf || 0) / 12 / (x.deflactor || 1));
   let t = `\n▸ ${nombre}${extra.recomendado ? " (MARCADO COMO RECOMENDADO)" : ""}${extra.sinGuardar ? " (sin guardar)" : ""}\n`;
+  if (extra.periodo) t += `  Corre en los ${extra.periodo} (su año 1 es ${extra.periodo.slice(5, 9)})\n`;
   if (extra.descripcion) t += `  Resumen del usuario: ${extra.descripcion}\n`;
   t += `  Qué hace: ${resumenEscenario(r)}\n`;
   if ((r.vendidos || []).length) t += `  Vende: ${r.vendidos.map((v) => `${v.nombre} (${fmC(v.valor)})`).join(", ")}\n`;
@@ -151,12 +152,14 @@ function bloquePlanesDe(user, futuro10 = {}) {
   let ctx = "\nMI FUTURO A 10 AÑOS (planes que armó el usuario en la plataforma; proyección sin impuestos):\n";
   try {
     ctx += lineasPlan("Punto de partida: si nada cambia", { ...CONFIG_INICIAL }, user);
-    escenarios.forEach((e) => { ctx += lineasPlan(`Plan «${e.nombre}»`, migrarModifica({ ...CONFIG_INICIAL, ...(e.config || {}) }), user, { recomendado: e.recomendado, descripcion: e.descripcion }); });
+    // 1-ene-2027: cada plan corre en sus propios 10 años (su año base); se calcula con los suyos y se le dice al asesor cuáles son.
+    const hoyA = new Date().getFullYear(), periodo = (b) => { const a = Math.min(b ?? hoyA, hoyA); return `años ${a}–${a + 9}`; };
+    escenarios.forEach((e) => { const b = anioBaseDeEscenario(futuro10, e); ctx += conAnioBaseF10(b, () => lineasPlan(`Plan «${e.nombre}»`, migrarModifica({ ...CONFIG_INICIAL, ...(e.config || {}) }), user, { recomendado: e.recomendado, descripcion: e.descripcion, periodo: periodo(b) })); });
     if (borrador) {
       const cfgB = migrarModifica({ ...CONFIG_INICIAL, ...borrador });
       const igual = escenarios.some((e) => JSON.stringify(migrarModifica({ ...CONFIG_INICIAL, ...(e.config || {}) })) === JSON.stringify(cfgB));
       const vacio = JSON.stringify({ ...cfgB, escenario: "base" }) === JSON.stringify(CONFIG_INICIAL);
-      if (!igual && !vacio) ctx += lineasPlan("Plan que está armando", cfgB, user, { sinGuardar: true });
+      if (!igual && !vacio) { const b = anioBaseDelBorrador(futuro10); ctx += conAnioBaseF10(b, () => lineasPlan("Plan que está armando", cfgB, user, { sinGuardar: true, periodo: periodo(b) })); }
     }
   } catch (e) { ctx += `(no se pudieron calcular los planes: ${e?.message || e})\n`; }
   return ctx;

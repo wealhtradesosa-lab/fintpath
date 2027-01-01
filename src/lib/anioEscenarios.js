@@ -84,6 +84,37 @@ export function anioDeEscenarios(guardado, hoy = new Date().getFullYear()) {
   return b != null && b < hoy ? b : hoy;
 }
 
+// ── 1-ene-2027: cada escenario corre en sus propios 10 años ──
+// Santiago: «yo puedo hacer proyecciones desde el 2026 por 10 años o desde el 2027 por 10 años, por tanto cada una corre en 10
+// años distintos»; «el año pasado proyecté 10 años futuros, pues ya me faltan 9… ¿cómo hoy puedo proyectar 10 años futuros
+// desde hoy?». El año base deja de ser uno por cuenta: cada escenario guardado lleva el suyo (esc.anioBase) y lo que se está
+// armando en la tabla lleva el suyo (futuro10.borradorAnio). Lo guardado antes de esto no los trae: sigue valiendo el año base
+// de la cuenta (anioBaseDe), así que nada de lo que ya existe cambia de año.
+const anioValido = (v) => { if (v == null || v === "") return null; const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 2000 ? n : null; };
+
+/** El año base de un escenario guardado: el suyo si lo lleva anotado; si no, el de la cuenta (anioBaseDe). */
+export function anioBaseDeEscenario(guardado, esc) { return anioValido(esc && esc.anioBase) ?? anioBaseDe(guardado); }
+
+/**
+ * El año base de lo que está en la tabla (el borrador), o null si empieza en el año en curso.
+ *  · Si es un escenario guardado que se está editando, el de ese escenario: editarlo no lo cambia de años.
+ *  · Si todavía no tiene nada puesto por año, null: lo que se arme desde ahí empieza este año.
+ *  · Si ya tiene algo puesto por año, el año que se le anotó al empezarlo; si es de antes de que se anotara, el de la cuenta.
+ */
+export function anioBaseDelBorrador(guardado) {
+  const g = guardado || {};
+  const e = g.borradorDe ? (Array.isArray(g.escenarios) ? g.escenarios : []).find((x) => x && x.id === g.borradorDe) : null;
+  if (e) return anioBaseDeEscenario(g, e);
+  if (!tieneAlgoPorAnio(g.borrador)) return null;
+  return anioValido(g.borradorAnio) ?? anioBaseDe(g);
+}
+
+/** Los años base de los escenarios guardados, sin repetir y del más nuevo al más viejo (los que no lo traen cuentan con el de la cuenta; sin ninguno, el año en curso). */
+export function aniosBaseGuardados(guardado, hoy = new Date().getFullYear()) {
+  const g = guardado || {}, lista = Array.isArray(g.escenarios) ? g.escenarios : [];
+  return [...new Set(lista.map((e) => Math.min(anioBaseDeEscenario(g, e) ?? hoy, hoy)))].sort((a, b) => b - a); // un año base adelantado se lee como el año en curso, igual que el motor
+}
+
 /**
  * Los años de una proyección a 10 años vistos desde el año en curso: de cuándo a cuándo va, cuántos ya pasaron y cuántos le
  * quedan. 1-ene-2027 (Santiago: «el año pasado proyecté 10 años futuros, pues ya me faltan 9»). Es solo para decirlo en
@@ -102,21 +133,45 @@ export function aniosDeProyeccion(base, hoy = new Date().getFullYear(), n = 10) 
 
 /**
  * La frase que lo dice arriba de los escenarios, en español y en inglés. null mientras la proyección empiece en el año en
- * curso (no hay nada que aclarar).
+ * curso (no hay nada que aclarar). Con `uno`, habla de un solo escenario (el que está abierto).
  */
-export function textoAniosDeProyeccion(base, hoy = new Date().getFullYear(), n = 10) {
+export function textoAniosDeProyeccion(base, hoy = new Date().getFullYear(), n = 10, { uno = false } = {}) {
   const a = aniosDeProyeccion(base, hoy, n);
   if (!a || a.pasaron <= 0) return null;
+  const quienEs = uno ? "Este escenario se armó" : "Estos escenarios se armaron";
+  const quienEn = uno ? "This scenario was built" : "These scenarios were built", suEn = uno ? "its" : "their";
   if (a.quedan <= 0) return {
-    es: `Estos escenarios se armaron en ${a.desde}: su proyección iba de ${a.desde} a ${a.hasta}. Ese período ya terminó.`,
-    en: `These scenarios were built in ${a.desde}: their projection ran from ${a.desde} to ${a.hasta}. That period is over.`,
+    es: `${quienEs} en ${a.desde}: su proyección iba de ${a.desde} a ${a.hasta}. Ese período ya terminó.`,
+    en: `${quienEn} in ${a.desde}: ${suEn} projection ran from ${a.desde} to ${a.hasta}. That period is over.`,
   };
   const pasoEs = a.pasaron === 1 ? "Ya pasó 1 año" : `Ya pasaron ${a.pasaron} años`;
   const pasoEn = a.pasaron === 1 ? "1 year has passed" : `${a.pasaron} years have passed`;
   const quedaEs = a.quedan === 1 ? `queda 1 (${a.hasta})` : `quedan ${a.quedan} (${a.quedaDesde}–${a.hasta})`;
   const quedaEn = a.quedan === 1 ? `1 is left (${a.hasta})` : `${a.quedan} are left (${a.quedaDesde}–${a.hasta})`;
   return {
-    es: `Estos escenarios se armaron en ${a.desde}: su proyección va de ${a.desde} a ${a.hasta}. ${pasoEs} y ${quedaEs}. Lo que pusiste en cada año sigue en su año.`,
-    en: `These scenarios were built in ${a.desde}: their projection runs from ${a.desde} to ${a.hasta}. ${pasoEn} and ${quedaEn}. Everything you set stays in its year.`,
+    es: `${quienEs} en ${a.desde}: su proyección va de ${a.desde} a ${a.hasta}. ${pasoEs} y ${quedaEs}. Lo que pusiste en cada año sigue en su año.`,
+    en: `${quienEn} in ${a.desde}: ${suEn} projection runs from ${a.desde} to ${a.hasta}. ${pasoEn} and ${quedaEn}. Everything you set stays in its year.`,
   };
+}
+
+/**
+ * Los rótulos de «Próximos 10 años» en el menú y en el título de sus pantallas. Los dos usan esto, para que digan lo mismo.
+ *  · «Ajusta»: los años de lo que está en la tabla.
+ *  · «Proyección»: los años de los escenarios guardados si todos van en el mismo período. Si hay de varios períodos,
+ *    «Proyecciones» a secas (adentro cada grupo dice los suyos). Sin ninguno guardado, los de la tabla.
+ * @param anio1Tabla  el año 1 de lo que está en la tabla, si quien llama ya lo sabe (la pantalla); si no, se lee de lo guardado
+ */
+export function rotulosF10(guardado, hoy = new Date().getFullYear(), anio1Tabla = null) {
+  const t = Math.min(anioValido(anio1Tabla) ?? anioBaseDelBorrador(guardado) ?? hoy, hoy);
+  const ps = aniosBaseGuardados(guardado, hoy);
+  const r = (a) => `${a}–${a + 9}`;
+  const proyeccion = ps.length > 1 ? { es: "Proyecciones", en: "Projections" } : { es: `Proyección ${r(ps.length ? ps[0] : t)}`, en: `Projection ${r(ps.length ? ps[0] : t)}` };
+  return { proyeccion, ajusta: { es: `Ajusta ${r(t)}`, en: `Adjust ${r(t)}` }, periodos: ps, anioTabla: t };
+}
+
+/** Junta los planes por su año 1 (anioBase), del período más nuevo al más viejo: [[año1, planes], …]. Los que no lo traen van con `porDefecto`. */
+export function agruparPorAnioBase(planes = [], porDefecto = new Date().getFullYear()) {
+  const m = new Map();
+  (planes || []).forEach((p) => { const a = anioValido(p && p.anioBase) ?? porDefecto; if (!m.has(a)) m.set(a, []); m.get(a).push(p); });
+  return [...m.entries()].sort((x, y) => y[0] - x[0]);
 }

@@ -8,7 +8,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { aniosDeProyeccion, textoAniosDeProyeccion } from "../../src/lib/anioEscenarios.js";
+import { aniosDeProyeccion, textoAniosDeProyeccion, rotulosF10 } from "../../src/lib/anioEscenarios.js";
 import { proyectarFuturo10, fijarAnioBaseF10 } from "../../src/lib/futuro10.js";
 import HistoriaPlata from "../../src/components/infografia/HistoriaPlata.jsx";
 
@@ -69,20 +69,23 @@ describe("La frase que lo dice arriba de los escenarios", () => {
 
 describe("Lo que viene se llama «Proyección»; «Resultado» queda para el año en curso", () => {
   const app = fuente("src/App.jsx");
+  // Los rótulos de «Próximos 10 años» salen de rotulosF10 (lib/anioEscenarios.js), que usan el menú y el título de la pantalla.
   it("el menú: «Proyección» en Año entrante y en Próximos 10 años", () => {
     expect(app).toContain("`Proyección ${añoMenu+1}`");
-    expect(app).toContain("`Proyección ${añoF10}–${añoF10+9}`");
+    expect(app).toContain("l:isEN?rotF10.proyeccion.en:rotF10.proyeccion.es");
     expect(app).not.toContain("`Resultado ${añoMenu+1}`");
-    expect(app).not.toContain("`Resultado ${añoF10}");
+    expect(rotulosF10({ escenarios: [{ id: "a", config: {} }] }, 2027).proyeccion).toEqual({ es: "Proyección 2026–2035", en: "Projection 2026–2035" });
+    expect(rotulosF10({}, 2027).proyeccion.es).toBe("Proyección 2027–2036");
   });
   it("el menú: «Este año» sigue con «Resultado» y «Ajusta» no cambia en ninguno", () => {
     expect(app).toContain("`Resultado ${añoMenu}`");
     expect(app).toContain("`Ajusta ${añoMenu}`");
     expect(app).toContain("`Ajusta ${añoMenu+1}`");
-    expect(app).toContain("`Ajusta ${añoF10}–${añoF10+9}`");
+    expect(app).toContain("l:isEN?rotF10.ajusta.en:rotF10.ajusta.es");
+    expect(rotulosF10({}, 2027).ajusta).toEqual({ es: "Ajusta 2027–2036", en: "Adjust 2027–2036" });
   });
   it("el título de cada pantalla dice lo mismo que su entrada del menú", () => {
-    expect(fuente("src/components/MiFuturo10.jsx")).toContain("tx(`Proyección ${r}`, `Projection ${r}`)");
+    expect(fuente("src/components/MiFuturo10.jsx")).toContain('label={vista === "creados" ? tx(rotulos.proyeccion.es, rotulos.proyeccion.en) : tx(rotulos.ajusta.es, rotulos.ajusta.en)}');
     expect(fuente("src/components/SimuladorFuturo.jsx")).toContain("tx(`Proyección ${año}`, `Projection ${año}`)");
   });
   it("dentro de esas dos secciones ningún título, paso ni botón las llama «Resultado»", () => {

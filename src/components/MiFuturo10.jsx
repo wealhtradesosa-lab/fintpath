@@ -7,14 +7,14 @@ import InputDecimalEs from "./InputDecimalEs";
 import NumberInput from "./NumberInput";
 import { tx, esUS, pct as fmtPctR, miles, plata as plataR, ejemploMonto, monedaBase, localeCifras } from "../lib/region.js";
 import { impuestosPorAnio } from "../lib/impuestosFuturo.js";
-import { fijarAnioBaseF10, proyectarFuturo10, supuestosF10, nombreSup, retornoNominalPreset, rendimientoHintPct, leerFuturos, migrarModifica, resumenEscenario, migrarClaves, anioCal, indexacionDefaultPct, gastosLista, tarifaCiclo, regimenSugerido, sugerirVinculados, rentasDuplicadas, rentasFuturasDelActivo, inversionesHoy, leerCambios, finalesDeDatos, sugerirActivoDeDeuda, deudaActivo, ingresosSueltosHoy, leerPropiedadRaiz, hayAlertaLiquidez, cuentaPorAnio, fotosPorAnio, holguraPorAnio, CDT_CO } from "../lib/futuro10.js";
+import { fijarAnioBaseF10, primerAnioEsHoy, proyectarFuturo10, supuestosF10, nombreSup, retornoNominalPreset, rendimientoHintPct, leerFuturos, migrarModifica, resumenEscenario, migrarClaves, anioCal, indexacionDefaultPct, gastosLista, tarifaCiclo, regimenSugerido, sugerirVinculados, rentasDuplicadas, rentasFuturasDelActivo, inversionesHoy, leerCambios, finalesDeDatos, sugerirActivoDeDeuda, deudaActivo, ingresosSueltosHoy, leerPropiedadRaiz, hayAlertaLiquidez, cuentaPorAnio, fotosPorAnio, holguraPorAnio, CDT_CO } from "../lib/futuro10.js";
 import { track } from "../lib/analytics";
 import PlanInforme from "./PlanInforme";
 import PlanComparador from "./PlanComparador";
 import EscenariosCreados, { AvisoCalculo } from "./infografia/EscenariosCreados";
 import { resultadoQueSeVe, alPasarAAjusta } from "../lib/escenarioVisto.js";
 import PlanTabla from "./PlanTabla";
-import { anioBaseDe, textoAniosDeProyeccion } from "../lib/anioEscenarios.js";
+import { anioBaseDeEscenario, anioBaseDelBorrador, tieneAlgoPorAnio, conAnioBaseF10, textoAniosDeProyeccion, rotulosF10, agruparPorAnioBase } from "../lib/anioEscenarios.js";
 
 import { fmtPlataEs } from "../lib/formato.js";
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
@@ -55,14 +55,12 @@ const CONFIG_INICIAL = { escenario: "base", decisiones: {}, norte: "equilibrio",
 export const MSG_DEMO_F10 = "En modo demo no se guardan escenarios.";
 export const msgDemoF10 = () => tx(MSG_DEMO_F10, "Scenarios aren't saved in demo mode.");
 
-export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoInicial = 0, demo = false, vista: vistaProp, onCambiarVista, tabla = false, onDatos, onIrPatrimonio, onIrDeudas, estimarImp = null, impHoy = null }) {
+export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoInicial = 0, demo = false, vista: vistaProp, onCambiarVista, tabla = false, onDatos, onIrPatrimonio, onIrDeudas, estimarImp = null, impHoy = null, impHoyDe = null }) {
   // 31-dic-2026: los escenarios guardados llevan su año base (el año en que se armaron). Mientras sean de un año anterior, todo lo
   // de esta sección se lee desde ese año: así, al cambiar el calendario, lo que pusiste en 2027 sigue en 2027 y nada se corre.
   // Va primero que todo lo demás, porque lo de abajo ya calcula con esto. Al salir de la sección se suelta. (La demo arma sus
   // escenarios al entrar: siempre son del año en curso.)
-  const anioBase = fijarAnioBaseF10(demo ? null : anioBaseDe(guardado));
-  const guardadoBase = useRef(guardado); guardadoBase.current = guardado;
-  useEffect(() => { fijarAnioBaseF10(demo ? null : anioBaseDe(guardadoBase.current)); return () => { fijarAnioBaseF10(null); }; }, [anioBase, demo]);
+  // 1-ene-2027: el año base dejó de ser uno para toda la sección; cada escenario lleva el suyo (más abajo, «anio1Tabla»).
   const [paso, setPaso] = useState(pasoInicial);
   // 26-nov-2026 (Santiago: "que ya sea la sección donde se arman los escenarios futuros"). Con `tabla`, crear o editar un escenario
   // abre «Tu plan en una pantalla» (PlanTabla); los pasos de antes quedan detrás de «Ver el detalle paso a paso».
@@ -93,7 +91,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
       const g = guardadoRef.current || {};
       // 24-nov-2026 (Santiago: "un solo botón guardar"; "trabajé un modelo y se me perdió"). Lo que armas queda como borrador (no se
       // pierde si cierras la página), con el escenario del que salió; dentro de un escenario solo se guarda al tocar «Guardar».
-      Promise.resolve(onGuardar({ ...g, borrador: cfg, borradorDe: editandoRef.current || null })).then(() => setEstadoGuardado("listo"), () => setEstadoGuardado("error"));
+      Promise.resolve(onGuardar({ ...g, borrador: cfg, borradorDe: editandoRef.current || null, borradorAnio: anio1TablaRef.current })).then(() => setEstadoGuardado("listo"), () => setEstadoGuardado("error"));
     }, 600);
     return () => clearTimeout(t);
   }, [cfg, demo]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -104,6 +102,26 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   const [editandoId, setEditandoId] = useState(() => { const id = guardado.borradorDe; return id && (guardado.escenarios || []).some((e) => e.id === id) ? id : null; });
   editandoRef.current = editandoId;
   const [descEsc, setDescEsc] = useState("");
+  // ── 1-ene-2027 (Santiago: «yo puedo hacer proyecciones desde el 2026 por 10 años o desde el 2027 por 10 años, por tanto cada
+  // una corre en 10 años distintos»; «¿cómo hoy puedo proyectar 10 años futuros desde hoy?»). Cada escenario lleva su año base
+  // (lib/anioEscenarios.js): los guardados, el suyo; lo que está en la tabla, el del escenario que se edita o, si es uno nuevo, el
+  // año en que se empezó a armar. Mientras uno nuevo no tenga nada puesto por año, empieza en el año en curso. Nada de lo que ya
+  // estaba guardado cambia de años. (La demo arma sus escenarios al entrar: siempre son del año en curso.)
+  const añoHoy = new Date().getFullYear();
+  const escEnTabla = editandoId ? (guardado.escenarios || []).find((e) => e.id === editandoId) || null : null;
+  const [anioNuevo, setAnioNuevo] = useState(() => (demo || (guardado.borradorDe && (guardado.escenarios || []).some((e) => e.id === guardado.borradorDe)) ? null : anioBaseDelBorrador(guardado)));
+  const tablaConAnios = tieneAlgoPorAnio(cfg);
+  // Al poner lo primero por año en un escenario nuevo queda anotado el año en que se empezó: desde ahí ya no cambia solo.
+  useEffect(() => { if (!demo && !escEnTabla && tablaConAnios && anioNuevo == null) setAnioNuevo(new Date().getFullYear()); }, [demo, escEnTabla, tablaConAnios, anioNuevo]);
+  /** El año 1 de lo que está en la tabla. */
+  const anio1Tabla = Math.min(añoHoy, demo ? añoHoy : escEnTabla ? (anioBaseDeEscenario(guardado, escEnTabla) ?? añoHoy) : tablaConAnios ? (anioNuevo ?? añoHoy) : añoHoy); // un año base adelantado se lee como el año en curso
+  const anio1TablaRef = useRef(anio1Tabla); anio1TablaRef.current = anio1Tabla;
+  /** El año 1 de un escenario guardado. */
+  const anio1De = (e) => (demo ? añoHoy : Math.min(añoHoy, anioBaseDeEscenario(guardado, e) ?? añoHoy));
+  /** Corre `fn` leyendo los años desde `anio1` (si es un año anterior, como al cierre de ese año) y deja el año base como estaba. */
+  const enAnios = (anio1, fn) => (demo ? fn() : conAnioBaseF10(anio1, fn));
+  // Lo de abajo que no diga otra cosa calcula con los años de la tabla. Antes de pintar se fija el del escenario que esté a la vista.
+  fijarAnioBaseF10(demo ? null : anio1Tabla);
   // 31-dic-2026 (Santiago: «parece que lee mal o trae algo viejo»). De lo que se abre en «Resultado» solo se guarda cuál es (su id);
   // el informe se arma en cada pintada con lo de ahora (lib/escenarioVisto.js). Antes se guardaba el escenario ya calculado, y esa
   // copia seguía igual aunque el escenario se editara y se guardara.
@@ -126,14 +144,17 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   // 28-nov-2026 (Santiago: "no estimar impuestos daría unos valores muy poco precisos"). En la tabla, cada escenario se proyecta dos veces:
   // primero sin impuestos, para saber qué ingresos hay cada año; con eso el motor tributario de la plataforma estima el impuesto de cada
   // año, y la segunda proyección lo resta del flujo. Solo Colombia por ahora (estimarImp no llega en una sesión de EE. UU.).
-  const hoySinCambios = useMemo(() => (tabla && estimarImp ? proyectarFuturo10(user, sinAuto({ escenario: cfg.escenario })) : null), [user, cfg.escenario, tabla, estimarImp]);
-  const conImp = (c) => { if (!tabla || !estimarImp || !hoySinCambios) return { cfg: c, imp: null };
-    try { const imp = impuestosPorAnio(user, proyectarFuturo10(user, c), hoySinCambios, { estimar: (uT) => estimarImp(uT.ingresos), estHoy: impHoy, cfg: c }); return { cfg: { ...c, impuestosAnio: imp.porAnio, impuestosVentaAnio: imp.porAnioVentas }, imp }; } catch { return { cfg: c, imp: null }; } };
-  const { cfg: cfgI, imp } = useMemo(() => conImp(cfgM), [user, cfgM, hoySinCambios, estimarImp, impHoy]);
-  const r = useMemo(() => proyectarFuturo10(user, cfgI), [user, cfgI]);
+  // 1-ene-2027: «si no cambias nada» y el impuesto de hoy son de cada año base: un escenario de 2026 se compara con el cierre de
+  // 2026 y uno de 2027 con hoy. Se calculan una vez por año base.
+  const hoySinCambiosDe = useMemo(() => { const m = new Map(); return (anio1) => { if (!(tabla && estimarImp)) return null; if (!m.has(anio1)) m.set(anio1, enAnios(anio1, () => proyectarFuturo10(user, sinAuto({ escenario: cfg.escenario })))); return m.get(anio1); }; }, [user, cfg.escenario, tabla, estimarImp, demo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const impHoyEn = useMemo(() => { const m = new Map(); return (anio1) => { if (!impHoyDe) return impHoy; if (!m.has(anio1)) m.set(anio1, impHoyDe(anio1)); return m.get(anio1); }; }, [impHoyDe, impHoy]);
+  const conImp = (c, anio1 = anio1Tabla) => { const hsc = hoySinCambiosDe(anio1); if (!tabla || !estimarImp || !hsc) return { cfg: c, imp: null };
+    try { return enAnios(anio1, () => { const imp = impuestosPorAnio(user, proyectarFuturo10(user, c), hsc, { estimar: (uT) => estimarImp(uT.ingresos), estHoy: impHoyEn(anio1), cfg: c }); return { cfg: { ...c, impuestosAnio: imp.porAnio, impuestosVentaAnio: imp.porAnioVentas }, imp }; }); } catch { return { cfg: c, imp: null }; } };
+  const { cfg: cfgI, imp } = useMemo(() => conImp(cfgM, anio1Tabla), [user, cfgM, hoySinCambiosDe, estimarImp, impHoyEn, anio1Tabla]); // eslint-disable-line react-hooks/exhaustive-deps
+  const r = useMemo(() => enAnios(anio1Tabla, () => proyectarFuturo10(user, cfgI)), [user, cfgI, anio1Tabla]); // eslint-disable-line react-hooks/exhaustive-deps
   // 24-nov-2026: la foto de cada año antes de tus movidas de ese año, y la cuenta en cascada.
-  const fotos = useMemo(() => fotosPorAnio(user, cfgI.impuestosAnio ? { ...cfg, impuestosAnio: cfgI.impuestosAnio, impuestosVentaAnio: cfgI.impuestosVentaAnio } : cfg, r), [user, cfg, cfgI, r]);
-  const cuenta = useMemo(() => cuentaPorAnio(r, cfgI, fotos), [r, cfgI, fotos]);
+  const fotos = useMemo(() => enAnios(anio1Tabla, () => fotosPorAnio(user, cfgI.impuestosAnio ? { ...cfg, impuestosAnio: cfgI.impuestosAnio, impuestosVentaAnio: cfgI.impuestosVentaAnio } : cfg, r)), [user, cfg, cfgI, r, anio1Tabla]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cuenta = useMemo(() => enAnios(anio1Tabla, () => cuentaPorAnio(r, cfgI, fotos)), [r, cfgI, fotos, anio1Tabla]); // eslint-disable-line react-hooks/exhaustive-deps
   // Lo que te queda por invertir ese año (estable: sale de lo que puedes usar menos tus movidas).
   // El monto que viene lleno y «Usar saldo pendiente» usan esto: dejan el año exactamente en cero.
   // Lo que se escribe para un año siguiente va en pesos de hoy (se paga indexado): se convierte con factorHoy.
@@ -175,10 +196,11 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
     // 7-dic-2026 (Santiago: "el escenario de si me quedo como estoy no tiene sentido, es como si no pasara nada en 10 años; quitemos ese
     // escenario, que no se cree"). Ya no se lista para comparar ni hay barra que compare con él.
     const ps = [];
-    if (hayBorrador) ps.push({ nombre: nombreBorrador, r });
-    escenarios.forEach((e) => ps.push({ id: e.id, nombre: e.nombre, descripcion: e.descripcion || "", recomendado: !!e.recomendado, r: proyectarFuturo10(user, conImp(sinAuto({ ...migrarModifica({ ...CONFIG_INICIAL, ...e.config }), escenario: cfg.escenario })).cfg) }));
+    // 1-ene-2027: cada escenario se calcula con sus propios años (anioBase: su año 1).
+    if (hayBorrador) ps.push({ nombre: nombreBorrador, r, anioBase: anio1Tabla });
+    escenarios.forEach((e) => { const a1 = anio1De(e); ps.push({ id: e.id, nombre: e.nombre, descripcion: e.descripcion || "", recomendado: !!e.recomendado, anioBase: a1, r: enAnios(a1, () => proyectarFuturo10(user, conImp(sinAuto({ ...migrarModifica({ ...CONFIG_INICIAL, ...e.config }), escenario: cfg.escenario }), a1).cfg)) }); });
     return ps;
-  }, [user, cfg, r, escenarios, hayBorrador, nombreBorrador]);
+  }, [user, cfg, r, escenarios, hayBorrador, nombreBorrador, anio1Tabla, guardado.anioBase, hoySinCambiosDe, impHoyEn]); // eslint-disable-line react-hooks/exhaustive-deps
   const bolsa = (user.inv || []).filter((a) => cfg.decisiones[a.id]?.accion === "vende").length;
 
   const editando = escenarios.find((e) => e.id === editandoId) || null;
@@ -189,7 +211,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   const sinGuardar = editando ? !igualA(editando.config) || descEsc.trim() !== String(editando.descripcion || "").trim() : hayBorrador;
   const [errorGuardar, setErrorGuardar] = useState("");
   // Lo que se muestra al abrir un escenario en «Resultado»: el de ahora, y con tus cambios de «Ajusta» si los hay (diciéndolo).
-  const visto = resultadoQueSeVe({ planes: planesComparar, ver: verEsc, editandoId, sinGuardar, enAjusta: { nombre: nombreBorrador, r } });
+  const visto = resultadoQueSeVe({ planes: planesComparar, ver: verEsc, editandoId, sinGuardar, enAjusta: { nombre: nombreBorrador, r, anioBase: anio1Tabla } });
   // Abrir el informe de un plan de la lista. «X (cambios sin guardar)» es el mismo escenario X con lo que hay en la tabla.
   const verPlan = (p) => { setVerEsc(p && !p.id && editandoId ? { id: editandoId } : p); window.scrollTo?.({ top: 0, behavior: "smooth" }); };
   const MAX_ESCENARIOS = 30;
@@ -201,8 +223,9 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
     const [g, lista] = ultimo(), ahora = new Date().toISOString();
     if (editando) { onGuardar({ ...g, borrador: cfg, borradorDe: editando.id, escenarios: lista.map((e) => (e.id === editando.id ? { ...e, config: cfg, descripcion: descEsc.trim(), editado: ahora } : e)) }); return; }
     if (lleno(lista)) return;
-    const nuevo = { id: "f10_" + Date.now(), nombre: nombreEsc.trim() || `${tx("Escenario", "Scenario")} ${lista.length + 1}`, descripcion: descEsc.trim(), creado: ahora, config: cfg };
-    onGuardar({ ...g, borrador: cfg, borradorDe: nuevo.id, escenarios: [...lista, nuevo] });
+    const nuevo = { id: "f10_" + Date.now(), nombre: nombreEsc.trim() || `${tx("Escenario", "Scenario")} ${lista.length + 1}`, descripcion: descEsc.trim(), creado: ahora, config: cfg, anioBase: anio1Tabla };
+    onGuardar({ ...g, borrador: cfg, borradorDe: nuevo.id, borradorAnio: anio1Tabla, escenarios: [...lista, nuevo] });
+    setAnioNuevo(anio1Tabla); // mientras llega lo guardado, la tabla sigue en sus mismos años
     setEditandoId(nuevo.id); setNombreEsc(nuevo.nombre);
     track("futuro10_guardar", { escenario: cfg.escenario, norte: cfg.mezcla ? "personalizado" : cfg.norte, cantidad_escenarios: lista.length + 1 });
   };
@@ -211,8 +234,9 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
     setErrorGuardar("");
     const [g, lista] = ultimo();
     if (lleno(lista)) return;
-    const nuevo = { id: "f10_" + Date.now(), nombre: `${editando.nombre} ${tx("(copia)", "(copy)")}`, descripcion: descEsc.trim(), creado: new Date().toISOString(), config: cfg };
-    onGuardar({ ...g, borrador: cfg, borradorDe: nuevo.id, escenarios: [...lista, nuevo] });
+    const nuevo = { id: "f10_" + Date.now(), nombre: `${editando.nombre} ${tx("(copia)", "(copy)")}`, descripcion: descEsc.trim(), creado: new Date().toISOString(), config: cfg, anioBase: anio1Tabla };
+    onGuardar({ ...g, borrador: cfg, borradorDe: nuevo.id, borradorAnio: anio1Tabla, escenarios: [...lista, nuevo] });
+    setAnioNuevo(anio1Tabla); // mientras llega lo guardado, la tabla sigue en sus mismos años
     setEditandoId(nuevo.id); setNombreEsc(nuevo.nombre);
   };
   // Antes de dejar cambios sin guardar, pregunta. Devuelve true si se puede seguir.
@@ -241,15 +265,16 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
     if (sinGuardar && !(await puedeDejar(tx("creas uno nuevo", "create a new one")))) { setVista("crear"); window.scrollTo?.({ top: 0, behavior: "smooth" }); return; }
     const limpio = { ...CONFIG_INICIAL, escenario: cfg.escenario };
     setCfg(limpio);
-    if (!demo && onGuardar) { ultimoGuardado.current = JSON.stringify(limpio); onGuardar({ ...(guardadoRef.current || guardado), borrador: limpio, borradorDe: null }); }
+    if (!demo && onGuardar) { ultimoGuardado.current = JSON.stringify(limpio); onGuardar({ ...(guardadoRef.current || guardado), borrador: limpio, borradorDe: null, borradorAnio: new Date().getFullYear() }); }
+    setAnioNuevo(null); // uno nuevo empieza en el año en curso
     setEditandoId(null); setNombreEsc(""); setDescEsc(""); setVerEsc(null); setErrorGuardar("");
     setVista("crear"); ir(0); window.scrollTo?.({ top: 0, behavior: "smooth" });
   };
   // Descartar los cambios sin guardar: si editabas un escenario, vuelve a como está guardado y sigues en él; si era nuevo, empieza de cero.
-  const descartarBorrador = () => { setCfg(editandoEsc ? migrarClaves(migrarModifica({ ...CONFIG_INICIAL, ...editandoEsc.config }), user) : { ...CONFIG_INICIAL, escenario: cfg.escenario }); if (!editandoEsc) { setNombreEsc(""); setDescEsc(""); } setErrorGuardar(""); };
+  const descartarBorrador = () => { setCfg(editandoEsc ? migrarClaves(migrarModifica({ ...CONFIG_INICIAL, ...editandoEsc.config }), user) : { ...CONFIG_INICIAL, escenario: cfg.escenario }); if (!editandoEsc) { setNombreEsc(""); setDescEsc(""); setAnioNuevo(null); } setErrorGuardar(""); };
   // 22-nov-2026 (Santiago: "al editar uno podría cambiar el nombre si tiene un título el plan… así no tiene uno un botón cambiar nombre").
   const renombrar = (id, nombre) => { const t = String(nombre || "").trim(); if (demo || !t || !onGuardar) return; const [g, lista] = ultimo(); onGuardar({ ...g, escenarios: lista.map((e) => (e.id === id ? { ...e, nombre: t, editado: new Date().toISOString() } : e)) }); };
-  const borrar = (id) => { if (demo || !onGuardar) return; const [g, lista] = ultimo(); onGuardar({ ...g, escenarios: lista.filter((e) => e.id !== id), ...(id === editandoId ? { borradorDe: null } : {}) }); if (id === editandoId) setEditandoId(null); };
+  const borrar = (id) => { if (demo || !onGuardar) return; const [g, lista] = ultimo(); onGuardar({ ...g, escenarios: lista.filter((e) => e.id !== id), ...(id === editandoId ? { borradorDe: null, borradorAnio: anio1Tabla } : {}) }); if (id === editandoId) { setAnioNuevo(anio1Tabla); setEditandoId(null); } };
   const estadoTxt = editando ? (sinGuardar ? tx(`Tienes cambios sin guardar en «${editando.nombre}».`, `You have unsaved changes in "${editando.nombre}".`) : tx(`✓ «${editando.nombre}» está guardado.`, `✓ "${editando.nombre}" is saved.`))
     : (sinGuardar ? tx("Estás armando un escenario nuevo: ponle nombre y guárdalo.", "You're building a new scenario: name it and save it.") : (modoCrear === "tabla" ? tx("Escenario nuevo: cambia algo en la tabla y aquí lo guardas.", "New scenario: change something in the table and save it here.") : tx("Escenario nuevo: cambia algo en los pasos 1 a 3 y aquí lo guardas.", "New scenario: change something in steps 1–3 and save it here.")));
   const barraGuardar = <div role="status" style={{ background: C.bg2, border: `1px solid ${sinGuardar ? "rgba(245,181,68,0.45)" : C.bd}`, borderRadius: 12, padding: "12px 14px", margin: "0 0 12px", display: "grid", gap: 10 }}>
@@ -264,6 +289,18 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
     {errorGuardar && <div style={{ fontSize: 12.5, color: C.rd }}>{errorGuardar}</div>}
   </div>;
 
+  // ── 1-ene-2027: lo que se pinta se rotula con los años del escenario que está a la vista ──
+  // En «Ajusta», los de la tabla; al abrir un escenario guardado, los suyos. En la lista, cada grupo y cada tarjeta usan los suyos
+  // (EscenariosCreados y PlanComparador los reciben: no leen el año base que queda fijado aquí).
+  const anio1Vista = vista === "creados" && visto ? (visto.plan.anioBase ?? anio1Tabla) : anio1Tabla;
+  const anioBase = fijarAnioBaseF10(demo ? null : anio1Vista); // el año base si es de un año anterior; si no, null
+  useEffect(() => { fijarAnioBaseF10(demo ? null : anio1Vista); return () => { fijarAnioBaseF10(null); }; }, [anio1Vista, demo]);
+  const rotulos = rotulosF10(demo ? {} : guardado, añoHoy, anio1Tabla);
+  const variosPeriodos = rotulos.periodos.length > 1;
+  const enLista = vista === "creados" && !visto;
+  // La frase de los años: en la lista, la del período (si todos van en el mismo; con varios, cada grupo dice la suya); con un
+  // escenario abierto o en la tabla, la de ese escenario.
+  const notaAnios = enLista ? (variosPeriodos || !rotulos.periodos.length ? null : textoAniosDeProyeccion(rotulos.periodos[0], añoHoy)) : (anioBase ? textoAniosDeProyeccion(anioBase, añoHoy, 10, { uno: true }) : null);
   return (
     <div style={{ maxWidth: vista === "crear" && modoCrear === "tabla" ? 1500 : 960, margin: "0 auto", color: C.tx, fontSize: 14 }}>
       {/* 19-nov-2026 (Santiago: "muchas cosas mal alineadas"). Cuando un título de
@@ -282,12 +319,12 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
 .fp-titulo-edit { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 2px 6px; margin-left: -7px; width: 100%; min-width: 0; outline: none; }
 .fp-titulo-edit:hover { border-color: rgba(var(--fp-ink),0.14); }
 .fp-titulo-edit:focus { border-color: var(--fp-azul, #4c7dff); }`}</style>
-      <PageHeader label={(() => { const a0 = anioCal(1), r = `${a0}–${a0 + 9}`; return vista === "creados" ? tx(`Proyección ${r}`, `Projection ${r}`) : tx(`Ajusta ${r}`, `Adjust ${r}`); })()} title={tx("¿Cómo se ve tu patrimonio en 10 años?", "What does your net worth look like in 10 years?")} compact
+      <PageHeader label={vista === "creados" ? tx(rotulos.proyeccion.es, rotulos.proyeccion.en) : tx(rotulos.ajusta.es, rotulos.ajusta.en)} title={tx("¿Cómo se ve tu patrimonio en 10 años?", "What does your net worth look like in 10 years?")} compact
         subtitle={modoCrear === "tabla" ? tx("Arma tu escenario en una sola pantalla: revisas lo que tienes año por año, decides qué vendes y en qué inviertes, y lo guardas. Tus datos reales no se tocan.", "Build your scenario on one screen: review what you have year by year, decide what you sell and where you invest, and save it. Your real data isn't touched.") : tx("Cinco pasos: decides sobre lo que tienes, agregas lo que viene, mueves tu plata, miras la proyección y guardas el escenario. Tus datos reales no se tocan.", "Five steps: decide on what you have, add what's coming, move your money, see the projection and save the scenario. Your real data isn't touched.")} />
       {/* 31-dic-2026: si los escenarios son de un año anterior, se dice por qué siguen empezando en ese año (y que nada se corrió).
           1-ene-2027 (Santiago: «el año pasado proyecté 10 años futuros, pues ya me faltan 9»): dice de qué año a qué año va la
           proyección, cuántos años ya pasaron y cuántos le quedan. */}
-      {(() => { const t = anioBase ? textoAniosDeProyeccion(anioBase) : null; return t ? <div role="note" data-testid="f10-anio-base" style={{ fontSize: 13, lineHeight: 1.5, color: C.tx2, margin: "0 0 12px" }}>{tx(t.es, t.en)}</div> : null; })()}
+      {notaAnios && !demo ? <div role="note" data-testid="f10-anio-base" style={{ fontSize: 13, lineHeight: 1.5, color: C.tx2, margin: "0 0 12px" }}>{tx(notaAnios.es, notaAnios.en)}</div> : null}
       <div style={{ ...card, borderColor: C.am, fontSize: 12, color: C.tx2 }}>{avisoF10()}</div>
 
       {!vistaProp && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start" }}>
@@ -317,7 +354,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
               {visto.version === "conCambios" ? <button type="button" style={{ ...enlace, fontSize: 13, color: C.tx2 }} onClick={() => setVerEsc({ id: visto.plan.id, guardada: true })}>{tx("Ver cómo quedó guardado", "See the saved version")}</button>
                 : <button type="button" style={{ ...btn(false), padding: "10px 14px" }} onClick={() => setVerEsc({ id: visto.plan.id })}>{tx("Ver con mis cambios", "See it with my changes")}</button>}</>}
         </div> : null}
-        <div style={{ ...card, marginBottom: 14 }}><h3 style={{ margin: 0 }}>{visto.plan.id && !demo ? <TituloEditable valor={visto.plan.nombre} onCambiar={(t) => renombrar(visto.plan.id, t)} /> : visto.plan.nombre}</h3>{visto.plan.descripcion ? <div style={{ fontSize: 12, color: C.tx2, marginTop: 4 }}>{visto.plan.descripcion}</div> : null}</div>
+        <div style={{ ...card, marginBottom: 14 }}><h3 style={{ margin: 0 }}>{visto.plan.id && !demo ? <TituloEditable valor={visto.plan.nombre} onCambiar={(t) => renombrar(visto.plan.id, t)} /> : visto.plan.nombre}</h3>{variosPeriodos ? <div data-testid="f10-periodo-visto" style={{ fontSize: 13, color: C.tx2, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>{tx(`Proyección ${anio1Vista}–${anio1Vista + 9}`, `Projection ${anio1Vista}–${anio1Vista + 9}`)}</div> : null}{visto.plan.descripcion ? <div style={{ fontSize: 12, color: C.tx2, marginTop: 4 }}>{visto.plan.descripcion}</div> : null}</div>
         <PlanInforme r={visto.plan.r} nombre={visto.plan.nombre} inflacionPct={esc.inflacionPct} />
       </> : <>
         {/* 24-nov-2026 (Santiago: "trabajé un modelo y se me perdió"). Si tienes cambios sin guardar, se ve aquí arriba, con qué hacer. */}
@@ -328,14 +365,18 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
           <button type="button" style={{ ...btn(false), padding: "10px 14px" }} onClick={() => { setVista("crear"); ir(editando ? 1 : 0); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}>{tx("Seguir editando", "Keep editing")}</button>
           <button type="button" style={{ ...enlace, fontSize: 13, color: C.tx2 }} onClick={descartarBorrador}>{tx("Descartar", "Discard")}</button>
         </div>}
-        <EscenariosCreados planes={planesComparar} inflacionPct={esc.inflacionPct} demo={demo}
+        <EscenariosCreados planes={planesComparar} inflacionPct={esc.inflacionPct} demo={demo} anioHoy={añoHoy}
           onVer={verPlan}
           onEditar={demo ? null : editarEsc} onBorrar={demo ? null : borrar}
           onCrear={crearNuevo} />
         {escenarios.length > 0 && <button type="button" onClick={() => setVerDetalle((v) => !v)} style={{ ...btn(false), width: "100%", minHeight: 44, marginBottom: 12 }}>{verDetalle ? tx("Ocultar la comparación detallada", "Hide the detailed comparison") : tx("Ver la comparación detallada: curvas, reparto, ¿da para vivir? y el patrimonio como empresa", "See the detailed comparison: curves, allocation, can you live on it, and your wealth as a business")}</button>}
-        {verDetalle && <PlanComparador planes={planesComparar} inflacionPct={esc.inflacionPct} onVer={verPlan}
-          onEditar={demo ? null : editarEsc} onBorrar={demo ? null : borrar}
-          onRecomendar={demo ? null : (id) => onGuardar && onGuardar({ ...guardado, borrador: cfg, escenarios: escenarios.map((e) => ({ ...e, recomendado: e.id === id ? !e.recomendado : false })) })} />}
+        {/* 1-ene-2027: la comparación detallada va por período (solo se comparan escenarios que corren en los mismos 10 años). */}
+        {verDetalle && agruparPorAnioBase(planesComparar, añoHoy).map(([a1, ps], i, grupos) => <div key={a1} data-testid={`f10-comparador-${a1}`}>
+          {grupos.length > 1 ? <h3 style={{ fontSize: 18, fontWeight: 600, margin: i ? "28px 0 12px" : "4px 0 12px" }}>{tx(`Comparación detallada · ${a1}–${a1 + 9}`, `Detailed comparison · ${a1}–${a1 + 9}`)}</h3> : null}
+          <PlanComparador planes={ps} anio1={a1} inflacionPct={esc.inflacionPct} onVer={verPlan}
+            onEditar={demo ? null : editarEsc} onBorrar={demo ? null : borrar}
+            onRecomendar={demo ? null : (id) => onGuardar && onGuardar({ ...guardado, borrador: cfg, escenarios: escenarios.map((e) => ({ ...e, recomendado: e.id === id ? !e.recomendado : false })) })} />
+        </div>)}
       </>)}
 
       {vista === "crear" && <>
@@ -542,7 +583,7 @@ const ANIOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 // 25-oct-2026 (Santiago: "se cambian fechas… cosas que decía que se activaban
 // en X años"). El selector decía «En 5 años» y el resultado «desde el año 6»:
 // era lo mismo, pero parecía otra fecha. Ahora todo dice el año del plan.
-export const etqAnio = (y) => (y === 1 ? `${tx("Ya", "Now")} (${anioCal(1)})` : `${tx("En", "In")} ${anioCal(y)}`);
+export const etqAnio = (y) => (y === 1 && primerAnioEsHoy() ? `${tx("Ya", "Now")} (${anioCal(1)})` : `${tx("En", "In")} ${anioCal(y)}`);
 // "dentro de N años" / "in N years" en el idioma de la sesión.
 const enAnios = (k) => tx(`${k} año${k === 1 ? "" : "s"}`, `${k} year${k === 1 ? "" : "s"}`);
 // 24-nov-2026 — Paso 2 · Lo que viene, como hitos en una sola línea de tiempo (Santiago: "aquí se
@@ -838,7 +879,7 @@ function LoQueViene({ user, cfg, set, esc, owners, activos = [], fuentes = [], r
           const dMes = hs.reduce((sm, h) => sm + (h.mes != null && !h.dup ? h.mes : 0), 0);
           return <div key={t} style={{ background: C.bg, border: `1px solid ${C.bd}`, borderRadius: 12, padding: "12px 14px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, flexWrap: "wrap", paddingBottom: 6, borderBottom: `1px solid ${C.bd}` }}>
-              <span style={{ fontSize: 16, fontWeight: 600 }}>{t === 1 ? tx(`Hoy · ${anioCal(1)}`, `Today · ${anioCal(1)}`) : anioCal(t)}</span>
+              <span style={{ fontSize: 16, fontWeight: 600 }}>{t === 1 && primerAnioEsHoy() ? tx(`Hoy · ${anioCal(1)}`, `Today · ${anioCal(1)}`) : anioCal(t)}</span>
               {Math.abs(dMes) > 0.5 && <span style={{ fontSize: 13, color: C.tx2 }}>{tx("Tu mes cambia", "Your month changes")} <b style={{ color: dMes > 0 ? C.gn : C.am, fontVariantNumeric: "tabular-nums" }}>{dMes > 0 ? "+" : "−"}{plata(Math.round(Math.abs(dMes)))}</b></span>}
             </div>
             {hs.map((h) => <div key={h.key} id={"f10-hito-" + h.key.replace(/[^a-z0-9]/gi, "-")} style={recien && (h.key === recien || h.key.startsWith(recien + ":")) ? { background: "rgba(0,200,5,0.10)", borderRadius: 8, transition: "background .4s" } : undefined}>
@@ -854,7 +895,7 @@ function LoQueViene({ user, cfg, set, esc, owners, activos = [], fuentes = [], r
                 </div>
                 {h.deuda ? (h.enPlan ? <select aria-label={tx("Año de pago", "Payoff year")} style={{ ...inp, width: "auto", flex: "0 0 auto" }} value={h.anio} onChange={(e) => set("pagarDeudas", { ...pd, [h.deuda.id]: e.target.value === "" ? false : anioCal(Number(e.target.value)) })}>
                     <option value="">{tx("No se paga (sigue)", "Not paid off (keep)")}</option>
-                    {ANIOS.map((y) => <option key={y} value={y}>{y === 1 ? tx(`Se paga hoy (${anioCal(1)})`, `Paid today (${anioCal(1)})`) : tx(`Se paga en ${anioCal(y)}`, `Paid in ${anioCal(y)}`)}</option>)}
+                    {ANIOS.map((y) => <option key={y} value={y}>{y === 1 && primerAnioEsHoy() ? tx(`Se paga hoy (${anioCal(1)})`, `Paid today (${anioCal(1)})`) : tx(`Se paga en ${anioCal(y)}`, `Paid in ${anioCal(y)}`)}</option>)}
                   </select> : <span style={{ width: 64 }} />)
                   : h.paso1 ? <button type="button" onClick={irHoy} style={{ background: "transparent", border: "none", padding: "4px 0", color: C.tx2, fontSize: 12.5, cursor: "pointer", textDecoration: "underline", flex: "0 0 auto" }}>{tx("Cambiar en el paso 1", "Change in step 1")}</button>
                   : editable(h) ? <button type="button" style={{ ...btn(abierto === h.key), padding: "6px 12px", flex: "0 0 auto" }} onClick={() => abrir(h.key)}>{abierto === h.key ? tx("Listo", "Done") : tx("Editar", "Edit")}</button>
@@ -1163,7 +1204,7 @@ const delPlanDe = (r, id) => { const x = (r.nuevasDetalle || []).find((y) => y.i
 // 2. lo que te cuesta vivir (la foto antes de tus movidas de ese año), 3. lo que puedes hacer con
 // tu plata (un número que no se mueve al invertir) y tus movidas. El 4 (así te queda) va después
 // de las secciones donde se hacen las movidas (A, B y C). La cuenta sale de cuentaPorAnio.
-const nombreAnio = (t) => (t === 1 ? tx(`hoy (${anioCal(1)})`, `today (${anioCal(1)})`) : anioCal(t));
+const nombreAnio = (t) => (t === 1 && primerAnioEsHoy() ? tx(`hoy (${anioCal(1)})`, `today (${anioCal(1)})`) : anioCal(t));
 // Un renglón de la cuenta: texto a la izquierda, cifra a la derecha (tabular).
 function Renglon({ l, v, signo = "", col, fuerte, nota, linea }) {
   return <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, padding: "5px 0", fontSize: fuerte ? 15 : 14, fontWeight: fuerte ? 600 : 400, borderTop: linea ? `1px solid ${C.bd}` : "none", marginTop: linea ? 4 : 0 }}>

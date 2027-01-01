@@ -2410,6 +2410,11 @@ export function conHoyDeEscenarios(fn) {
   try { return fn(); } finally { fijarAhora(antes); }
 }
 export const anioCal = (t) => hoyF10().getFullYear() + Math.round(Number(t) || 1) - 1;
+/**
+ * ¿El primer año del escenario que se está leyendo es el año en curso? En uno armado en un año anterior no: ese primer año ya
+ * pasó, así que en pantalla se nombra por su año y no como «hoy» (1-ene-2027: el menú decía 2026–2035 y adentro «2026 (hoy)»).
+ */
+export const primerAnioEsHoy = () => !anioBaseF10();
 
 // 25-oct-2026 (Santiago: "¿cómo puede uno también editar los gastos si algún
 // valor cambia?"). En «Lo que tienes» se corrige para el plan cuánto sale de
