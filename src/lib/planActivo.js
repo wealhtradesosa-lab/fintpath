@@ -6,10 +6,26 @@
 import { inicioParaGuardar, finParaGuardar } from "../components/FechaFin.jsx";
 import { registrarAporte, eliminarAporte } from "./aportesInversion.js";
 
+/**
+ * 1-ene-2027: una inversión adicional que venía anotada de antes (`delPlan`) y cuyo año ya es este o uno anterior sigue
+ * anotada mientras no tenga mes. Con mes y en el año en curso pasa a ser una inversión de este año (inv.aportes).
+ */
+export const sigueAnotado = (x = {}, hoy = new Date().getFullYear()) => {
+  const a = parseInt(x.anio, 10);
+  return !!x.delPlan && a <= hoy && !(a === hoy && parseInt(x.mes, 10) >= 1);
+};
+
 /** 9-dic-2026: lo que el formulario guarda del plan del activo. */
 export function planParaGuardar(form = {}, activo = {}) {
   const hoy = new Date().getFullYear();
-  const aportesPlan = (form.aportesPlan || []).map((x) => ({ anio: parseInt(x.anio, 10) || hoy + 1, monto: Math.abs(parseFloat(x.monto)) || 0 })).filter((x) => x.monto > 0 && x.anio > hoy); // 9-dic-2026: el año actual va a inv.aportes (aplicarAportesDelAnio)
+  // 9-dic-2026: lo de años futuros queda anotado (aportesPlan); lo de este año, con su mes, va a inv.aportes (aplicarAportesDelAnio).
+  // 1-ene-2027 (Santiago: «si en Mi dinero yo dije [una fecha], usted no tiene por qué moverla o cambiarla»): lo que ya venía
+  // anotado y su año llegó o pasó (`delPlan`) sigue anotado tal cual. Solo sale de aquí si la persona le pone mes (se registra
+  // como inversión de este año), le cambia el año o lo quita. Antes se borraba al guardar la ficha.
+  const aportesPlan = (form.aportesPlan || [])
+    .map((x) => ({ anio: parseInt(x.anio, 10) || hoy + 1, monto: Math.abs(parseFloat(x.monto)) || 0, queda: sigueAnotado(x, hoy) }))
+    .filter((x) => x.monto > 0 && (x.anio > hoy || x.queda))
+    .map(({ anio, monto }) => ({ anio, monto }));
   const inmueble = ["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo);
   const cat = inmueble && form.genera === "si" ? "Inmueble arrendado" : "Otro";
   const gastos = (form.gastosActivo || []).filter((g) => (parseFloat(g.monto) || 0) > 0).map((g, k) => ({
@@ -91,7 +107,7 @@ export function sincronizarUnidades(lst = [], activoId, us = [], claves = null) 
  */
 export function aplicarAportesDelAnio(inv = {}, filas = [], { yaIncluido = false, hoy = new Date() } = {}) {
   const y = hoy.getFullYear();
-  const deHoy = (filas || []).filter((x) => Number(x.anio) === y && (parseFloat(x.monto) || 0) > 0).map((x) => ({ apId: x.apId, mes: Math.max(1, Math.min(12, parseInt(x.mes, 10) || hoy.getMonth() + 1)), monto: Math.abs(parseFloat(x.monto)) || 0 }));
+  const deHoy = (filas || []).filter((x) => Number(x.anio) === y && (parseFloat(x.monto) || 0) > 0 && !sigueAnotado(x, y)).map((x) => ({ apId: x.apId, mes: Math.max(1, Math.min(12, parseInt(x.mes, 10) || hoy.getMonth() + 1)), monto: Math.abs(parseFloat(x.monto)) || 0 }));
   let out = { ...inv };
   const quedan = new Set();
   (inv.aportes || []).filter((a) => a && Number(a.año) === y).forEach((a) => {

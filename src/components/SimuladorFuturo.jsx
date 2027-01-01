@@ -27,6 +27,7 @@ import { confirmar } from "../lib/dialogos.js";
 // guardan con la cuenta.
 // ═══════════════════════════════════════════════════════════════════════════
 import { tx, esUS, esEN, plata, plataCorta, pct, nombreMes, monedaBase, localeCifras } from "../lib/region.js";
+import { opcionesAnio } from "../lib/opcionesAnio.js";
 import { extrasIngresoDelMes } from "../lib/ingresosExtra.js";
 import { useLayoutEffect, useState, useMemo, useEffect, useRef } from "react";
 // En el navegador, antes de pintar (para acomodar la página sin que se vea el salto); en las pruebas (sin navegador), un efecto normal.
@@ -922,7 +923,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             <label style={{ flex: "0 0 120px" }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: C.muted, marginBottom: 4 }}>{tx("Año", "Year")}</div>
               <select style={input} value={esc.año} onChange={(e) => actualizar({ año: Number(e.target.value) })}>
-                {[1, 2, 3].map((k) => <option key={k} value={añoHoy + k}>{añoHoy + k}</option>)}
+                {/* 1-ene-2027: el año que ya tiene el escenario siempre está en la lista (un plan de 2027 no se muestra como 2028). */}
+                {opcionesAnio(añoHoy + 1, 3, esc.año).map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
             </label>
             <label style={{ flex: "2 1 300px" }}>
