@@ -1105,9 +1105,15 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                       otras otro, algunas solo unos meses; esa parte es compleja"). Un inmueble puede
                       tener varias unidades que rentan por separado: se cargan aquí mismo, cada una con
                       su valor y sus meses, y quedan como ingresos ligados al activo. */}
-                  {["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo) && <div style={{display:"flex",gap:8,marginBottom:10}}>
-                    {[[false,"Una sola renta"],[true,"Varias unidades (casas, apartamentos, locales)"]].map(([v,l]) => <button key={String(v)} type="button" onClick={() => setForm((p) => v ? ({ ...p, unidades: p.unidades || unidadesIniciales(p) }) : ({ ...p, unidades: null }))} style={{flex:1,padding:"8px 10px",borderRadius:10,cursor:"pointer",fontSize:12.5,fontWeight:600,border:`1px solid ${!!form.unidades === v ? T.green : T.border}`,background:!!form.unidades === v ? T.bg2 : "transparent",color:!!form.unidades === v ? T.green : T.txt}}>{l}</button>)}
-                  </div>}
+                  {/* 1-ene-2027 (Santiago, con captura: «no entiende uno estas preguntas… ¿una sola renta? ¿varias unidades? no se comprende eso»).
+                      Los dos botones no tenían pregunta. Ahora la tienen, con sus palabras y un ejemplo. */}
+                  {["Real Estate", "Bodega", "Lote", "Local Comercial"].includes(form.tipo) && <>
+                  <div style={{fontSize:12,fontWeight:600,color:T.txt3,letterSpacing:"0.06em",marginBottom:6}}>¿Se arrienda completo o por partes?</div>
+                  <div style={{display:"flex",gap:8,marginBottom:6}}>
+                    {[[false,"Completo: una sola renta"],[true,"Por partes: varias rentas"]].map(([v,l]) => <button key={String(v)} type="button" onClick={() => setForm((p) => v ? ({ ...p, unidades: p.unidades || unidadesIniciales(p) }) : ({ ...p, unidades: null }))} style={{flex:1,padding:"8px 10px",borderRadius:10,cursor:"pointer",fontSize:12.5,fontWeight:600,border:`1px solid ${!!form.unidades === v ? T.green : T.border}`,background:!!form.unidades === v ? T.bg2 : "transparent",color:!!form.unidades === v ? T.green : T.txt}}>{l}</button>)}
+                  </div>
+                  <div data-testid="inv-completo-o-partes" style={{fontSize:12,color:T.txt3,lineHeight:1.5,marginBottom:10}}>Por partes: por ejemplo, una finca con tres casas o un edificio con varios apartamentos. Cada parte paga su renta y se escribe por separado.</div>
+                  </>}
                   {form.unidades ? <UnidadesRenta form={form} setForm={setForm} trm={trm} gastosMes={editId ? (gastoPorActivo[editId] || 0) / 12 : 0} cuotasMes={(deudas || []).filter((d) => d && d.sim !== false && d.pagada !== true && editId && (d.la || d.link) === editId).reduce((t, d) => t + (Number(d.pg ?? d.pago) || 0) * (String(d.moneda || "COP").toUpperCase() === "USD" ? (trm || 0) : 1), 0)} /> : (<>
                   <div style={{fontSize:12,fontWeight:600,color:T.txt3,letterSpacing:"0.06em",marginBottom:6}}>¿Cómo lo recibes?</div>
                   <div style={{display:"flex",gap:8,marginBottom:10}}>
