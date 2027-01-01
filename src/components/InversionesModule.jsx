@@ -163,6 +163,20 @@ export function textoVenta(inv = {}) {
  * posterior al año en curso: al cambiar de año, guardar la ficha BORRABA la venta que ya estaba escrita para ese año. Ahora el
  * año escrito se guarda tal cual, también si es el año en curso o uno que ya pasó: solo la persona lo cambia o lo quita.
  */
+/**
+ * ¿La renta tiene escrita una fecha de fin propia que llega ANTES de la venta del activo? Solo entonces la ficha la muestra:
+ * si no tiene, o si es la misma de la venta o posterior, la renta termina con la venta y no hay nada que preguntar.
+ * La renta cuenta hasta el mes anterior a la venta (sin mes escrito, la venta cuenta desde enero).
+ */
+export function finPropioAntesDeLaVenta(form = {}) {
+  const fa = parseInt(form.finAnio, 10), va = anioEscrito(form.ventaAnio);
+  if (!(fa > 0) || va == null) return false;
+  const fm = Math.max(1, Math.min(12, parseInt(form.finMes, 10) || 12));
+  const vm = Math.round(Number(form.ventaMes)), mesVenta = vm >= 1 && vm <= 12 ? vm : 1;
+  const ultimo = mesVenta > 1 ? { anio: va, mes: mesVenta - 1 } : { anio: va - 1, mes: 12 };
+  return fa < ultimo.anio || (fa === ultimo.anio && fm < ultimo.mes);
+}
+
 export function ventaParaGuardar(form = {}) {
   const conPlazo = TIPOS_CON_PLAZO.includes(form.tipo) && form.plazo === "si";
   const a = anioEscrito(form.ventaAnio);
@@ -1226,7 +1240,8 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                   <div style={{marginTop:4,marginBottom:10}}><FechaInicio que="renta" desdeAnio={form.desdeAnio} tokens={T} onChange={(patch) => setForm((p) => ({ ...p, ...patch, _desdeAnioTocado: true }))} /></div>
                   {/* 9-dic-2026 (Santiago: "la ficha de cada inversión debería dejar decir empieza tal año, termina tal año o no termina"). */}
                   {/* 1-ene-2027 (Santiago: «si se vende un activo no tiene sentido que pregunte si el ingreso también se acaba, pues eso se acaba si se vende el activo… es como preguntar dos veces lo mismo»). Con la venta escrita arriba, la renta termina sola ese mes: no se vuelve a preguntar. Si ya tenía su propia fecha de fin, se sigue mostrando; y se puede decir que termina antes. */}
-                  {form.vende === "si" && anioEscrito(form.ventaAnio) != null && !(parseInt(form.finAnio, 10) > 0) && !form._finAparte
+                  {/* 1-ene-2027 (él, ya con lo anterior publicado: «sigue igual… uno dice que vende el activo en agosto y más abajo pregunta otra vez si el ingreso deja de ingresar»). Pasaba cuando la renta ya tenía escrita su propia fecha de fin: la ficha la seguía mostrando. Solo se muestra si esa fecha es ANTERIOR a la venta (ahí sí dice algo); si es la misma o posterior, manda la venta y no se pregunta. La fecha escrita no se borra. */}
+                  {form.vende === "si" && anioEscrito(form.ventaAnio) != null && !finPropioAntesDeLaVenta(form) && !form._finAparte
                     ? <div data-testid="fin-por-venta" style={{marginBottom:10,background:T.bg3,borderRadius:12,padding:"14px 16px",fontSize:13,color:T.txt2,lineHeight:1.5}}>
                         Esta renta termina sola cuando vendes el activo ({(() => { const m = Math.round(Number(form.ventaMes)); return m >= 1 && m <= 12 ? MESES_VENTA[m - 1].toLowerCase() + " de " : ""; })()}{anioEscrito(form.ventaAnio)}). No tienes que ponerle fecha de fin.{" "}
                         <button type="button" onClick={() => setForm((p) => ({ ...p, _finAparte: true }))} style={{background:"none",border:"none",padding:0,color:T.txt,textDecoration:"underline",cursor:"pointer",fontSize:13,fontFamily:"inherit"}}>Termina antes de la venta</button>
