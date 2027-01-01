@@ -28,7 +28,7 @@ import { grupoIngreso, GRUPOS_INGRESO, PREGUNTA_RENTA } from "../lib/metrics.js"
 import ConfirmarIngresos from "./ConfirmarIngresos";
 import { CorteTrabajo } from "./LecturasListado";
 import { textoRevisarPrima, MARCA_REVISAR_PRIMA, MARCA_SUGERIR_PRIMA, debeSugerirPrimaBono, descartarSugerenciaPrimaBono, esPrimaBono, normalizarPrimaBono, mensualPrimaBono, notaPrimaBono, ayudaPrimaBono, labelCategoria } from "../lib/primaBono.js";
-import { togglePagado, getFrecuencia, estaPagadoEnAño, factorDeFrecuencia, labelVigenciaBadge, totalAnualItem, getMontosMensuales, promedioMesActivo, mesesVaciosFuturos, montoPromedioMensual, montoDelMes } from "../lib/flowHelpers.js";
+import { togglePagado, getFrecuencia, estaPagadoEnAño, factorDeFrecuencia, labelVigenciaBadge, ultimoMesPorFin, totalAnualItem, getMontosMensuales, promedioMesActivo, mesesVaciosFuturos, montoPromedioMensual, montoDelMes } from "../lib/flowHelpers.js";
 import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 import { getFiscalWarnings } from "../lib/normalize.js";
 import { obtenerInfoRetencion } from "../lib/retencionesTax.js";
@@ -1026,10 +1026,11 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
                                 letterSpacing: 0.3,
                                 display: "inline-flex",
                                 alignItems: "center",
+                                flexWrap: "wrap", // 1-ene-2027: en el celular, «termina en abril de 2027» baja a una segunda línea en vez de partir el rango
                                 gap: 3,
                               }}
                             >
-                              {badge.emoji} {badge.label}
+                              <span style={{ whiteSpace: "nowrap" }}>{badge.label}</span>
                               {badge.sub && <span style={{ opacity: 0.7, fontWeight: 500 }}>· {badge.sub}</span>}
                             </span>
                           );
@@ -1055,7 +1056,8 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
                               userSelect: "none",
                             }}
                           >
-                            {estaPagadoEnAño(item, añoActual) ? `Recibido ${añoActual}` : `Pendiente ${añoActual}`}
+                            {/* 1-ene-2027: si su fecha de fin es antes del mes en que entra, este año ya no entra. */}
+                            {estaPagadoEnAño(item, añoActual) ? `Recibido ${añoActual}` : ultimoMesPorFin(item, añoActual) < 12 && !(totalAnualItem(item) > 0) ? "Este año ya no entra" : `Pendiente ${añoActual}`}
                           </span>
                         )}
                       </div>
@@ -1106,7 +1108,7 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
                       {(() => {
                         if (item.soloExtras) return null;
                         const badge = labelVigenciaBadge(item);
-                        if (!badge) return null;
+                        if (!badge || badge.soloFin) return null;
                         const total = totalAnualItem(item);
                         const vacios = mesesVaciosFuturos(item);
                         const totalCop = item.moneda === "USD" ? total * (trm || 4200) : total;
@@ -1126,7 +1128,8 @@ export default function IngresosModule({ ingresos, owners, onUpdate, trm, fmt, o
                                 Ahora se dice directo. */}
                             {(() => {
                               const desde = Number(item.desdeMes) || 1;
-                              const hasta = Number(item.hastaMes) || 12;
+                              // 1-ene-2027: si tiene fecha de fin este año, después de ese mes tampoco entra.
+                              const hasta = Math.min(Number(item.hastaMes) || 12, ultimoMesPorFin(item, _añoHoy));
                               if (_mesHoy >= desde && _mesHoy <= hasta) return null;
                               return (
                                 <span style={{ color: "#f59e0b", marginLeft: 6 }}>

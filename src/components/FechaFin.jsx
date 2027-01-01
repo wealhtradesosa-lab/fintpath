@@ -2,6 +2,7 @@
 // los periodos que duran, o si no tiene caducidad… opcional, pero si lo pone
 // ayuda mucho al sistema"). Un solo dato, opcional: ¿termina en una fecha?
 // Lo leen las proyecciones (Mi futuro a 10 años) para no volver a preguntarlo.
+// 1-ene-2027: y el año en curso. Las listas de Ingresos y Gastos lo dicen en cada renglón (flowHelpers.labelVigenciaBadge).
 import { tx } from "../lib/region.js";
 import { opcionesAnio, anioEscrito } from "../lib/opcionesAnio.js";
 
@@ -35,7 +36,7 @@ export default function FechaFin({ finAnio, finMes, onChange, tokens: T, que = "
           <div style={{ flex: 1 }}><label style={lbl}>{tx("Año", "Year")}</label>
             <select style={sel} value={String(finAnio)} onChange={(e) => onChange({ finAnio: e.target.value })}>{opcionesAnio(hoy, 16, finAnio).map((y) => <option key={y} value={String(y)}>{y}</option>)}</select></div>
         </div>
-        <div style={{ fontSize: 12, color: T.txt3, marginTop: 8 }}>{tx("Tus proyecciones (Mi futuro a 10 años) lo van a tener en cuenta solas: desde esa fecha deja de contar.", "Your projections (My 10-year future) will account for it automatically: it stops counting from that date.")}</div>
+        <div style={{ fontSize: 12, color: T.txt3, marginTop: 8 }}>{tx("Cuenta hasta ese mes, incluido. Después deja de contar: este año y en tus proyecciones.", "It counts through that month, included. After that it stops counting: this year and in your projections.")}</div>
       </>)}
     </div>
   );

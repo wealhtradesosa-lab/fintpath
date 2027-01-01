@@ -27,6 +27,7 @@ const DeudasModule = lazy(() => import("./components/DeudasModule"));
 import { sincronizarGastosActivo, conectar, sincronizarUnidades, sincronizarIngresosActivo, fijarInicio } from "./lib/planActivo.js";
 import { limpiarFinanciados, gastosQuePaga } from "./lib/financiado.js";
 import { cerrarDeudasPagadas } from "./lib/deudaPagada.js";
+import { paraLeerElAnio, sinMarcasDeLectura } from "./lib/lecturaDelAnio.js";
 const InversionesModule = lazy(() => import("./components/InversionesModule"));
 const MiCuenta = lazy(() => import("./components/MiCuenta"));
 const TarjetaMP = lazy(() => import("./components/TarjetaMP"));
@@ -667,7 +668,15 @@ export default function FinPath(){
     return n;
   });
   const[u,_setU]=useState(null);
-  const setU=(v)=>{if(typeof v==="function"){_setU(p=>{const r=v(p);return r||p})}else{_setU(v)}};
+  // 1-ene-2027: las marcas de la lectura del año (`_delAnio`, `_seVende`; lib/lecturaDelAnio.js) solo existen para leer. Todo
+  // lo que se guarda pasa por aquí, y aquí se quitan: así nunca quedan escritas en tus datos ni llegan a los escenarios.
+  const setU=(v)=>{if(typeof v==="function"){_setU(p=>{const r=v(p);return sinMarcasDeLectura(r)||p})}else{_setU(sinMarcasDeLectura(v))}};
+  // Tus datos para LEER el año en curso: lo que tiene fecha de fin deja de contar desde esa fecha, y lo conectado a un activo
+  // que se vende (o vence) deja de contar desde el mes de esa venta. Lo usan el Dashboard, Ingresos, Gastos, Deudas,
+  // «Resultado» y «Ajusta» del año, el resumen y el PDF. Patrimonio, el Ecosistema, los impuestos y los escenarios («Año
+  // entrante», «Próximos 10 años») siguen leyendo `u`: en un escenario cada renglón es la base entera, y es el escenario el
+  // que decide cuándo se acaba o se vende.
+  const uv=useMemo(()=>paraLeerElAnio(u),[u]);
   // 29-dic-2026: la copia de trabajo del escenario del año entrante se guarda sola con la cuenta, para no perderla al salir.
   // Ese guardado no muestra «Sincronizado»: todavía no has tocado «Guardar» y el aviso confundiría («¿se guardó o no?»).
   const guardadoCallado=useRef(0);
@@ -1766,14 +1775,14 @@ export default function FinPath(){
     // items quedaron apagados) para no imprimir headers vacíos.
     const inv=((u&&u.inv)||[]).filter(i=>i.sim!==false);
     // 30-dic-2026: y las deudas marcadas como pagadas tampoco (igual que en la página Deudas): ni su cuota ni su fila.
-    const deu=((u&&u.deu)||[]).filter(d=>d.sim!==false&&d.pagada!==true);
-    const gasRaw=(u&&u.gas)||{};
+    const deu=((uv&&uv.deu)||[]).filter(d=>d.sim!==false&&d.pagada!==true);
+    const gasRaw=(uv&&uv.gas)||{};
     const gas=Object.fromEntries(
       Object.entries(gasRaw)
         .map(([cat,items])=>[cat,(items||[]).filter(g=>g.sim!==false)])
         .filter(([,items])=>items.length>0)
     );
-    const ing=((u&&u.ingresos)||[]).filter(i=>i.sim!==false);
+    const ing=((uv&&uv.ingresos)||[]).filter(i=>i.sim!==false);
     // Separar categorías: aportes obligatorios ("Seguridad Social") vs gastos familiares
     const gasCats=Object.entries(gas).map(([cat,items])=>({cat,total:items.reduce((s,g)=>s+montoPromedioMensual(g),0),esAporte:cat==="Seguridad Social"}))/* frecuencia: un gasto anual no es un gasto mensual (fix 25-jul-2026) */.sort((a,b)=>b.total-a.total);
     const aportesObligatorios=gasCats.filter(c=>c.esAporte).reduce((s,c)=>s+c.total,0);
@@ -1781,7 +1790,7 @@ export default function FinPath(){
     const totalGas=aportesObligatorios+gastosFamiliares;
     const brutoTotal=ing.reduce((s,i)=>s+(montoPromedioMensual(i)*(i.moneda==="USD"?trm:1)),0);
     const totalDeu=deu.reduce((s,d)=>s+(d.mt||0),0);
-    const totalCuotas=deu.reduce((s,d)=>s+(d.pg||0),0);
+    const totalCuotas=deu.reduce((s,d)=>s+montoPromedioMensual({...d,mensual:d.pg||0}),0);/* 1-ene-2027: el mismo motor del Dashboard (una cuota que la venta planeada de su activo paga cuenta solo hasta ese mes) */
     const totalPat=inv.reduce((s,i)=>s+vaCOP(i,trm),0);
     // Retención + impuesto neto vienen del motor cT ya calculado (t)
     const retencionMensual=Math.round(t.retencionMensual||0);
@@ -1911,7 +1920,7 @@ export default function FinPath(){
   // El impuesto «de hoy» con el que se comparan tiene que ser el del cierre de ese mismo año, no el de este.
   const añoBaseEsc=u&&!u?.p?.demo?anioBaseDe(u.futuro10):null;
   const impRefEsc=useMemo(()=>{if(!u||!(añoBaseEsc&&añoBaseEsc<new Date().getFullYear()))return impRef;try{return impuestoReferenteAlCierre(u,añoBaseEsc)}catch{return impRef}},[u,impRef,añoBaseEsc]);
-  const t=useMemo(()=>{if(!u)return{};const base=cT(u.inv,u.deu,u.gas,u.ingresos,impRef,trmPais,u.inflacionPct);return totalesConTasa(base,estTrmPais,ultimoNivelRef.current)},[u,trm,trmPais,estTrm.modo,impRef]);
+  const t=useMemo(()=>{if(!u)return{};const base=cT(uv.inv,uv.deu,uv.gas,uv.ingresos,impRef,trmPais,u.inflacionPct);return totalesConTasa(base,estTrmPais,ultimoNivelRef.current)},[u,uv,trm,trmPais,estTrm.modo,impRef]);
   useEffect(()=>{if(t&&t.nivel&&!t.pendienteTasa){ultimoNivelRef.current=t.nivel;try{localStorage.setItem("fp3_ultimo_nivel",JSON.stringify(t.nivel))}catch{}}},[t]);
   // ═══ 11-oct-2026 — ACTIVACIÓN = «primer activo cargado» (copy v3) ═══
   // Cuando la persona tiene al menos un activo en Patrimonio (u.inv), el
@@ -2539,7 +2548,7 @@ export default function FinPath(){
     const pie=Object.entries(bc).map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value);
     const totalPat=t.ab+ib.tv;
     // Income by category
-    const incByCat={};const otroI=tx("Otro","Other");((u&&u.ingresos)||[]).filter(i=>i.sim!==false).forEach(i=>{incByCat[i.categoria||otroI]=(incByCat[i.categoria||otroI]||0)+montoPromedioMensual(i)});
+    const incByCat={};const otroI=tx("Otro","Other");((uv&&uv.ingresos)||[]).filter(i=>i.sim!==false).forEach(i=>{incByCat[i.categoria||otroI]=(incByCat[i.categoria||otroI]||0)+montoPromedioMensual(i)});
     const incPie=Object.entries(incByCat).map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value);
     // Expense by category
     // 25-jul-2026 — BUG DE DATOS. Esta suma usaba `g.m` crudo, mientras que el
@@ -2550,10 +2559,10 @@ export default function FinPath(){
     // $30,8M/mes y encabezaba sus gastos con 44%. El valor mensual real es
     // ~$5,4M. Estaba inflado 12 veces, y por eso los porcentajes de las
     // categorías sumaban más de 200% contra un total que sí estaba bien.
-    const expByCat={};Object.entries((u&&u.gas)||{}).forEach(([cat,its])=>{expByCat[cat]=(its||[]).filter(g=>g.sim!==false).reduce((s,g)=>s+montoPromedioMensual(g),0)});
+    const expByCat={};Object.entries((uv&&uv.gas)||{}).forEach(([cat,its])=>{expByCat[cat]=(its||[]).filter(g=>g.sim!==false).reduce((s,g)=>s+montoPromedioMensual(g),0)});
     const expPie=Object.entries(expByCat).map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value);
     // Top income sources
-    const topInc=[...((u&&u.ingresos)||[]).filter(i=>i.sim!==false)].sort((a,b)=>montoPromedioMensual(b)-montoPromedioMensual(a)).slice(0,5);
+    const topInc=[...((uv&&uv.ingresos)||[]).filter(i=>i.sim!==false)].sort((a,b)=>montoPromedioMensual(b)-montoPromedioMensual(a)).slice(0,5);
     // Health score (0-100)
     // Salud financiera: spec Finanzas §2 (metrics.js), 5 componentes con peso.
     const healthScore=t.salud.score;
@@ -2563,7 +2572,7 @@ export default function FinPath(){
     const healthLabel=tN(t.salud.banda);
     // 25-oct-2026 (Santiago: "el abordaje para un cliente nuevo es confuso"). Sin datos, el panel muestra
     // solo la guía de 4 pasos: nada de gráficas en $0, Resumen, PDF ni avisos sueltos.
-    const sinDatos=!((u&&u.inv)||[]).length&&!((u&&u.ingresos)||[]).length&&!Object.keys((u&&u.gas)||{}).length&&!((u&&u.deu)||[]).length;
+    const sinDatos=!((u&&u.inv)||[]).length&&!((uv&&uv.ingresos)||[]).length&&!Object.keys((uv&&uv.gas)||{}).length&&!((uv&&uv.deu)||[]).length;
 
     return<div>
       {/* Greeting con PageHeader (estilo Optimus) — Sesión 2-may-2026 */}
@@ -2585,7 +2594,7 @@ export default function FinPath(){
               Flujo: registro → 14 días Pro gratis en la app (trialEnd) →
               suscripción. Desde el 11-oct-2026 Checkout cobra de inmediato:
               no hay una segunda prueba en Stripe. */}
-          {trialActive&&planAccount!=="pro_familiar"&&/* 31-oct-2026: no repetir la prueba si ya está la tarjeta de bienvenida, salvo en los últimos días */(trialDays<=5||u?.p?.bienvenidaVista||!(((u&&u.inv)||[]).length>0&&((u&&u.ingresos)||[]).length>0&&Object.keys((u&&u.gas)||{}).length>0))&&<div style={{background:trialDays<=3?"rgba(255,80,0,0.06)":trialDays<=5?"rgba(245,158,11,0.06)":"linear-gradient(135deg,rgba(0,200,5,0.08),rgba(59,130,246,0.05))",border:"1px solid "+(trialDays<=3?"rgba(255,80,0,0.15)":trialDays<=5?"rgba(245,158,11,0.15)":"rgba(0,200,5,0.15)"),borderRadius:12,padding:"14px 18px",marginTop:12,display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}>
+          {trialActive&&planAccount!=="pro_familiar"&&/* 31-oct-2026: no repetir la prueba si ya está la tarjeta de bienvenida, salvo en los últimos días */(trialDays<=5||u?.p?.bienvenidaVista||!(((u&&u.inv)||[]).length>0&&((uv&&uv.ingresos)||[]).length>0&&Object.keys((uv&&uv.gas)||{}).length>0))&&<div style={{background:trialDays<=3?"rgba(255,80,0,0.06)":trialDays<=5?"rgba(245,158,11,0.06)":"linear-gradient(135deg,rgba(0,200,5,0.08),rgba(59,130,246,0.05))",border:"1px solid "+(trialDays<=3?"rgba(255,80,0,0.15)":trialDays<=5?"rgba(245,158,11,0.15)":"rgba(0,200,5,0.15)"),borderRadius:12,padding:"14px 18px",marginTop:12,display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}>
             <div style={{display:"flex",alignItems:"center",gap:8,flex:"1 1 200px",minWidth:0}}>
               <span style={{fontSize:18,flexShrink:0}}></span>
               <div style={{flex:1,minWidth:0}}><div style={{fontSize:13,fontWeight:700,color:T.gn}}>{trialDays<=1?tx("Último día de tu prueba gratis","Last day of your free trial"):tx("Prueba gratis del plan Pro","Free Pro trial")}</div><div style={{fontSize:12,color:T.tx3}}>{u?.p?.anonymous?tx("Crea tu cuenta para guardar tus datos.","Create your account to keep your data."):trialDays<=1?tx("Tu prueba termina hoy. Suscríbete para seguir editando y usando el Asesor IA; si no, tu cuenta queda en modo consulta.","Your trial ends today. Subscribe to keep editing and using the AI Advisor; otherwise your account becomes view-only."):trialDays<=5?tx("Tu prueba termina en ","Your trial ends in ")+trialDays+tx(" días. Suscríbete para seguir editando y usando el Asesor IA. Tus datos se quedan."," days. Subscribe to keep editing and using the AI Advisor. Your data stays."):tx("Te quedan ","")+trialDays+tx(" días de prueba con todo el Pro. Al terminar, eliges cómo pagar para seguir."," days left of your full Pro trial. When it ends, choose how to pay to continue.")}</div></div>
@@ -2630,11 +2639,11 @@ export default function FinPath(){
       </div>
 
       {/* 25-oct-2026 — Primera pantalla: tu nivel y UNA acción. Mientras dura la prueba y hasta que la cierre. */}
-      {trialActive&&!u?.p?.bienvenidaVista&&!(tieneEstimados(u)&&!u?.p?.afinaCerrada)&&((u&&u.inv)||[]).length>0&&((u&&u.ingresos)||[]).length>0&&Object.keys((u&&u.gas)||{}).length>0&&(()=>{
+      {trialActive&&!u?.p?.bienvenidaVista&&!(tieneEstimados(u)&&!u?.p?.afinaCerrada)&&((u&&u.inv)||[]).length>0&&((uv&&uv.ingresos)||[]).length>0&&Object.keys((uv&&uv.gas)||{}).length>0&&(()=>{
         const nv=t.nivel||{};
         const hasInv=((u&&u.inv)||[]).filter(i=>i.sim!==false).length>0;
-        const hasIng=((u&&u.ingresos)||[]).filter(i=>i.sim!==false).length>0;
-        const hasGas=Object.keys((u&&u.gas)||{}).length>0;
+        const hasIng=((uv&&uv.ingresos)||[]).filter(i=>i.sim!==false).length>0;
+        const hasGas=Object.keys((uv&&uv.gas)||{}).length>0;
         const acc=!hasIng?{t:tx("Registra lo que te entra cada mes","Add what comes in each month"),b:tx("Agregar mis ingresos","Add my income"),pg:"ing"}
           :!hasGas?{t:tx("Registra lo que gastas al mes","Add what you spend each month"),b:tx("Agregar mis gastos","Add my expenses"),pg:"gas"}
           :!hasInv?{t:tx("Agrega lo que tienes: ahorros, inversiones, propiedades","Add what you own: savings, investments, property"),b:tx("Agregar mi patrimonio","Add my assets"),pg:"inv"}
@@ -2666,10 +2675,10 @@ export default function FinPath(){
           try{window.scrollTo({top:0,behavior:"smooth"})}catch{}
         }}/>}
       {(()=>{
-        const hasIng=((u&&u.ingresos)||[]).filter(i=>i.sim!==false).length>0;
-        const hasGas=Object.keys((u&&u.gas)||{}).length>0;
+        const hasIng=((uv&&uv.ingresos)||[]).filter(i=>i.sim!==false).length>0;
+        const hasGas=Object.keys((uv&&uv.gas)||{}).length>0;
         const hasInv=((u&&u.inv)||[]).filter(i=>i.sim!==false).length>0;
-        const hasDeu=((u&&u.deu)||[]).length>0;
+        const hasDeu=((uv&&uv.deu)||[]).length>0;
         if(sinDatos&&!pmDetalle&&!esDemo(u))return null; // el primer minuto va primero
         if(!esDemo(u)&&tieneEstimados(u))return null; // 2-nov-2026: con estimados manda «Ahora hazlo exacto»
         // 25-oct-2026: orden y texto de Santiago — activos, ingresos, gastos y deudas.
@@ -2785,7 +2794,7 @@ export default function FinPath(){
       {/* 1-nov-2026 — Infografías del Dashboard (skill infografia-finpathia).
           Base «este mes» (t.metMes), la misma del nivel, el Simulador y el Asesor. */}
       {(t.ob||0)>0&&<MedidorLibertad periodo={tx("Con las cifras de "+nombreMes(new Date().getMonth()+1).toLowerCase()+" de "+new Date().getFullYear(),"Using "+nombreMes(new Date().getMonth()+1)+" "+new Date().getFullYear()+" figures")} cobertura={t.ind||0} ip={t.ingresoPasivo||0} ob={t.ob||0} nivel={t.nivel} fm={fm}
-        partes={t.metMes?partesObligacion(t.metMes):null} caja={t.metMes?lecturaCaja(t.metMes):null} fin={t.metMes?finDeudas(t.metMes,(u?.deu)||[]):null}
+        partes={t.metMes?partesObligacion(t.metMes):null} caja={t.metMes?lecturaCaja(t.metMes):null} fin={t.metMes?finDeudas(t.metMes,(uv?.deu)||[]):null}
         extra={<>
           {(t.ind||0)<100&&<div style={{fontSize:12,color:CHART.txt3}}>{tx("Para cubrirlo con rentas necesitarías unos ","To cover it with passive income you'd need about ")}<b style={{color:CHART.txt}}>{fm(Math.abs((t.ingresoPasivo||0)-(t.ob||0))*12/RETORNO_SUPUESTO)}</b>{tx(" más invertidos al "," more invested at ")}{pctR(RETORNO_SUPUESTO*100,0)}{tx(" anual."," a year.")}</div>}
           {/* 28-dic-2026: el número FIRE va en «Lo esencial» (debajo), no repetido aquí. */}
@@ -2858,7 +2867,7 @@ export default function FinPath(){
           cualquier usuario nuevo. */}
       {(()=>{ try{
         const hoy=new Date();
-        return <AnoEnCurso user={u} trm={trmPais} fmt={fm} T={T} mesActual={hoy.getMonth()+1} año={hoy.getFullYear()} totales={t} onDetalle={()=>setPg("flujo")}/>;
+        return <AnoEnCurso user={uv} trm={trmPais} fmt={fm} T={T} mesActual={hoy.getMonth()+1} año={hoy.getFullYear()} totales={t} onDetalle={()=>setPg("flujo")}/>;
       }catch(e){ return null } })()}
 
       {/* ═══ EL ASESOR HABLA PRIMERO (25-jul-2026) ═══════════════════════════
@@ -2889,7 +2898,7 @@ export default function FinPath(){
           Misma lógica determinística que getCoach("contrarian"); no toca Asesor IA. */}
       {hasContrarianHomeData(u) && (()=>{
         try{
-          const alert=getTopContrarianAlert(u,t,trmPais||u?.trm);
+          const alert=getTopContrarianAlert(uv,t,trmPais||u?.trm);/* 1-ene-2027: la misma lectura del año que `t` */
           if(!alert)return <ContrarianHomeCard muted T={T}/>;
           return <ContrarianHomeCard alert={alert} T={T} onCta={()=>{
             if(alert.advId){
@@ -2908,7 +2917,7 @@ export default function FinPath(){
       {t.metMes&&<FlujoDinero met={t.metMes} fm={fm} periodo={tx("Este mes, ","This month, ")+tx(nombreMes(new Date().getMonth()+1).toLowerCase(),nombreMes(new Date().getMonth()+1))}/>}
       {(()=>{try{
         const hoy=new Date();
-        const meses=rentasPorMes({ingresos:u.ingresos,gastos:u.gas,deudas:u.deu,inv:u.inv,trm:trmPais,retencionMensual:t.retencionMensual||0,impuestoNeto:t.impuestoNeto||0},hoy.getFullYear());
+        const meses=rentasPorMes({ingresos:uv.ingresos,gastos:uv.gas,deudas:uv.deu,inv:u.inv,trm:trmPais,retencionMensual:t.retencionMensual||0,impuestoNeto:t.impuestoNeto||0},hoy.getFullYear());
         return<RentasMesAMes meses={meses} mesActual={hoy.getMonth()+1}/>;
       }catch(e){return null}})()}
       {/* ══════════ 2 · ¿CÓMO SE MUEVE MI PLATA? ══════════
@@ -3057,7 +3066,7 @@ export default function FinPath(){
             sección de patrimonio, pero no acá, que es donde se compara qué
             entra contra qué sale. */}
         {(()=>{
-          const deudas=((u&&u.deu)||[])
+          const deudas=((uv&&uv.deu)||[])
             .filter(d=>d.sim!==false&&(d.mt||0)>0)
             .map(d=>({name:d.n||tx("Crédito","Loan"),value:montoPromedioMensual({...d,mensual:(d.pg||0)*(d.moneda==="USD"?trmPais:1)}),tasa:d.ts||0,saldo:(d.mt||0)*(d.moneda==="USD"?trmPais:1)}))
             .filter(d=>d.value>0)
@@ -3133,7 +3142,7 @@ export default function FinPath(){
           {/* 28-dic-2026: FireNumero subió a «Lo esencial», arriba. */}
           {(()=>{
             const liquidA=((u&&u.inv)||[]).filter(i=>i.sim!==false).filter(i=>["Investment","Fondo de Inversión","CDT","Cash","Renta Fija"].includes(i.tp||i.tipo)).reduce((s,i)=>s+vaCOP(i,trmPais),0);
-            const totalD=((u&&u.deu)||[]).filter(d=>d.sim!==false).reduce((s,d)=>s+(d.mt||0),0);
+            const totalD=((uv&&uv.deu)||[]).filter(d=>d.sim!==false).reduce((s,d)=>s+(d.mt||0),0);
             return<CaminoIndependencia fm={fm} hitos={[
               {name:tx("Fondo de emergencia (6 meses)","Emergency fund (6 months)"),target:t.te*6,current:liquidA},
               {name:tx("Libre de deudas","Debt-free"),target:totalD>0?totalD:1,current:totalD>0?Math.max(0,totalD-t.td):1},
@@ -3142,7 +3151,7 @@ export default function FinPath(){
               {name:tx("Libertad absoluta (62,5× gastos)","Full freedom ("+(62.5).toLocaleString(localeCifras())+"× expenses)"),target:t.gfm*12*62.5,current:t.nw},
             ]}/>;
           })()}
-          {t.td>0&&<LineaDeudas deudas={(u&&u.deu)||[]} trm={trmPais} fm={fm}/>}
+          {t.td>0&&<LineaDeudas deudas={(uv&&uv.deu)||[]} trm={trmPais} fm={fm}/>}
           <Cd s={{padding:0,marginTop:20,background:"transparent",border:"none"}}>
             {/* Dos columnas (25-jul-2026, Santiago: "¿se podrá diagramar mejor
                 esta parte? tal vez aprovechando un diseño a dos columnas, no
@@ -3378,7 +3387,7 @@ export default function FinPath(){
         {(() => {
           const alerts = [];
           const inv = ((u&&u.inv)||[]).filter(i=>i.sim!==false);
-          const ing = ((u&&u.ingresos)||[]).filter(i=>i.sim!==false);
+          const ing = ((uv&&uv.ingresos)||[]).filter(i=>i.sim!==false);
           const totalA = inv.reduce((s,i) => s + vaCOP(i,trmPais), 0) + ib.tv;
           
           // 1. Real estate concentration
@@ -3448,7 +3457,7 @@ export default function FinPath(){
     </div>}
         
 case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u.deu)||[]} onUpdateAssets={v=>upd("inv",v)} onUpdateLiabs={v=>upd("deu",v)} initialTab="assets" plan={plan} onUpgrade={()=>setPg("price")}/>:<InversionesModule owners={u?.owners||[]} inversiones={(u&&u.inv)||[]} deudas={(u&&u.deu)||[]} onUpdate={v=>upd("inv",v)} onCrearIngreso={(ing)=>upd("ingresos",[...((u&&u.ingresos)||[]),ing])} onSyncUnidades={(activoId,us,claves)=>{/* 22-nov-2026 varias unidades; 9-dic-2026 (Codex, PR 204): la lógica vive en lib/planActivo.js y respeta lo que conectaste o desconectaste con la ficha abierta */const lst=(u&&u.ingresos)||[];const n=sincronizarUnidades(lst,activoId,us,claves);if(JSON.stringify(n)!==JSON.stringify(lst))upd("ingresos",n);}} onSyncIngreso={(activoId,ing0)=>{/* 22-nov-2026: _absorber = ids de otras rentas del mismo activo que el usuario dijo que son la misma: se quitan de Ingresos al guardar. */const abs=new Set((ing0&&ing0._absorber)||[]);const solo=!!(ing0&&ing0._soloAbsorber);const ing=ing0&&!solo?(({_absorber,_soloAbsorber,...r})=>r)(ing0):null;const lst=((u&&u.ingresos)||[]).filter(x=>!(x&&abs.has(x.id)&&x.activoId===activoId&&!x.desdePatrimonio));const hay=lst.some(x=>x&&x.activoId===activoId&&x.desdePatrimonio);let n;if(solo)n=lst;else if(!ing)n=lst.filter(x=>!(x&&x.activoId===activoId&&x.desdePatrimonio));else if(hay)n=lst.map(x=>(x&&x.activoId===activoId&&x.desdePatrimonio)?{...x,...ing,id:x.id}:x);else n=[...lst,{...ing,id:"ing_"+Date.now()}];const orig=(u&&u.ingresos)||[];if(JSON.stringify(n)!==JSON.stringify(orig))upd("ingresos",n);}} onConectar={(tipo,ref,activoId,inicio)=>{/* 9-dic-2026: conectar o desconectar desde la ficha del activo; con `inicio`, además desde qué año cuenta (en el mismo cambio, para no pisar uno con otro) */let r=conectar({ingresos:(u&&u.ingresos)||[],gas:(u&&u.gas)||{}},(u&&u.deu)||[],tipo,ref,activoId);if(r&&inicio!==undefined&&tipo!=="deuda"){const r2=fijarInicio({ingresos:r[0]==="ingresos"?r[1]:((u&&u.ingresos)||[]),gas:r[0]==="gas"?r[1]:((u&&u.gas)||{})},tipo,ref,inicio);if(r2)r=r2;}if(r)upd(r[0],r[1]);}} onInicio={(tipo,ref,anio)=>{/* 9-dic-2026: «Desde qué año» de un ingreso o gasto conectado */const r=fijarInicio({ingresos:(u&&u.ingresos)||[],gas:(u&&u.gas)||{}},tipo,ref,anio);if(r)upd(r[0],r[1]);}} onSyncIngresosPlan={(activoId,lista)=>{/* 9-dic-2026: ingresos que nacen en la ficha del activo. Funcional: se aplica sobre lo que dejó onSyncIngreso en el mismo guardado. */if(modoConsulta){setPaywall(true);return}setU(p=>{if(!p)return p;const l0=p.ingresos||[];const l1=sincronizarIngresosActivo(l0,activoId,lista||[]);return JSON.stringify(l1)===JSON.stringify(l0)?p:{...p,ingresos:l1};});}} onSyncGastos={(activoId,lista)=>{/* 9-dic-2026: gastos que nacen en Patrimonio, ligados al activo */const g0=(u&&u.gas)||{};const g1=sincronizarGastosActivo(g0,activoId,lista||[]);if(JSON.stringify(g1)!==JSON.stringify(g0))upd("gas",g1);}} fmt={fm} onImport={()=>setShowImport(true)} user={u} trm={trm} plan={plan} onUpgrade={()=>setPg("price")}/>;
-    case"ing":return isUS?<IncomeModuleUS ingresos={(u&&u.ingresos)||[]} onUpdate={v=>upd("ingresos",v)} trm={trm} plan={plan} onUpgrade={()=>setPg("price")}/>:<IngresosModule monedaVista={cur} owners={u?.owners||[]} ingresos={(u&&u.ingresos)||[]} onUpdate={v=>upd("ingresos",v)} onIrAPatrimonio={(activoId)=>{try{if(activoId)sessionStorage.setItem("fp3_abrir_activo",activoId)}catch{}setPg("inv")}} trm={trm} cur={cur} fmt={fm} onImport={()=>setShowImport(true)} user={u} authUser={authUser} plan={plan} onUpgrade={()=>setPg("price")}/>;
+    case"ing":return isUS?<IncomeModuleUS ingresos={(uv&&uv.ingresos)||[]} onUpdate={v=>upd("ingresos",v)} trm={trm} plan={plan} onUpgrade={()=>setPg("price")}/>:<IngresosModule monedaVista={cur} owners={u?.owners||[]} ingresos={(uv&&uv.ingresos)||[]} onUpdate={v=>upd("ingresos",v)} onIrAPatrimonio={(activoId)=>{try{if(activoId)sessionStorage.setItem("fp3_abrir_activo",activoId)}catch{}setPg("inv")}} trm={trm} cur={cur} fmt={fm} onImport={()=>setShowImport(true)} user={u} authUser={authUser} plan={plan} onUpgrade={()=>setPg("price")}/>;
     case"trd":return gated("trd","Básico",<div><PageHeader label="Inversiones US" title="Trading" subtitle="Posiciones, P/L, upside y objetivos por acción." rightSlot={<><Bt sz="s" onClick={async()=>{
               const tickers=((u&&u.ibk)||[]).map(p=>p.tk).filter(Boolean).join(",");
               if(!tickers)return avisar("No hay posiciones con ticker");
@@ -3484,14 +3493,14 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
                   {f.sh} contrato{+f.sh===1?"":"s"} × ${f.pr} × 100 = {fm((+f.sh)*(+f.pr)*100)}
                 </div>}
               </div></div><div style={{display:"flex",gap:12,justifyContent:"flex-end"}}><Bt v="s" onClick={()=>setMd(null)}>Cancelar</Bt><Bt onClick={()=>{upd("ibk",[...((u&&u.ibk)||[]),{id:"ibk_"+Date.now(),tk:f.tk||"",n:f.n||"",sh:+f.sh||0,cb:+f.cb||0,pr:+f.pr||0,tg:+f.tg||0,mult:+f.mult||1}]) /* 14-dic-2026: «add» no existía; agregar una posición fallaba */;setMd(null);sF({})}}>Agregar</Bt></div></Md></div>);
-        case"gas":return isUS?<ExpensesModuleUS gastos={(u&&u.gas)||{}} onUpdate={v=>upd("gas",v)} agi={t.ti*12}/>:<GastosModule monedaVista={cur} trm={trm} owners={u?.owners||[]} ingresos={u?.ingresos||[]} gastos={(u&&u.gas)||{}} onUpdate={v=>upd("gas",v)} fmt={fm} onImport={()=>setShowImport(true)} plan={plan} onUpgrade={()=>setPg("price")} user={u} authUser={authUser} onIrAPatrimonio={()=>setPg("inv")}/>;
+        case"gas":return isUS?<ExpensesModuleUS gastos={(uv&&uv.gas)||{}} onUpdate={v=>upd("gas",v)} agi={t.ti*12}/>:<GastosModule monedaVista={cur} trm={trm} owners={u?.owners||[]} ingresos={uv?.ingresos||[]} gastos={(uv&&uv.gas)||{}} onUpdate={v=>upd("gas",v)} fmt={fm} onImport={()=>setShowImport(true)} plan={plan} onUpgrade={()=>setPg("price")} user={u} authUser={authUser} onIrAPatrimonio={()=>setPg("inv")}/>;
         // 15-dic-2026 (Santiago: «una sección que se llame ecosistema de conexiones… cada activo con sus ingresos, gastos y
         // deudas… lo que no tenga conexiones queda solo, pero desde ahí se puede conectar»). Solo Colombia por ahora.
         case"eco":return isUS?null:<Suspense fallback={null}><Ecosistema user={{...u,trm:trmPais}} fm={fm}
           onAplicar={(cambios)=>{if(modoConsulta){setPaywall(true);return false}showToast("Guardando…");setU(p=>p?{...p,...cambios}:p);}}
           onAbrirActivo={(id)=>{try{if(id)sessionStorage.setItem("fp3_abrir_activo",id)}catch{}setPg("inv")}}
           onGuardarVara={(v)=>upd("ecosistema",{...((u&&u.ecosistema)||{}),vara:v})}/></Suspense>;
-        case"deu":return<DeudasModule trm={trmPais} owners={u?.owners||[]} deudas={(u&&u.deu)||[]} inversiones={(u&&u.inv)||[]} onUpdate={v=>upd("deu",v)} fmt={isUS?plataRegion:fm} onImport={()=>setShowImport(true)} user={u} plan={plan} onUpgrade={()=>setPg("price")} authUser={authUser} cashFlow={t.cf} onExtraADeudasChange={setExtraADeudas} onIrAPatrimonio={()=>setPg("inv")}/>;
+        case"deu":return<DeudasModule trm={trmPais} owners={u?.owners||[]} deudas={(uv&&uv.deu)||[]} inversiones={(u&&u.inv)||[]} onUpdate={v=>upd("deu",v)} fmt={isUS?plataRegion:fm} onImport={()=>setShowImport(true)} user={u} plan={plan} onUpgrade={()=>setPg("price")} authUser={authUser} cashFlow={t.cf} onExtraADeudasChange={setExtraADeudas} onIrAPatrimonio={()=>setPg("inv")}/>;
     case"met":return isUS
       ?<GoalsModuleUS
           goals={(u&&u.metas)||[]}
@@ -3516,10 +3525,10 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
       return <MiFuturo10 tabla estimarImp={isUS?null:estimarImpFuturo} impHoy={isUS?null:impRefEsc} onDatos={(k,v)=>{if(u?.p?.demo)return;if(k==="ingresos"||k==="gas"||k==="deu")upd(k,v)}} onIrPatrimonio={()=>setPg("inv")} onIrDeudas={()=>setPg("deu")} vista={vistaF10} onCambiarVista={v=>setPg(v==="crear"?"f10crear":"f10esc")} user={{inflacionPct:u?.inflacionPct,inv:(u&&u.inv)||[],ingresos:(u&&u.ingresos)||[],gas:(u&&u.gas)||{},deu:(u&&u.deu)||[],trm:trmPais,owners:(u&&u.owners)||[],taxConfig:u?.taxConfig}} guardado={u?.futuro10||{}} demo={!!u?.p?.demo} onGuardar={v=>{if(u?.p?.demo)return;upd("futuro10",conAnioBase(v,u?.futuro10))}}/>;
     }
     case"simf":case"simfr":return <><SimuladorFuturo pasoInicial={pg==="simfr"?"resultado":"ajustar"} onCambiarPaso={p=>setPg(p==="resultado"?"simfr":"simf")} user={{gastos:(u&&u.gas)||{},deudas:(u&&u.deu)||[],trm:trmPais,taxConfig:u?.taxConfig,ingresos:(u&&u.ingresos)||[],inv:(u&&u.inv)||[],owners:(u&&u.owners)||[{id:"own_1",name:"Personal",type:"natural"}],_calRef:calRefFuturo,_calRefHoy:calRef}} escenarios={u?.escenarios||[]} onUpdate={v=>upd("escenarios",v)} soloLectura={modoConsulta} borrador={u?.escenarioAnioBorrador||null} onBorrador={v=>{/* 29-dic-2026: la copia de trabajo del escenario del año entrante se guarda con la cuenta, sin el aviso «Guardando…». */if(modoConsulta)return;guardadoCallado.current=Date.now();setU(p=>p?{...p,escenarioAnioBorrador:v||null}:p)}} onConectar={(kind,ref,activoId,independiente=false)=>{/* 29-dic-2026: conectar a un activo desde Año entrante (se guarda en tus datos). Con «independiente» queda dicho que no es de ningún activo, para no volver a preguntarlo (la misma marca sinActivo de Ingresos, Gastos y Deudas). */const v=independiente?{activoId:undefined,sinActivo:true}:{activoId,sinActivo:undefined};if(kind==="ing")upd("ingresos",((u&&u.ingresos)||[]).map(i=>i===ref?{...i,...v}:i));else if(kind==="gas")upd("gas",Object.fromEntries(Object.entries((u&&u.gas)||{}).map(([c,its])=>[c,(its||[]).map(g=>g===ref?{...g,...v}:g)])));else if(kind==="deu")upd("deu",((u&&u.deu)||[]).map(d=>d===ref?{...d,la:independiente?"":activoId,sinActivo:independiente?true:undefined}:d));}} onNavigate={setPg}/><NotaFuenteImpuesto modo="futuro" cal={calRefFuturo} owners={(u?.owners)||[]} onNavigate={setPg}/></>;
-    case"sim":return isUS?<SimuladorUS user={{ingresos:(u&&u.ingresos)||[],gastos:(u&&u.gas)||{},deudas:(u&&u.deu)||[],trm:u?.trm||1}} totals={t}/>:<><SimuladorAvanzado trmReal={trm>0?trm:null} impuestoData={impRef} onInflacionChange={v=>upd("inflacionPct",v)} user={{inflacionPct:u?.inflacionPct,inv:(u&&u.inv)||[],gastos:(u&&u.gas)||{},deudas:(u&&u.deu)||[],ibkr:(u&&u.ibk)||[],trm,ingresos:(u&&u.ingresos)||[],metas:(u&&u.metas)||[],owners:(u&&u.owners)||[{id:"own_1",name:"Personal",type:"natural"}],_calRef:calRef}} totals={t} fmt={fm} onNavigate={setPg} onMarcarRenta={modoConsulta?null:(idx,v)=>setU(p=>p?{...p,ingresos:(p.ingresos||[]).map((x,n)=>n===idx?{...x,rentaPasiva:v}:x)}:p)}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
+    case"sim":return isUS?<SimuladorUS user={{ingresos:(uv&&uv.ingresos)||[],gastos:(uv&&uv.gas)||{},deudas:(uv&&uv.deu)||[],trm:u?.trm||1}} totals={t}/>:<><SimuladorAvanzado trmReal={trm>0?trm:null} impuestoData={impRef} onInflacionChange={v=>upd("inflacionPct",v)} user={{inflacionPct:u?.inflacionPct,inv:(u&&u.inv)||[],gastos:(uv&&uv.gas)||{},deudas:(uv&&uv.deu)||[],ibkr:(u&&u.ibk)||[],trm,ingresos:(uv&&uv.ingresos)||[],metas:(u&&u.metas)||[],owners:(u&&u.owners)||[{id:"own_1",name:"Personal",type:"natural"}],_calRef:calRef}} totals={t} fmt={fm} onNavigate={setPg} onMarcarRenta={modoConsulta?null:(idx,v)=>setU(p=>p?{...p,ingresos:(p.ingresos||[]).map((x,n)=>n===idx?{...x,rentaPasiva:v}:x)}:p)}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
     // "anio" es la puerta del menú, no una página: si alguien cae ahí, es el mes a mes.
     case"anio":
-    case"flujo":return <><FlujoAnual user={u} trm={trmPais} isEN={isEN}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
+    case"flujo":return <><FlujoAnual user={uv} trm={trmPais} isEN={isEN}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
     // Panel del dueño del producto — bloqueado por email en el cliente Y en la
     // función serverless (que además valida contra su propia lista de admins).
     case"metrics":return isAdmin?<AdminMetrics email={u?.p?.email} fmt={fm} T={T}/>:<div style={{padding:40,textAlign:"center",color:T.tx3}}>No disponible.</div>;
@@ -3951,7 +3960,7 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(min(260px, 100%), 1fr))",gap:20,marginBottom:24}}>
             <div>
               <div style={{fontSize:13,fontWeight:700,color:T.tx2,marginBottom:8}}>Ingresos mensuales</div>
-              {((u&&u.ingresos)||[]).filter(i=>i.sim!==false).filter(i=>i.sim!==false&&montoPromedioMensual(i)>0).sort((a,b)=>montoPromedioMensual(b)-montoPromedioMensual(a)).slice(0,6).map((i,idx)=>(
+              {((uv&&uv.ingresos)||[]).filter(i=>i.sim!==false).filter(i=>i.sim!==false&&montoPromedioMensual(i)>0).sort((a,b)=>montoPromedioMensual(b)-montoPromedioMensual(a)).slice(0,6).map((i,idx)=>(
                 <div key={idx} style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"4px 0",borderBottom:"1px solid "+T.border}}>
                   <span style={{color:T.tx2}}>{i.nombre}</span>
                   <span style={{fontWeight:600,fontFamily:"monospace",color:T.gn}}>{fm(montoPromedioMensual(i)*(String(i.moneda||"").toUpperCase()==="USD"?trm:1))}{tx("/mes","/mo")}</span>
@@ -3963,7 +3972,7 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
             </div>
             <div>
               <div style={{fontSize:13,fontWeight:700,color:T.tx2,marginBottom:8}}>Egresos principales</div>
-              {Object.entries((u&&u.gas)||{}).map(([cat,items])=>({cat,total:(items||[]).filter(g=>g.sim!==false).reduce((s,g)=>s+montoPromedioMensual(g),0)})).filter(g=>g.total>0).sort((a,b)=>b.total-a.total).slice(0,5).map((g,idx)=>(
+              {Object.entries((uv&&uv.gas)||{}).map(([cat,items])=>({cat,total:(items||[]).filter(g=>g.sim!==false).reduce((s,g)=>s+montoPromedioMensual(g),0)})).filter(g=>g.total>0).sort((a,b)=>b.total-a.total).slice(0,5).map((g,idx)=>(
                 <div key={idx} style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"4px 0",borderBottom:"1px solid "+T.border}}>
                   <span style={{color:T.tx2}}>{g.cat}</span>
                   <span style={{fontWeight:600,fontFamily:"monospace",color:T.rd}}>{fm(g.total)}</span>
@@ -4013,9 +4022,9 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
             })()}
           </div>
 
-          {((u&&u.deu)||[]).filter(d=>d.sim!==false).length>0&&<div style={{marginBottom:24}}>
+          {((uv&&uv.deu)||[]).filter(d=>d.sim!==false).length>0&&<div style={{marginBottom:24}}>
             <div style={{fontSize:13,fontWeight:700,color:T.tx2,marginBottom:8}}>Obligaciones financieras</div>
-            {((u&&u.deu)||[]).filter(d=>d.sim!==false).map((d,i)=>(
+            {((uv&&uv.deu)||[]).filter(d=>d.sim!==false).map((d,i)=>(
               <div key={i} style={{display:"flex",justifyContent:"space-between",fontSize:12,padding:"4px 0",borderBottom:"1px solid "+T.border}}>
                 <span style={{color:T.tx2}}>{d.n||d.nombre||"Deuda"} <span style={{color:T.tx3}}>({fmtTasaEs(d.ts||0)})</span></span>
                 <div><span style={{color:T.rd,fontFamily:"monospace"}}>{fm(d.mt||0)}</span><span style={{color:T.tx3,marginLeft:8}}>cuota: {fm(d.pg||0)}</span></div>

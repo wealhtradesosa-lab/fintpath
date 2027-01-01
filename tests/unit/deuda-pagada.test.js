@@ -228,7 +228,8 @@ describe("las demás pantallas que leían la cuota escrita tampoco cuentan una d
   it("el reporte en PDF, la ficha del activo y su calculadora de renta la dejan por fuera", () => {
     const app = readFileSync(new URL("../../src/App.jsx", import.meta.url), "utf8");
     const patrimonio = readFileSync(new URL("../../src/components/InversionesModule.jsx", import.meta.url), "utf8");
-    expect(app).toContain("const deu=((u&&u.deu)||[]).filter(d=>d.sim!==false&&d.pagada!==true);");
+    // 1-ene-2027: el PDF lee las deudas de la lectura del año (`uv`, lib/lecturaDelAnio.js); el filtro de pagadas es el mismo.
+    expect(app).toContain("const deu=((uv&&uv.deu)||[]).filter(d=>d.sim!==false&&d.pagada!==true);");
     expect(patrimonio.split("d.sim !== false && d.pagada !== true").length - 1).toBe(2);
   });
 });

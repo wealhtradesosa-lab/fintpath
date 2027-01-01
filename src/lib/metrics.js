@@ -29,7 +29,7 @@
  *   SD  servicio de deuda (cuotas, capital + interés).
  *   FL = IA + IP − G − SD      OB = G + SD
  */
-import { montoPromedioMensual, montoDelMes, getMesActual, tasaMensualEq, fueraDeAnios } from "./flowHelpers.js";
+import { montoPromedioMensual, montoDelMes, getMesActual, tasaMensualEq, fueraDeAnios, ultimoMesPorFin } from "./flowHelpers.js";
 
 // ─── Clasificación de ingresos ─────────────────────────────────────────────
 const CATS_PASIVAS = new Set([
@@ -203,7 +203,9 @@ const cuotaDeuda = (d, trm, mens) => {
   const v = mens({ ...d, mensual: cuota });
   if (v > 0 || cuota <= 0) return v;
   const desde = num(d?.desdeMes) || 1, hasta = num(d?.hastaMes) || 12;
-  const { mes } = mensContexto;
+  const { mes, anio } = mensContexto;
+  // 1-ene-2027: si ya no sale porque la venta planeada de su activo la pagó (lib/lecturaDelAnio.js), no se repone.
+  if (mes != null && anio && mes > ultimoMesPorFin(d, anio)) return 0;
   return mes >= desde && mes <= hasta ? cuota : 0;
 };
 // 13-nov-2026 (Santiago: "si uno paga a capital pues eso es ahorro, ¿no?").
@@ -295,7 +297,11 @@ export function calcularBase(d = {}, opts = {}) {
   // cobra cuota ni suma saldo; Mi futuro la agrega el año en que empieza.
   // 30-dic-2026: y después del año en que se terminó de pagar (hastaAnio, lib/deudaPagada.js) tampoco. Sin este filtro, el
   // respaldo de vigencia de cuotaDeuda volvía a cobrar la cuota de enero al mes del pago en cada año siguiente.
-  const deudas = (d.deudas || d.deu || []).filter(visible).filter((x) => !fueraDeAnios(x, aMed));
+  // 1-ene-2027: una deuda que la venta planeada de su activo paga (`_seVende`) deja de cobrar cuota desde esa venta, pero su
+  // saldo sigue en el balance mientras el activo siga en Patrimonio: si se sacara, el patrimonio neto saltaría (y volvería a
+  // saltar al cambiar de año). Por eso aquí el filtro de años no mira la venta; la cuota sí (cuotaDeuda → el motor).
+  const sinVentaPlaneada = (x) => (x && x._seVende ? { ...x, _seVende: undefined } : x);
+  const deudas = (d.deudas || d.deu || []).filter(visible).filter((x) => !fueraDeAnios(sinVentaPlaneada(x), aMed));
   const inv = (d.inv || []).filter(visible);
 
   // Lo que el ojo de las listas dejó fuera. No se suma (ocultar es una

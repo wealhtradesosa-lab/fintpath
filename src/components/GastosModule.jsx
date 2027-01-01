@@ -32,7 +32,7 @@ import TemplateSelector, { detectarTemplate } from "./TemplateSelector";
 import TablaMensual from "./TablaMensual";
 import PagoGuiado, { patchDeGuiado, totalAnualDe } from "./PagoGuiado";
 import { aplicarFinanciado, deudasParaFinanciar } from "../lib/financiado.js";
-import { getMesActual, togglePagado, getFrecuencia, estaPagadoEnAño, factorDeFrecuencia, labelVigenciaBadge, totalAnualItem, getMontosMensuales, promedioMesActivo } from "../lib/flowHelpers.js";
+import { getMesActual, togglePagado, getFrecuencia, estaPagadoEnAño, factorDeFrecuencia, labelVigenciaBadge, ultimoMesPorFin, totalAnualItem, getMontosMensuales, promedioMesActivo } from "../lib/flowHelpers.js";
 import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 import { getFiscalWarnings } from "../lib/normalize.js";
 import PreguntaActivo from "./PreguntaActivo.jsx";
@@ -336,6 +336,8 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
   // esta lista el promedio mensual es SIEMPRE el total del año ÷ 12, esté pagado o no: la fila decía
   // el valor anual completo como "promedio" y el encabezado excluía lo pagado. (El motor no cambia.)
   const promLista = (g) => (totalAnualItem(g) || 0) / 12;
+  // 1-ene-2027: un pago que no es mensual y cuya fecha de fin llega antes del mes en que se paga: este año ya no sale.
+  const yaNoEsteAño = (g) => getFrecuencia(g) !== "mensual" && getFrecuencia(g) !== "variable" && ultimoMesPorFin(g, getMesActual().año) < 12 && !(totalAnualItem(g) > 0);
   const [showForm, setShowForm] = useState(false);
   const [editKey, setEditKey] = useState(null); // "cat|idx"
   const [form, setForm] = useState({ cat: "", c: "", m: "", t: "f", freq: "mes", frecuencia: "mensual", mesPago: 1, desdeMes: 1, hastaMes: 12, montosMensuales: new Array(12).fill(0), activoId: "", sinActivo: false, owner: "", fiscalCode: "", causalidad: "", montoModo: "fijo", capital: "", tasa: "", tasaModo: "mensual" });
@@ -873,7 +875,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                       if (!badge) return null;
                       return (
                         <span
-                          title={`${badge.label} — ${badge.sub}`}
+                          title={badge.sub ? `${badge.label} — ${badge.sub}` : badge.label}
                           style={{
                             fontSize: 11,
                             fontWeight: 700,
@@ -884,11 +886,12 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                             letterSpacing: 0.3,
                             display: "inline-flex",
                             alignItems: "center",
+                            flexWrap: "wrap", // 1-ene-2027: en el celular, «termina en junio de 2027» baja a una segunda línea en vez de partir el rango
                             gap: 3,
                           }}
                         >
-                          {badge.emoji} {badge.label}
-                          <span style={{ opacity: 0.7, fontWeight: 500 }}>· {badge.sub}</span>
+                          <span style={{ whiteSpace: "nowrap" }}>{badge.label}</span>
+                          {badge.sub && <span style={{ opacity: 0.7, fontWeight: 500 }}>· {badge.sub}</span>}
                         </span>
                       );
                     })()}
@@ -916,8 +919,10 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                       >
                         {/* 14-nov-2026 (Santiago: "¿por qué sale pendiente si ya fue pagado?"). «Pendiente»
                             no decía nada: si el mes ya pasó se pregunta; si no ha llegado, se dice cuándo sale. */}
+                        {/* 1-ene-2027: si su fecha de fin es antes del mes en que se paga, este año ya no sale. */}
                         {estaPagadoEnAño(item, añoActual)
                           ? `Pagado ${añoActual}`
+                          : yaNoEsteAño(item) ? "Este año ya no sale"
                           : (getFrecuencia(item) === "anual" && Number(item.mesPago || 1) < _mesHoy)
                             ? "¿Ya lo pagaste? Toca para marcarlo"
                             : getFrecuencia(item) === "anual"
@@ -967,7 +972,8 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                   const hoy = montoDelMes(item, _añoHoy, _mesHoy) + exMes, prom = promLista(item);
                   const distinto = false; // el % vs promedio no aporta en un gasto anual y confundía
                   const fq = getFrecuencia(item), mp = Number(item.mesPago) || 1;
-                  const cuando = fq === "anual" ? (mp < _mesHoy ? `salió en ${_MESES_L[mp - 1]}` : `sale en ${_MESES_L[mp - 1]}`)
+                  const cuando = yaNoEsteAño(item) ? "este año ya no sale"
+                    : fq === "anual" ? (mp < _mesHoy ? `salió en ${_MESES_L[mp - 1]}` : `sale en ${_MESES_L[mp - 1]}`)
                     : item.prepago && Number(item.prepago.año) === _añoHoy ? "pagado por adelantado"
                     : item.soloExtras ? (() => { const ms = []; for (let k = 1; k <= 12; k++) if (extrasMes(item, k) > 0) ms.push(k); const fut = ms.find((k) => k > _mesHoy); return fut ? `sale en ${_MESES_L[fut - 1]}` : ms.length ? `salió en ${_MESES_L[ms[ms.length - 1] - 1]}` : "no sale este año"; })()
                     : "no sale este mes";
@@ -991,7 +997,7 @@ export default function GastosModule({ gastos, onUpdate, fmt, onImport, owners, 
                   {/* Subtítulo con total anual solo si NO es mensual todo el año */}
                   {(() => {
                     const badge = labelVigenciaBadge(item);
-                    if (!badge) return null; // mensual todo año: no hace falta
+                    if (!badge || badge.soloFin) return null; // mensual todo año: no hace falta
                     const total = totalAnualItem(item);
                     return (
                       <div style={{ fontSize: 11, color: T.txt3, fontWeight: 500, marginTop: 2 }}>
