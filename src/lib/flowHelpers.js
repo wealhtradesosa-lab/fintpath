@@ -225,12 +225,18 @@ const MESES_LARGOS = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio",
  * @returns {{ texto: string, estado: "termino" | "esteAño" | "despues" } | null} null si no tiene fecha de fin
  */
 export function textoFechaFin(item, año = getMesActual().año) {
-  const fa = Math.round(Number(item && item.finAnio)) || 0;
-  if (!(fa > 0)) return null;
-  const fm = Math.round(Number(item.finMes)), mes = fm >= 1 && fm <= 12 ? fm : 12;
-  const cuando = `${MESES_LARGOS[mes]} de ${fa}`;
-  if (fa < año) return { texto: `terminó en ${cuando}`, estado: "termino" };
-  return { texto: `termina en ${cuando}`, estado: fa === año ? "esteAño" : "despues" };
+  const f = finDe(item);
+  if (!f) return null;
+  const estado = f.anio < año ? "termino" : f.anio === año ? "esteAño" : "despues";
+  if (f.causa === "fin") return { texto: `${estado === "termino" ? "terminó" : "termina"} en ${MESES_LARGOS[f.mes]} de ${f.anio}`, estado, causa: "fin" };
+  // La venta planeada de su activo, con el nombre del activo para que se sepa qué es lo que se vende. Sin tiempo verbal
+  // («venta de… en agosto»): vale antes y después de esa fecha, y no afirma que ya pasó algo que la persona no ha dicho.
+  const v = f.venta, vAnio = Math.round(Number(v.anio)), vMes = Math.min(12, Math.max(1, Math.round(Number(v.mes)) || 1));
+  const nombre = String(v.activo || "su activo"), corto = nombre.length > 28 ? nombre.slice(0, 27).trimEnd() + "…" : nombre;
+  const cuando = v.sinMes ? `${vAnio}, sin mes` : `${MESES_LARGOS[vMes]} de ${vAnio}`;
+  const texto = v.paga ? `se paga ${v.tipo === "vence" ? "con el vencimiento de" : "con la venta de"} ${corto} en ${cuando}`
+    : `${v.tipo === "vence" ? "vencimiento" : "venta"} de ${corto} en ${cuando}`;
+  return { texto, estado, causa: "venta", ventaAnio: vAnio, sinMes: !!v.sinMes };
 }
 
 export function labelVigenciaBadge(item) {
@@ -242,7 +248,8 @@ export function labelVigenciaBadge(item) {
   // único que hay que decir es cuándo termina; las listas no le agregan el total del año.
   const fin = textoFechaFin(item, hoy.año);
   const Fin = fin ? fin.texto.charAt(0).toUpperCase() + fin.texto.slice(1) : "";
-  if (fin && fin.estado === "termino") return { emoji: "", label: Fin, sub: "ya no cuenta", color: "#94a3b8" };
+  // Terminó antes de este año: ya no cuenta. Si es por una venta de enero de este año, «este año no cuenta».
+  if (fin && fin.estado === "termino") return { emoji: "", label: Fin, sub: fin.causa === "venta" && fin.ventaAnio === hoy.año ? "este año no cuenta" : "ya no cuenta", color: "#94a3b8" };
   const ultimo = ultimoMesPorFin(item, hoy.año);
   const conFin = (b) => (fin ? { ...b, sub: [b.sub, fin.texto].filter(Boolean).join(" · ") } : b);
   const freq = getFrecuencia(item);
@@ -346,12 +353,42 @@ export function fueraDeAnios(item, año) {
  * Devuelve el último mes de `año` en que el item cuenta: 12 si no termina ese año, 0 si terminó antes, o su mes de fin.
  */
 export function ultimoMesPorFin(item, año) {
+  const f = finDe(item);
+  if (!f) return 12;
+  if (año > f.anio) return 0;
+  if (año < f.anio) return 12;
+  return f.mes;
+}
+const finEscrito = (item) => {
   const fa = Math.round(Number(item && item.finAnio)) || 0;
-  if (!(fa > 0)) return 12;
-  if (año > fa) return 0;
-  if (año < fa) return 12;
-  const fm = Math.round(Number(item && item.finMes));
-  return fm >= 1 && fm <= 12 ? fm : 12;
+  if (!(fa > 0)) return null;
+  const fm = Math.round(Number(item.finMes));
+  return { anio: fa, mes: fm >= 1 && fm <= 12 ? fm : 12 };
+};
+/**
+ * 1-ene-2027 (Santiago: «si [un activo] puse que se venda en agosto, ¿por qué no se ve que pare de generar ingreso en
+ * agosto?… esto aquí es más a lo que viene»). La venta (o el vencimiento) que la persona escribió en Patrimonio termina lo que
+ * está conectado a ese activo: su renta, sus gastos y la cuota de la deuda que esa venta paga. No se guarda en cada renglón:
+ * lib/ventaPlaneada.js lo anota solo al leer (`_seVende`: { activo, tipo, anio, mes, sinMes, paga }) para las pantallas del
+ * año en curso. Los escenarios («Año entrante», «Próximos 10 años») reciben los datos sin esa marca: ahí la venta la decide
+ * el escenario, que puede cambiarla o quitarla.
+ * El último mes que cuenta es el anterior a la venta (lo mismo que hace «Año entrante»: desde el mes de la venta no cuenta).
+ */
+const finPorVentaPlaneada = (item) => {
+  const v = item && item._seVende, a = Math.round(Number(v && v.anio)) || 0;
+  if (!(a > 0)) return null;
+  const m = Math.min(12, Math.max(1, Math.round(Number(v.mes)) || 1));
+  return m > 1 ? { anio: a, mes: m - 1 } : { anio: a - 1, mes: 12 };
+};
+/**
+ * Lo que termina un renglón, lo que llegue primero: su fecha de fin escrita o la venta planeada de su activo.
+ * @returns {{ anio: number, mes: number, causa: "fin" | "venta", venta?: object } | null} `mes`: el último mes que cuenta
+ */
+export function finDe(item) {
+  const a = finEscrito(item), b = finPorVentaPlaneada(item);
+  if (!a && !b) return null;
+  if (a && (!b || a.anio < b.anio || (a.anio === b.anio && a.mes <= b.mes))) return { ...a, causa: "fin" };
+  return { ...b, causa: "venta", venta: item._seVende };
 }
 export const empiezaDespues = (item, año = getMesActual().año) => (Number(item && item.desdeAnio) || 0) > año;
 

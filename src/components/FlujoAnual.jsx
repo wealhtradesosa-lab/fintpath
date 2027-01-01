@@ -23,6 +23,7 @@ import { fmtNumEs, fmtPctEs, fmtVolatilidadTextoEs, fmtPlataEs } from "../lib/fo
 import { tx, esUS, esEN, plata, plataCorta, pct as pctR, num as numR, nombreMes } from "../lib/region.js";
 import { nombreCategoria } from "../lib/infografia.js";
 import { useState, useMemo } from "react";
+import VentasDelAnio from "./VentasDelAnio.jsx";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   CartesianGrid, Legend, Line, ComposedChart, ReferenceLine,
@@ -472,6 +473,9 @@ export default function FlujoAnual({ user, trm = 4200, isEN = false }) {
           </div>
         }
       />
+
+      {/* 1-ene-2027: lo que Patrimonio dice que vendes (o vence) este año, con su cuenta. */}
+      <VentasDelAnio user={user} año={año} fm={fm} tokens={T} />
 
       {/* ═══ HIGHLIGHTS DEL AÑO — 4 cards ═══ */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginBottom: 20 }}>

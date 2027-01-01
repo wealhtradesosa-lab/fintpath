@@ -95,7 +95,7 @@ describe("cada renglón dice su periodo", () => {
   it("si terminó en un año anterior, lo dice y ya no cuenta", () => {
     const viejo = { mensual: 5e6, frecuencia: "mensual", finAnio: 2026, finMes: 10 };
     expect(chip(viejo)).toBe("Terminó en octubre de 2026 · ya no cuenta");
-    expect(textoFechaFin(viejo, 2027)).toEqual({ texto: "terminó en octubre de 2026", estado: "termino" });
+    expect(textoFechaFin(viejo, 2027)).toEqual({ texto: "terminó en octubre de 2026", estado: "termino", causa: "fin" });
     expect(textoFechaFin({ mensual: 1 }, 2027)).toBeNull();
   });
   it("con las otras frecuencias también dice cuándo termina", () => {

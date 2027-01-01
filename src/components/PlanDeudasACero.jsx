@@ -1,3 +1,4 @@
+import NotaDeudaConVenta from "./NotaDeudaConVenta.jsx";
 import { useEffect, useMemo, useState } from "react";
 import NumberInput from "./NumberInput";
 import Disclaimer from "./Disclaimer";
@@ -112,6 +113,7 @@ export default function PlanDeudasACero({
           <div style={{ fontSize: 12, color: T.txt3, marginTop: 4, maxWidth: 560, lineHeight: 1.45 }}>
             {tx("Con las cuotas que pagas hoy, y qué cambia si abonas algo extra cada mes. Cuando terminas una deuda, su cuota pasa a la siguiente.", "With the payments you make today, and what changes if you pay a little extra each month. When you finish one debt, its payment rolls into the next.")}
           </div>
+          <NotaDeudaConVenta deudas={deudas} style={{ marginTop: 6, maxWidth: 560 }} />
         </div>
 
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>

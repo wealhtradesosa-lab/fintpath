@@ -7,6 +7,7 @@
 // saldo), que ya vivían en la tarjeta anterior.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import NotaDeudaConVenta from "../NotaDeudaConVenta.jsx";
 import { planDeudas, corto } from "../../lib/infografia.js";
 import { C, tarjeta, titulo, subtitulo, cifra, CSS_INFOGRAFIA } from "./estilos.js";
 import { tx, localeTexto, localeCifras, esUS } from "../../lib/region.js";
@@ -40,6 +41,7 @@ export default function LineaDeudas({ deudas, trm, fm }) {
         <div>
           <h3 style={titulo}>{tx("¿Cuándo quedas libre de deudas?", "When will you be debt-free?")}</h3>
           <div style={subtitulo}>{tx("Pagando las cuotas de hoy. Cada crédito que termina te devuelve su cuota.", "Paying today's amounts. Each loan you finish frees up its payment.")}</div>
+          <NotaDeudaConVenta deudas={deudas} style={{ marginTop: 6 }} />
         </div>
         <div style={{ textAlign: "right" }}>
           <div style={{ fontSize: 12, color: C.txt2 }}>{tx("Libre de deudas", "Debt-free")}</div>
