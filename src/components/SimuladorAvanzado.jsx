@@ -18,7 +18,7 @@ import { extrasCajaDelMes } from "../lib/gastosExtra.js";
 import { extrasIngresoDelMes } from "../lib/ingresosExtra.js";
 import ProyeccionPatrimonio from "./ProyeccionPatrimonio";
 import CtaUnaAccion from "./CtaUnaAccion";
-import { montoPromedioMensual, montoDelMes, MESES, getMesActual, getFrecuencia, getMonto, getMontosMensuales, estaPagadoEnAño, FRECUENCIAS, getRangoMeses, rangoEfectivo, totalAnualItem } from "../lib/flowHelpers.js";
+import { montoPromedioMensual, montoDelMes, MESES, getMesActual, getFrecuencia, getMonto, getMontosMensuales, estaPagadoEnAño, FRECUENCIAS, getRangoMeses, rangoEfectivo, totalAnualItem, ultimoMesPorFin, textoFechaFin } from "../lib/flowHelpers.js";
 import PageHeader from "./PageHeader";
 import { ChartGradients, ChartTooltip, axisProps, gridProps, CHART } from "../lib/chartTheme.jsx";
 import { TRM_PROVISIONAL, trmUsable } from "../lib/trm.js";
@@ -85,6 +85,9 @@ const fraccionAñoDeuda = (d) => {
 // Parado en un mes ANTERIOR, el pago aún no existía → "paga en X", no "pagado".
 // Parado DESPUÉS del mesPago → ahí sí "pagado".
 const razonMonto0 = (item, año, mes) => {
+  // 1-ene-2027: si tiene fecha de fin y ese mes ya pasó, esa es la razón (antes el renglón quedaba en $0 sin decir por qué).
+  const fin = textoFechaFin(item, año);
+  if (fin && mes > ultimoMesPorFin(item, año)) return fin.texto;
   const freq = getFrecuencia(item);
   const desde = Number(item?.desdeMes) || 1;
   const hasta = Number(item?.hastaMes) || 12;

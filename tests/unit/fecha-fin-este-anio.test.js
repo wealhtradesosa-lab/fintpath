@@ -2,7 +2,7 @@
 // moverla»). La fecha de fin de un ingreso o un gasto vale también en el año en curso. Datos inventados.
 import { describe, it, expect, vi } from "vitest";
 vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2027-03-15T12:00:00")); });
-import { montoDelMes, totalAnualItem, montoPromedioMensual, ultimoMesPorFin, fueraDeAnios, rangoEfectivo, mesesActivosDelAño, sumasPorMesDelAño } from "../../src/lib/flowHelpers.js";
+import { montoDelMes, totalAnualItem, montoPromedioMensual, ultimoMesPorFin, fueraDeAnios, rangoEfectivo, mesesActivosDelAño, sumasPorMesDelAño, labelVigenciaBadge, textoFechaFin, promedioMesActivo, mesesVaciosFuturos } from "../../src/lib/flowHelpers.js";
 
 const meses = (item, año = 2027) => Array.from({ length: 12 }, (_, k) => montoDelMes(item, año, k + 1));
 
@@ -59,5 +59,54 @@ describe("la fecha de fin vale en el año en curso", () => {
     const lista = [{ mensual: 1e6, frecuencia: "mensual" }, { mensual: 2e6, frecuencia: "mensual", finAnio: 2027, finMes: 2 }];
     const s = sumasPorMesDelAño(lista, 2027);
     expect(s.slice(0, 4)).toEqual([3e6, 3e6, 1e6, 1e6]);
+  });
+});
+
+// 1-ene-2027 (Santiago, con captura de Ingresos: «puse que [un ingreso] deja de recibirse a partir de [un mes], pero no dice nada
+// en el ítem… en cambio [otro] sí muestra de qué mes a qué mes… en unos sí, en otros no»). El renglón decía el periodo
+// solo si estaba escrito «de qué mes a qué mes». Con fecha de fin (mes y año) no decía nada.
+describe("cada renglón dice su periodo", () => {
+  const chip = (item) => { const b = labelVigenciaBadge(item); return b ? [b.label, b.sub].filter(Boolean).join(" · ") : null; };
+  it("un salario con fecha de fin este año dice de qué mes a qué mes y cuándo termina", () => {
+    const salario = { nombre: "Salario", mensual: 8e6, frecuencia: "mensual", finAnio: 2027, finMes: 4 };
+    expect(chip(salario)).toBe("Ene–Abr · termina en abril de 2027");
+    expect(labelVigenciaBadge(salario).soloFin).toBeUndefined();          // la lista le pone debajo su total del año
+    expect(totalAnualItem(salario)).toBe(32e6);
+  });
+  it("igual que lo escrito «de qué mes a qué mes», que sigue diciendo lo mismo de siempre", () => {
+    expect(chip({ nombre: "Cesantías", mensual: 1e6, frecuencia: "mensual", hastaMes: 11 })).toBe("Ene–Nov · 11 meses");
+    expect(chip({ nombre: "Salario", mensual: 8e6, frecuencia: "mensual" })).toBeNull();
+    expect(chip({ c: "Seguro", m: 1e6, frecuencia: "anual", mesPago: 10 })).toBe("Anual · Oct");
+  });
+  it("con las dos cosas escritas manda lo que termine primero", () => {
+    expect(chip({ mensual: 1e6, frecuencia: "mensual", desdeMes: 3, hastaMes: 11, finAnio: 2027, finMes: 6 })).toBe("Mar–Jun · termina en junio de 2027");
+    expect(chip({ mensual: 1e6, frecuencia: "mensual", desdeMes: 3, hastaMes: 5, finAnio: 2027, finMes: 9 })).toBe("Mar–May · termina en septiembre de 2027");
+    // termina antes del mes en que empezaba a contar: este año no cuenta
+    const nunca = { mensual: 1e6, frecuencia: "mensual", desdeMes: 6, finAnio: 2027, finMes: 4 };
+    expect(chip(nunca)).toBe("Termina en abril de 2027 · este año no cuenta");
+    expect(totalAnualItem(nunca)).toBe(0);
+  });
+  it("si termina en un año siguiente, dice cuándo y este año cuenta completo", () => {
+    const b = labelVigenciaBadge({ mensual: 1e6, frecuencia: "mensual", finAnio: 2029, finMes: 3 });
+    expect(b).toMatchObject({ label: "Termina en marzo de 2029", sub: null, soloFin: true });
+    expect(chip({ mensual: 1e6, frecuencia: "mensual", finAnio: 2027, finMes: 12 })).toBe("Termina en diciembre de 2027");
+    expect(chip({ mensual: 1e6, frecuencia: "mensual", hastaMes: 11, finAnio: 2029, finMes: 3 })).toBe("Ene–Nov · termina en marzo de 2029");
+  });
+  it("si terminó en un año anterior, lo dice y ya no cuenta", () => {
+    const viejo = { mensual: 5e6, frecuencia: "mensual", finAnio: 2026, finMes: 10 };
+    expect(chip(viejo)).toBe("Terminó en octubre de 2026 · ya no cuenta");
+    expect(textoFechaFin(viejo, 2027)).toEqual({ texto: "terminó en octubre de 2026", estado: "termino" });
+    expect(textoFechaFin({ mensual: 1 }, 2027)).toBeNull();
+  });
+  it("con las otras frecuencias también dice cuándo termina", () => {
+    expect(chip({ c: "Seguro", m: 1e6, frecuencia: "anual", mesPago: 10, finAnio: 2027, finMes: 6 })).toBe("Anual · Oct · termina en junio de 2027");
+    const comisiones = { nombre: "Comisiones", frecuencia: "variable", montosMensuales: [1e6, 0, 2e6, 0, 0, 3e6, 4e6, 0, 0, 0, 0, 5e6], finAnio: 2027, finMes: 6 };
+    // hoy es marzo: enero y marzo son reales; junio tiene monto; abril y mayo están vacíos y van en $0. Julio en adelante ya no existe.
+    expect(chip(comisiones)).toBe("Var. Ene–Jun · 3 real · 2 proy. · termina en junio de 2027");
+    expect(mesesVaciosFuturos(comisiones)).toBe(2);
+    expect(promedioMesActivo(comisiones)).toBeCloseTo(6e6 / 5, 6);       // enero, marzo, junio y los dos meses vacíos que faltan
+  });
+  it("lo que empieza en un año futuro sigue diciéndolo primero", () => {
+    expect(chip({ mensual: 1e6, frecuencia: "mensual", desdeAnio: 2028, finAnio: 2029, finMes: 3 })).toBe("Empieza en 2028 · hoy no cuenta");
   });
 });

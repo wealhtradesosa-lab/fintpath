@@ -216,15 +216,40 @@ export const esMesFuturo = (año, mes) => {
 // Genera un label visual + color para mostrar la vigencia/frecuencia en la
 // tabla de items. Devuelve null si es el caso default (mensual todo el año).
 // Uso: en Ingresos/Gastos tabla, mostrar chip junto al nombre del item.
+const MESES_LARGOS = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+/**
+ * 1-ene-2027 (Santiago, con captura de Ingresos: «puse que [un ingreso] deja de recibirse a partir de [un mes], pero no dice
+ * nada en el ítem… en cambio [otro] sí muestra de qué mes a qué mes… en unos sí, en otros no»). «Hasta cuándo va» se
+ * guarda de dos maneras: de qué mes a qué mes dentro del año (desdeMes/hastaMes) o con fecha de fin, mes y año
+ * (finAnio/finMes, «¿tiene fecha de fin?»). El renglón solo decía la primera. Esto es la segunda, en palabras.
+ * @returns {{ texto: string, estado: "termino" | "esteAño" | "despues" } | null} null si no tiene fecha de fin
+ */
+export function textoFechaFin(item, año = getMesActual().año) {
+  const fa = Math.round(Number(item && item.finAnio)) || 0;
+  if (!(fa > 0)) return null;
+  const fm = Math.round(Number(item.finMes)), mes = fm >= 1 && fm <= 12 ? fm : 12;
+  const cuando = `${MESES_LARGOS[mes]} de ${fa}`;
+  if (fa < año) return { texto: `terminó en ${cuando}`, estado: "termino" };
+  return { texto: `termina en ${cuando}`, estado: fa === año ? "esteAño" : "despues" };
+}
+
 export function labelVigenciaBadge(item) {
+  const hoy = getMesActual();
   // 6-dic-2026: lo que empieza en un año futuro lo dice primero (hoy no cuenta).
   const dA = Number(item && item.desdeAnio) || 0;
-  if (dA > getMesActual().año) return { emoji: "", label: `Empieza en ${dA}`, sub: "hoy no cuenta", color: "#f59e0b" };
+  if (dA > hoy.año) return { emoji: "", label: `Empieza en ${dA}`, sub: "hoy no cuenta", color: "#f59e0b" };
+  // 1-ene-2027: la fecha de fin también se dice. `soloFin`: el periodo de este año es el de siempre (enero a diciembre) y lo
+  // único que hay que decir es cuándo termina; las listas no le agregan el total del año.
+  const fin = textoFechaFin(item, hoy.año);
+  const Fin = fin ? fin.texto.charAt(0).toUpperCase() + fin.texto.slice(1) : "";
+  if (fin && fin.estado === "termino") return { emoji: "", label: Fin, sub: "ya no cuenta", color: "#94a3b8" };
+  const ultimo = ultimoMesPorFin(item, hoy.año);
+  const conFin = (b) => (fin ? { ...b, sub: [b.sub, fin.texto].filter(Boolean).join(" · ") } : b);
   const freq = getFrecuencia(item);
   const MESES_CORTOS = ["", "Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
   if (freq === "variable") {
-    const { desde, hasta } = getRangoMeses(item);
+    const rango = getRangoMeses(item), desde = rango.desde, hasta = Math.min(rango.hasta, ultimo);
     const vigenciaLimitada = desde !== 1 || hasta !== 12;
     const montos = getMontosMensuales(item);
     // Meses reales EN vigencia
@@ -240,36 +265,38 @@ export function labelVigenciaBadge(item) {
       return c;
     }, 0);
     // Si tiene vigencia limitada, mostrar rango en el label
-    if (vigenciaLimitada) {
-      return {
+    if (vigenciaLimitada && hasta >= desde) {
+      return conFin({
         emoji: "",
         label: `Var. ${MESES_CORTOS[desde]}–${MESES_CORTOS[hasta]}`,
         sub: proyectados > 0
           ? `${reales} real · ${proyectados} proy.`
           : `${reales} ${reales === 1 ? "mes" : "meses"}`,
         color: "#94a3b8",
-      };
+      });
     }
-    return {
+    return conFin({
       emoji: "",
       label: "Variable",
       sub: proyectados > 0
         ? `${reales} real · ${proyectados} proy.`
         : `${reales} ${reales === 1 ? "mes" : "meses"}`,
       color: "#94a3b8",
-    };
+    });
   }
 
   if (freq === "mensual") {
-    const { desde, hasta } = getRangoMeses(item);
-    // Mensual todo el año: no mostrar chip (es el caso default)
-    if (desde === 1 && hasta === 12) return null;
-    // Mensual con vigencia limitada
+    const rango = getRangoMeses(item), desde = rango.desde, hasta = Math.min(rango.hasta, ultimo);
+    // Mensual todo el año: no mostrar chip (es el caso default), salvo que tenga fecha de fin: se dice cuándo termina.
+    if (desde === 1 && hasta === 12) return fin ? { emoji: "", label: Fin, sub: null, color: "#94a3b8", soloFin: true } : null;
+    // Termina antes del mes en que empezaba a contar este año: este año no cuenta.
+    if (hasta < desde) return { emoji: "", label: fin ? Fin : `${MESES_CORTOS[desde]}–${MESES_CORTOS[rango.hasta]}`, sub: "este año no cuenta", color: "#94a3b8" };
+    // Mensual con vigencia limitada, o que termina este año: de qué mes a qué mes, y si termina, cuándo.
     const nMeses = hasta - desde + 1;
     return {
       emoji: "",
       label: `${MESES_CORTOS[desde]}–${MESES_CORTOS[hasta]}`,
-      sub: `${nMeses} ${nMeses === 1 ? "mes" : "meses"}`,
+      sub: fin ? fin.texto : `${nMeses} ${nMeses === 1 ? "mes" : "meses"}`,
       color: "#3b82f6",
     };
   }
@@ -279,16 +306,16 @@ export function labelVigenciaBadge(item) {
   const mesNombre = item?.mesSupuesto ? null : (MESES_CORTOS[mesPago] || "Ene");
 
   if (freq === "anual") {
-    return { emoji: "", label: "Anual", sub: mesNombre, color: "#3b82f6" };
+    return conFin({ emoji: "", label: "Anual", sub: mesNombre, color: "#3b82f6" });
   }
   if (freq === "unico") {
-    return { emoji: "", label: "Único", sub: mesNombre, color: "#f59e0b" };
+    return conFin({ emoji: "", label: "Único", sub: mesNombre, color: "#f59e0b" });
   }
   if (freq === "semestral") {
-    return { emoji: "", label: "Semestral", sub: mesNombre ? `desde ${mesNombre}` : null, color: "#94a3b8" };
+    return conFin({ emoji: "", label: "Semestral", sub: mesNombre ? `desde ${mesNombre}` : null, color: "#94a3b8" });
   }
   if (freq === "trimestral") {
-    return { emoji: "", label: "Trimestral", sub: mesNombre ? `desde ${mesNombre}` : null, color: "#94a3b8" };
+    return conFin({ emoji: "", label: "Trimestral", sub: mesNombre ? `desde ${mesNombre}` : null, color: "#94a3b8" });
   }
   return null;
 }
@@ -317,7 +344,6 @@ export function fueraDeAnios(item, año) {
  * también en el año en curso: antes solo la leían las proyecciones, y en «Este año» algo que terminaba en octubre seguía
  * contando hasta diciembre (y al año siguiente volvía a contar completo).
  * Devuelve el último mes de `año` en que el item cuenta: 12 si no termina ese año, 0 si terminó antes, o su mes de fin.
- * Es también como se apagan la renta y los gastos de un activo cuando se confirma su venta (lib/yaLoVendi.js).
  */
 export function ultimoMesPorFin(item, año) {
   const fa = Math.round(Number(item && item.finAnio)) || 0;
@@ -738,8 +764,9 @@ export function promedioMesActivo(item) {
   const freq = getFrecuencia(item);
   if (freq !== "variable") return getMonto(item);
   const montos = getMontosMensuales(item);
-  const { desde, hasta } = getRangoMeses(item);
   const { año } = getMesActual();
+  // 1-ene-2027: los meses después de su fecha de fin no son meses activos.
+  const rango = getRangoMeses(item), desde = rango.desde, hasta = Math.min(rango.hasta, ultimoMesPorFin(item, año));
   let n = 0;
   montos.forEach((v, idx) => {
     const mes = idx + 1;
@@ -755,9 +782,10 @@ export function promedioMesActivo(item) {
 // proyecciones (antes se rellenaban solos con un promedio inventado).
 export function mesesVaciosFuturos(item) {
   if (getFrecuencia(item) !== "variable") return 0;
-  const { desde, hasta } = getRangoMeses(item);
   const montos = getMontosMensuales(item);
   const { año } = getMesActual();
+  // 1-ene-2027: después de su fecha de fin no hay meses «sin monto»: ya terminó.
+  const rango = getRangoMeses(item), desde = rango.desde, hasta = Math.min(rango.hasta, ultimoMesPorFin(item, año));
   let n = 0;
   montos.forEach((v, idx) => {
     const mes = idx + 1;
