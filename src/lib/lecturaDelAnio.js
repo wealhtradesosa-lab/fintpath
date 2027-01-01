@@ -36,6 +36,7 @@ import { claseDeActivo } from "./taxonomiaActivos.js";
 import { esUS } from "./region.js";
 import { TRM_PROVISIONAL, trmUsable } from "./trm.js";
 import { TARIFA_GO } from "./normaGananciaOcasional.js";
+import { anioEnQueSePago } from "./deudaPagada.js";
 
 const num = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const aBase = (moneda, trm) => {
@@ -104,8 +105,12 @@ export function ventasPlaneadas(user = {}) {
     // El precio estimado se escribe en la moneda base. Lo que vence devuelve su valor. Del efectivo no sale más de lo que hay.
     const escrito = !vence && num(a.ventaPrecio) > 0 ? num(a.ventaPrecio) : valorHoy;
     const precio = liquidez && valorHoy > 0 ? Math.min(escrito, valorHoy) : escrito;
-    const conectadas = deudas.map((d, i) => ({ d, i })).filter(({ d }) => d && (d.la || d.link) === a.id && d.sim !== false && d.pagada !== true && num(d.mt) > 0)
-      .map(({ d, i }) => ({ key: claves[i], k: i, id: d.id, nombre: d.n || d.nombre || "Deuda", saldoHoy: num(d.mt) * aBase(d.moneda, trm) }));
+    // La deuda del activo que la venta paga: la que todavía se debe y, también, la que en Deudas ya quedó marcada como
+    // pagada ese mismo año en el mes de la venta o después (con el saldo que tenía al pagarla). Esa plata salió de la venta:
+    // si al marcarla dejara de contarse, el capital disponible subiría solo (revisión independiente del PR 278).
+    const laPagoLaVenta = (d) => d.pagada === true && anioEnQueSePago(d) === anio && Math.round(num(d.pagadaMes)) >= mes && num(d.saldoAlPagar) > 0;
+    const conectadas = deudas.map((d, i) => ({ d, i })).filter(({ d }) => d && (d.la || d.link) === a.id && d.sim !== false && ((d.pagada !== true && num(d.mt) > 0) || laPagoLaVenta(d)))
+      .map(({ d, i }) => ({ key: claves[i], k: i, id: d.id, nombre: d.n || d.nombre || "Deuda", saldoHoy: num(d.pagada === true ? d.saldoAlPagar : d.mt) * aBase(d.moneda, trm), ...(d.pagada === true ? { yaMarcada: true } : {}) }));
     // El impuesto por vender (ganancia ocasional), con la misma cuenta de «Año entrante» (ventaEnAnio.activosDelAnio): el
     // costo fiscal escrito en Patrimonio manda; si no hay, el valor de compra. Lo que vence o es efectivo no lo paga aquí.
     const costo = (num(a.costoFiscal) > 0 ? num(a.costoFiscal) : num(a.vc)) * k;
@@ -127,7 +132,10 @@ export function ventasPlaneadas(user = {}) {
     return delAnio[anio];
   };
   const antes = aniosConUsos(user);
-  const abonosPara = (anio) => [...antes.filter((y) => y < anio).flatMap((y) => decididos(y).map((u) => ({ ...u, mes: 0 }))), ...decididos(anio)];
+  // «Pagarla completa» (`todo`) paga lo que la deuda deba ese día, no el monto que tenía cuando se decidió: para la venta,
+  // esa deuda queda pagada antes (monto sin tope).
+  const sinTope = (u) => (u && u.tipo === "deuda" && u.todo ? { ...u, monto: 1e15 } : u);
+  const abonosPara = (anio) => [...antes.filter((y) => y < anio).flatMap((y) => decididos(y).map((u) => ({ ...sinTope(u), mes: 0 }))), ...decididos(anio).map(sinTope)];
   return crudas.map(({ conectadas, ...v }) => {
     const cuenta = cuentaDeVenta(conectadas, v.precio, v.mes, abonosPara(v.anio));
     return { ...v, deudas: cuenta.deudas, pagoDeudas: cuenta.pagoDeudas, disponible: cuenta.disponible };
@@ -137,6 +145,25 @@ export function ventasPlaneadas(user = {}) {
 // ─── El capital de las ventas de un año ─────────────────────────────────────
 /** Una venta de Patrimonio con la forma que usa el motor de «Año entrante» (lib/ventaEnAnio.js). */
 const comoVentaDelMotor = (v) => ({ ...v, id: v.activoId, estado: v.tipo, ligados: [] });
+
+/**
+ * «Pagarla completa» (`todo`): el monto de esa decisión es lo que la deuda deba ese día (lo que falta después de los abonos
+ * anteriores), no el que tenía cuando se decidió. Así una deuda en dólares sigue quedando pagada cuando cambia la TRM, y una
+ * deuda cuyo saldo se actualizó no se paga de más ni de menos. Con saldo desconocido se deja el monto guardado.
+ */
+function conPagoCompleto(lista, saldos, primerMes) {
+  if (!lista.some((x) => x.tipo === "deuda" && x.todo)) return lista;
+  const orden = lista.map((x, i) => ({ x, i, mes: Math.min(12, Math.max(primerMes, Math.round(num(x.mes)) || primerMes)) })).sort((a, b) => a.mes - b.mes || a.i - b.i);
+  const abonado = {}, monto = new Map();
+  orden.forEach(({ x }) => {
+    if (x.tipo !== "deuda" || !x.ref || !(num(saldos[x.ref]) > 0)) return;
+    const falta = Math.max(0, num(saldos[x.ref]) - (abonado[x.ref] || 0));
+    const m = x.todo ? falta : Math.max(0, num(x.monto));
+    if (x.todo) monto.set(x.id, m);
+    abonado[x.ref] = (abonado[x.ref] || 0) + m;
+  });
+  return lista.map((x) => (monto.has(x.id) ? { ...x, monto: monto.get(x.id) } : x));
+}
 
 /**
  * El capital de las ventas de un año y lo que decidiste hacer con él: lo mismo que el paso «Tu capital» de un plan de
@@ -152,30 +179,53 @@ const comoVentaDelMotor = (v) => ({ ...v, id: v.activoId, estado: v.tipo, ligado
  *   sinEfecto: object[],       // guardadas que hoy no cuentan (no hay venta ese año, la deuda ya no está, el activo ya se vendió…)
  *   cap: { disponible: number, usado: number, porUsar: number },
  *   primerMes: number,         // el mes de la primera venta: antes no hay capital
- *   deudasParaPagar: Array<{ key: string, nombre: string, saldo: number }>,
+ *   deudasParaPagar: Array<{ key: string, nombre: string, saldo: number, yaAbonado?: Array<{ mes: number, monto: number }> }>,
+ *                              // `yaAbonado`: los abonos que ya registraste en Deudas ese año (salen del mes, no del capital)
  *   siguen: Array<{ id, nombre: string, yaAnotado?: Array<{ mes: number, monto: number }> }>,   // los activos que sigues
  *                              // teniendo (a los que puedes invertirles); `yaAnotado`: lo que Patrimonio ya dice que le inviertes ese año
+ *   idsActivos: string[],      // los activos que hay en Patrimonio (para decir por qué una decisión no cuenta)
  * }}
  */
 export function capitalDelAnio(user = {}, año, plan = null) {
   const Y = Math.round(num(año)), u = user || {};
   const todas = plan || u._ventasPlan || ventasPlaneadas(u);
   const ventas = todas.filter((v) => v.anio === Y).sort((a, b) => a.mes - b.mes).map(comoVentaDelMotor);
+  const primerMes = ventas.length ? Math.min(...ventas.map((v) => v.mes || 1)) : 1;
   const guardadas = usosGuardados(u, Y);
-  const deudas = deudasDe(u), claves = clavesDeDeudas(deudas);
+  const deudas = deudasDe(u), claves = clavesDeDeudas(deudas), fx = (d) => aBase(d.moneda, u.trm);
+  // Lo que ya pagaste de cada deuda con el capital de años anteriores (las decisiones que contaron): el saldo escrito en
+  // Deudas no baja solo, así que eso se descuenta aquí. Si no, cada año empezaría otra vez con la deuda entera.
+  const pagadoAntes = {};
+  aniosConUsos(u).filter((y) => y < Y).forEach((y) => capitalDelAnio(u, y, todas).usos.forEach((x) => { if (x.tipo === "deuda" && x.ref) pagadoAntes[x.ref] = (pagadoAntes[x.ref] || 0) + Math.max(0, num(x.monto)); }));
   // Una deuda que la venta de su activo ya pagó en un año anterior no se puede volver a pagar.
-  const pagadasAntes = new Set(todas.filter((v) => v.anio < Y).flatMap((v) => v.deudas.filter((d) => d.pagada).map((d) => d.key)));
+  const pagadasPorVentaAntes = new Set(todas.filter((v) => v.anio < Y).flatMap((v) => v.deudas.filter((d) => d.pagada).map((d) => d.key)));
+  const falta = (d, key, saldo) => Math.max(0, num(saldo) * fx(d) - (pagadoAntes[key] || 0));
   const vivas = deudas.map((d, k) => ({ d, key: claves[k] }))
-    .filter(({ d, key }) => d && d.sim !== false && d.pagada !== true && num(d.mt) > 0 && !(num(d.desdeAnio) > Y) && !pagadasAntes.has(key))
-    .map(({ d, key }) => ({ key, nombre: d.n || d.nombre || "Deuda", saldo: num(d.mt) * aBase(d.moneda, u.trm) }));
-  const usos = usosDelAnio(ventas, {}, guardadas, Object.fromEntries(vivas.map((d) => [d.key, d.saldo])));
+    .filter(({ d, key }) => d && d.sim !== false && d.pagada !== true && num(d.mt) > 0 && !(num(d.desdeAnio) > Y) && !pagadasPorVentaAntes.has(key) && falta(d, key, d.mt) > 1)
+    .map(({ d, key }) => {
+      // Los abonos que ya registraste en Deudas ese año (lib/abonosDeuda.js) salen del mes a mes, no del capital. El
+      // formulario lo avisa para que el mismo pago no quede contado dos veces.
+      const yaAbonado = (d.abonos || []).filter((x) => x && Math.round(num(x.año)) === Y && num(x.monto) > 0).map((x) => ({ mes: Math.min(12, Math.max(1, Math.round(num(x.mes)) || 1)), monto: num(x.monto) * fx(d) }));
+      return { key, nombre: d.n || d.nombre || "Deuda", saldo: falta(d, key, d.mt), ...(yaAbonado.length ? { yaAbonado } : {}) };
+    });
+  // Una deuda que en Deudas ya quedó marcada como pagada ese mismo año, cuando ya había capital: si decidiste pagarla con tu
+  // capital, esa decisión es la que la pagó y sigue contando (con el saldo que tenía al pagarla). Si al marcarla la decisión
+  // dejara de contar, esa plata volvería a aparecer «por usar» (revisión independiente del PR 278). No se ofrece para pagar.
+  const yaMarcadas = ventas.length ? deudas.map((d, k) => ({ d, key: claves[k] }))
+    .filter(({ d }) => d && d.pagada === true && anioEnQueSePago(d) === Y && Math.round(num(d.pagadaMes)) >= primerMes)
+    .map(({ d, key }) => [key, falta(d, key, d.saldoAlPagar)]) : [];
+  const saldos = { ...Object.fromEntries(yaMarcadas), ...Object.fromEntries(vivas.map((d) => [d.key, d.saldo])) };
+  // Invertirle a un activo que ya no está en Patrimonio no cuenta: el capital vuelve a quedar por usar, y se dice.
+  const idsActivos = (u.inv || []).filter((a) => a && a.id != null).map((a) => String(a.id)), hay = new Set(idsActivos);
+  const vigentes = guardadas.filter((x) => !(x.tipo === "aporta" && x.activoId != null && !hay.has(String(x.activoId))));
+  const usos = usosDelAnio(ventas, {}, conPagoCompleto(vigentes, saldos, primerMes), saldos);
   const cuentan = new Set(usos.map((x) => x.id));
   // A lo que ya se vendió (o se vende este año) no se le invierte: igual que en «Año entrante», solo a lo que sigue.
   const seVan = new Set(todas.filter((v) => v.anio <= Y).map((v) => v.activoId));
   return {
     año: Y, ventas, usos, guardadas, sinEfecto: guardadas.filter((x) => !cuentan.has(x.id)),
     cap: resumenCapital(ventas, usos, {}),
-    primerMes: ventas.length ? Math.min(...ventas.map((v) => v.mes || 1)) : 1,
+    primerMes,
     deudasParaPagar: vivas,
     siguen: (u.inv || []).filter((a) => a && a.id != null && a.sim !== false && !seVan.has(a.id)).map((a) => {
       // Lo que en Patrimonio ya dice que le inviertes ese año, con su mes (inv.aportes, lib/aportesInversion.js): eso sale del
@@ -183,6 +233,7 @@ export function capitalDelAnio(user = {}, año, plan = null) {
       const yaAnotado = (a.aportes || []).filter((x) => x && Math.round(num(x.año)) === Y && num(x.monto) > 0).map((x) => ({ mes: Math.min(12, Math.max(1, Math.round(num(x.mes)) || 1)), monto: num(x.monto) * aBase(a.moneda, u.trm) }));
       return { id: a.id, nombre: a.n || a.nombre || a.name || "Activo", ...(yaAnotado.length ? { yaAnotado } : {}) };
     }),
+    idsActivos,
   };
 }
 
@@ -208,12 +259,13 @@ export function usosAlGuardar(c = {}, lista = []) {
 }
 /**
  * Por qué una decisión guardada hoy no cuenta (las mismas reglas de ventaEnAnio.usosDelAnio, en el mismo orden).
- * @returns {"sinVenta" | "deudaNoEsta" | "laPagaLaVenta" | "activoSeVende" | "otro"}
+ * @returns {"sinVenta" | "deudaNoEsta" | "laPagaLaVenta" | "activoNoEsta" | "activoSeVende" | "otro"}
  */
 export function motivoSinEfecto(uso = {}, c = {}) {
   if (!(c.ventas || []).length) return "sinVenta";
   if (uso.tipo === "deuda") return (c.deudasParaPagar || []).some((d) => d.key === uso.ref) ? "laPagaLaVenta" : "deudaNoEsta";
-  return uso.tipo === "aporta" ? "activoSeVende" : "otro";
+  if (uso.tipo === "aporta") return uso.activoId != null && !(c.idsActivos || []).includes(String(uso.activoId)) ? "activoNoEsta" : "activoSeVende";
+  return "otro";
 }
 
 // La renta de lo que inviertes con tu capital: la categoría que elegiste (la misma lista del formulario) con su código fiscal.
@@ -241,7 +293,7 @@ function rentaDelCapital(uso, anio, añoLectura, deVenta, titular) {
  *          que pagas completa con tu capital; `rentas`: los ingresos de lo que inviertes
  */
 function efectosDelCapital(user, plan, añoLectura) {
-  const claves = clavesDeDeudas(deudasDe(user)), posicion = Object.fromEntries(claves.map((c, k) => [c, k]));
+  const lasDeudas = deudasDe(user), claves = clavesDeDeudas(lasDeudas), posicion = Object.fromEntries(claves.map((c, k) => [c, k]));
   const deudas = new Map(), rentas = [];
   // Sin titular elegido en el formulario, la renta es del primero (lo mismo que muestra el formulario por defecto).
   const titular = (((user && user.owners) || [])[0] || {}).id || "own_1";
@@ -252,8 +304,9 @@ function efectosDelCapital(user, plan, añoLectura) {
     c.usos.forEach((uso) => {
       if (uso.tipo === "deuda") {
         // Un abono que no completa el saldo no acaba la deuda: la cuota sigue.
+        // Una deuda que en tus datos ya está marcada como pagada termina cuando dice su propia fecha: no lleva marca.
         const k = uso.ref ? posicion[uso.ref] : null;
-        if (k == null || !pagaCompleta(uso)) return;
+        if (k == null || !pagaCompleta(uso) || (lasDeudas[k] && lasDeudas[k].pagada === true)) return;
         const previa = deudas.get(k);
         if (!previa || anio < previa.anio || (anio === previa.anio && uso.mes < previa.mes)) deudas.set(k, { activo: deVenta, tipo: "vende", anio, mes: uso.mes, paga: true, conCapital: true });
       } else if ((uso.tipo === "invierte" || uso.tipo === "aporta") && num(uso.renta) > 0) rentas.push(rentaDelCapital(uso, anio, añoLectura, deVenta, titular));
@@ -330,7 +383,8 @@ export function paraLeerElAnio(userCrudo, añoLectura = new Date().getFullYear()
   const gasCrudo = gastosDe(user); let gasCambio = false; const gasOut = {};
   Object.entries(gasCrudo).forEach(([cat, items]) => { const l = lista(items); if (l !== items) gasCambio = true; gasOut[cat] = l; });
   const deudas = deudasDe(user); let deuCambio = false;
-  const deu = deudas.map((d, k) => { const m = deudaPagada.get(k); if (!m) return d; deuCambio = true; return { ...d, _seVende: m }; });
+  // Una deuda ya marcada como pagada en tus datos no lleva marca: su cuota termina en el mes en que dijiste que la pagaste.
+  const deu = deudas.map((d, k) => { const m = deudaPagada.get(k); if (!m || (d && d.pagada === true)) return d; deuCambio = true; return { ...d, _seVende: m }; });
   if (ingresos === user.ingresos && !gasCambio && !deuCambio && !ventas.length) return user;
   const claveGas = user.gas ? "gas" : user.gastos ? "gastos" : "gas", claveDeu = user.deu ? "deu" : user.deudas ? "deudas" : "deu";
   return { ...user, ingresos, ...(gasCambio ? { [claveGas]: gasOut } : {}), ...(deuCambio ? { [claveDeu]: deu } : {}), ...(ventas.length ? { _ventasPlan: ventas } : {}) };

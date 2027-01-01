@@ -28,6 +28,7 @@ export default function VentasDelAnio({ user, año, fm, tokens: T, onUsos = null
     sinVenta: tx(`en Patrimonio ya no hay nada escrito para vender ni que venza en ${año}, así que no hay capital`, `nothing is written to sell or mature in ${año} anymore, so there is no capital`),
     deudaNoEsta: tx("esa deuda ya no está entre tus deudas por pagar", "that debt is no longer among your debts to pay"),
     laPagaLaVenta: tx("a esa deuda ya la paga la venta de su activo, en ese mes o antes", "the sale of its asset already pays that debt, that month or earlier"),
+    activoNoEsta: tx("ese activo ya no está en Patrimonio", "that asset is no longer in your Net Worth"),
     activoSeVende: tx("ese activo se vende en ese mes o antes", "that asset is sold that month or earlier"),
     otro: tx("no hay capital de dónde sacarla", "there is no capital to take it from"),
   }[motivoSinEfecto(u, c)]);
@@ -59,12 +60,15 @@ export default function VentasDelAnio({ user, año, fm, tokens: T, onUsos = null
           })}
         </div>
         {/* El capital: en el año en curso se decide aquí; en otro año solo se muestra lo decidido. */}
-        {onUsos ? (
+        {/* Sin capital (la venta alcanza justo para su deuda) y sin decisiones no hay nada que decidir: no se pregunta.
+            `key`: al pasar a otro año, un formulario abierto no se queda abierto sobre el capital de ese otro año. */}
+        {onUsos ? (c.cap.disponible > 0.5 || c.usos.length > 0) && (
           <div data-testid="capital-del-anio" style={{ borderTop: `1px solid ${T.border}`, marginTop: 16, paddingTop: 16 }}>
-            <UsarCapital año={año} ventas={c.ventas} usos={c.usos} deudasParaPagar={c.deudasParaPagar} siguen={c.siguen} owners={(user && user.owners) || []}
+            <UsarCapital key={año} año={año} ventas={c.ventas} usos={c.usos} deudasParaPagar={c.deudasParaPagar} siguen={c.siguen} owners={(user && user.owners) || []}
               onUsos={(lista) => onUsos(año, usosAlGuardar(c, lista))} tablaSinDecisiones={false}
-              notaFinal={tx("El capital no es un ingreso del mes: no entra en el mes a mes de esta página. Lo que pagas o inviertes con él sí cambia tus cuotas y tus rentas, desde su mes.",
-                "Capital isn't monthly income: it doesn't enter this page's month by month. What you pay or invest with it does change your payments and income, from its month.")} />
+              notaTipoRenta={tx("Con ese tipo se ve en Ingresos.", "It shows with that type in Income.")}
+              notaFinal={tx("El capital no es un ingreso del mes: no entra en el mes a mes de esta página. Lo que pagas o inviertes con él sí cambia tus cuotas y tus rentas, desde su mes. El impuesto estimado del año todavía no cuenta la renta de lo que inviertes.",
+                "Capital isn't monthly income: it doesn't enter this page's month by month. What you pay or invest with it does change your payments and income, from its month. The year's estimated tax doesn't count the income from what you invest yet.")} />
           </div>
         ) : c.usos.length > 0 ? (
           <div data-testid="capital-del-anio" style={{ borderTop: `1px solid ${T.border}`, marginTop: 16, paddingTop: 16 }}>

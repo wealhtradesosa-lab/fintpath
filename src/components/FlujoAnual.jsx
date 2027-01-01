@@ -950,9 +950,13 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
             const mp = getMesPago(g);
             const monto = getMonto(g);
             if (monto <= 0) return;
-            // 1-ene-2027: un pago que cae después de que el gasto termina (su fecha de fin, o la venta del activo al que
-            // está conectado) ya no se paga: el mes a mes de arriba no lo cuenta, y aquí tampoco se anuncia como pendiente.
-            if (fueraDeAnios(g, añoHoy) || mp > ultimoMesPorFin(g, añoHoy)) return;
+            // 1-ene-2027: un gasto que termina este año (su fecha de fin, o la venta del activo al que está conectado) y ya no
+            // tiene ningún pago antes de ese fin no se anuncia como pendiente: el mes a mes de arriba tampoco lo cuenta. Los
+            // que se pagan varias veces al año (trimestral, semestral) se miran pago por pago: siguen en la lista mientras
+            // les quede alguno (revisión independiente del PR 278).
+            const finG = fueraDeAnios(g, añoHoy) ? 0 : ultimoMesPorFin(g, añoHoy);
+            const susPagos = freq === "semestral" ? [0, 6] : freq === "trimestral" ? [0, 3, 6, 9] : [0];
+            if (!susPagos.some((k) => ((mp - 1 + k) % 12) + 1 <= finG)) return;
             // Urgencia: 0=vencido, 1=este mes, 2=próximo mes, 3=futuro, 4=pagado
             let urgencia = 3;
             if (pagado) urgencia = 4;

@@ -14,6 +14,7 @@ import {
 import { montoDelMes, textoFechaFin, labelVigenciaBadge, totalAnualItem } from "../../src/lib/flowHelpers.js";
 import { cuotaDeudaDelMes } from "../../src/lib/flujoMes.js";
 import { grupoIngreso } from "../../src/lib/metrics.js";
+import { marcarPagada } from "../../src/lib/deudaPagada.js";
 import VentasDelAnio from "../../src/components/VentasDelAnio.jsx";
 import NotaDeudaConVenta from "../../src/components/NotaDeudaConVenta.jsx";
 import { UsarCapital } from "../../src/components/AjustaAnio.jsx";
@@ -384,10 +385,163 @@ describe("el cuadro de «Resultado»", () => {
     // Sin ventas ni decisiones, no hay cuadro.
     expect(pinta(paraLeerElAnio({ ...cuenta(), inv: [] }, 2027), { onUsos: alGuardar })).toBe("");
   });
+  it("una venta que alcanza justo para su deuda no deja capital: el cuadro no pregunta qué hacer con él", () => {
+    const u = cuenta(); u.inv[0] = { ...u.inv[0], ventaPrecio: 437_000_000 };
+    const html = pinta(paraLeerElAnio(u, 2027), { onUsos: alGuardar });
+    expect(html).toContain("= Te queda de capital disponible");
+    expect(html).not.toContain("¿Qué haces con"); expect(html).not.toContain("Ya decidiste qué hacer con todo tu capital");
+    expect(html).not.toContain('data-testid="capital-del-anio"');
+  });
+  it("dice lo que el impuesto estimado todavía no cuenta, y el tipo de renta no promete estimar el impuesto", () => {
+    const c = capitalDelAnio(cuenta(), 2027);
+    const html = pinta(paraLeerElAnio(cuenta(), 2027), { onUsos: alGuardar });
+    expect(html).toContain("El impuesto estimado del año todavía no cuenta la renta de lo que inviertes.");
+    // En «Año entrante» el formulario dice para qué sirve el tipo de renta; aquí se le pasa otro texto.
+    const abierto = (extra) => renderToStaticMarkup(React.createElement(UsarCapital, { año: 2027, ventas: c.ventas, usos: c.usos, deudasParaPagar: c.deudasParaPagar, siguen: c.siguen, fu: { tipo: "invierte", mes: 1, monto: "1000", nombre: "x", rentaModo: "pct", rentaPct: "12" }, setFu: () => {}, ...extra }));
+    expect(abierto({})).toContain("Sirve para estimar el impuesto.");
+    expect(abierto({ notaTipoRenta: "Con ese tipo se ve en Ingresos." })).not.toContain("Sirve para estimar el impuesto.");
+  });
   it("la venta dice cuando su deuda ya se paga antes con el capital", () => {
     const u = cuenta(); u.inv[1] = { ...u.inv[1], ventaAnio: 2027, ventaMes: 11, ventaPrecio: 1_200_000_000 };
     const html = pinta(paraLeerElAnio(con([{ id: "u4", tipo: "deuda", ref: "id:hap", nombre: "Hipoteca apartamento", monto: 200_000_000, saldo: 200_000_000, mes: 3 }], 2027, u), 2027), { onUsos: alGuardar });
     expect(html).toContain("«Hipoteca apartamento» ya la pagas antes con tu capital: esta venta no la descuenta.");
+  });
+});
+
+// Revisión independiente del PR 278: lo que la persona registra después en Deudas (lo normal cuando el pago ya ocurrió) no
+// puede hacer que esa plata vuelva a aparecer como capital por usar.
+describe("registrar en Deudas lo que la venta o el capital ya pagó", () => {
+  const hoy = new Date("2027-01-15T12:00:00");
+  it("marcar como pagada, en el mes de la venta o después, la deuda que esa venta paga: el capital disponible no sube", () => {
+    const u = cuenta(); u.deu[0] = marcarPagada(u.deu[0], 1, 2027, hoy);
+    expect(u.deu[0]).toMatchObject({ pagada: true, mt: 0, saldoAlPagar: 437_000_000 });
+    const [v] = ventasPlaneadas(u);
+    expect([v.pagoDeudas, v.disponible]).toEqual([437_000_000, 800_000_000]);
+    expect(capitalDelAnio(u, 2027).cap.porUsar).toBe(800_000_000);
+    // La deuda ya marcada termina cuando dice su propia fecha: la lectura no le pone otra.
+    expect(deuda(paraLeerElAnio(u, 2027), "hip")._seVende).toBeUndefined();
+    // Marcada dos meses después de la venta: igual.
+    const u2 = cuenta(); u2.deu[0] = marcarPagada(u2.deu[0], 3, 2027, hoy);
+    expect(ventasPlaneadas(u2)[0].disponible).toBe(800_000_000);
+  });
+  it("si se pagó ANTES de la venta (con otra plata), la venta no la descuenta", () => {
+    const u = cuenta(); u.inv[0] = { ...u.inv[0], ventaMes: 6 }; u.deu[0] = marcarPagada(u.deu[0], 3, 2027, hoy);
+    expect([ventasPlaneadas(u)[0].pagoDeudas, ventasPlaneadas(u)[0].disponible]).toEqual([0, 1_237_000_000]);
+    // Y la pagada en un año anterior tampoco.
+    const u2 = cuenta(); u2.deu[0] = marcarPagada(u2.deu[0], 12, 2026, new Date("2026-12-20T12:00:00"));
+    expect(ventasPlaneadas(u2)[0].disponible).toBe(1_237_000_000);
+  });
+  it("marcar como pagada la deuda que decidiste pagar con tu capital: la decisión sigue contando y esa plata no vuelve a quedar por usar", () => {
+    const u = con([pagaLocal()]); u.deu[2] = marcarPagada(u.deu[2], 3, 2027, hoy);
+    const c = capitalDelAnio(u, 2027);
+    expect(c.cap).toEqual({ disponible: 800_000_000, usado: 300_000_000, porUsar: 500_000_000 });
+    expect(c.sinEfecto).toEqual([]);
+    expect(c.usos[0]).toMatchObject({ id: "u1", completa: true, saldo: 300_000_000 });
+    // Ya no se ofrece para pagar, y su cuota termina en el mes en que dijiste que la pagaste.
+    expect(c.deudasParaPagar.map((d) => d.key)).not.toContain("id:loc");
+    const d = deuda(paraLeerElAnio(u, 2027), "loc");
+    expect(d._seVende).toBeUndefined();
+    expect(cuotas(d)).toEqual([4e6, 4e6, 4e6, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+  it("si la marcaste pagada antes de que hubiera capital, esa decisión no cuenta", () => {
+    const u = cuenta(); u.inv[0] = { ...u.inv[0], ventaMes: 6 };
+    const conUso = con([pagaLocal({ mes: 7 })], 2027, u); conUso.deu[2] = marcarPagada(conUso.deu[2], 3, 2027, hoy);
+    const c = capitalDelAnio(conUso, 2027);
+    expect(c.usos).toEqual([]);
+    expect(c.sinEfecto.map((x) => motivoSinEfecto(x, c))).toEqual(["deudaNoEsta"]);
+  });
+  it("el formulario avisa si en Deudas ya registraste un abono a esa deuda este año", () => {
+    const u = cuenta(); u.deu[2] = { ...u.deu[2], abonos: [{ id: "ab1", año: 2027, mes: 3, monto: 50_000_000 }, { id: "ab0", año: 2026, mes: 9, monto: 10_000_000 }] };
+    const c = capitalDelAnio(u, 2027);
+    expect(c.deudasParaPagar.find((d) => d.key === "id:loc").yaAbonado).toEqual([{ mes: 3, monto: 50_000_000 }]);
+    const form = (ref) => renderToStaticMarkup(React.createElement(UsarCapital, { año: 2027, ventas: c.ventas, usos: c.usos, deudasParaPagar: c.deudasParaPagar, siguen: c.siguen, fu: { tipo: "deuda", mes: 1, monto: "", ref }, setFu: () => {} }));
+    expect(form("id:loc")).toContain("En Deudas ya registraste un abono a esta deuda: $50.000.000 en marzo de 2027. Eso sale de tu mes, no de este capital. Si es el mismo pago, quítalo en Deudas para no contarlo dos veces.");
+    expect(form("id:car")).not.toContain("ya registraste");
+  });
+});
+
+describe("«pagarla completa» sigue siendo pagarla completa", () => {
+  const enDolares = () => { const u = cuenta(); u.deu.push({ id: "usd", n: "Crédito en dólares", mt: 10_000, pg: 200, ts: 8, moneda: "USD" }); return u; };
+  const pagaUsd = (extra = {}) => ({ id: "u5", tipo: "deuda", ref: "id:usd", nombre: "Crédito en dólares", monto: 40_000_000, saldo: 40_000_000, mes: 4, todo: true, ...extra });
+  it("una deuda en dólares pagada completa sigue pagada cuando sube la TRM, y usa lo que cueste ese día", () => {
+    const u = con([pagaUsd()], 2027, enDolares());
+    expect(capitalDelAnio(u, 2027).usos[0]).toMatchObject({ monto: 40_000_000, completa: true });
+    const sube = { ...u, trm: 4100 }, c = capitalDelAnio(sube, 2027);
+    expect(c.usos[0]).toMatchObject({ monto: 41_000_000, saldo: 41_000_000, completa: true });
+    expect(c.cap.usado).toBe(41_000_000);
+    expect(deuda(paraLeerElAnio(sube, 2027), "usd")._seVende).toMatchObject({ conCapital: true, mes: 4 });
+    // Cuando baja, no usa más de lo que la deuda debe.
+    expect(capitalDelAnio({ ...u, trm: 3900 }, 2027).cap.usado).toBe(39_000_000);
+    // Lo guardado no cambia con la TRM.
+    expect(usosGuardados(sube, 2027)).toEqual([pagaUsd()]);
+  });
+  it("un abono (sin «pagarla completa») conserva su monto: si el saldo sube, deja de completarla", () => {
+    const u = con([pagaUsd({ todo: undefined })], 2027, enDolares());
+    expect(capitalDelAnio({ ...u, trm: 4100 }, 2027).usos[0]).toMatchObject({ monto: 40_000_000, completa: false });
+  });
+  it("después de un abono anterior, «pagarla completa» paga lo que falta", () => {
+    const u = con([pagaLocal({ monto: 100_000_000 }), pagaLocal({ id: "u1b", monto: 200_000_000, mes: 7, todo: true })]);
+    deuda(u, "loc").mt = 320_000_000; // el saldo escrito subió
+    const c = capitalDelAnio(u, 2027);
+    expect(c.usos.map((x) => [x.id, x.monto, x.completa])).toEqual([["u1", 100_000_000, false], ["u1b", 220_000_000, true]]);
+  });
+  it("para la venta del activo de esa deuda, «pagarla completa» antes de vender la deja pagada aunque el saldo haya cambiado", () => {
+    const u = cuenta(); u.inv[1] = { ...u.inv[1], ventaAnio: 2027, ventaMes: 11, ventaPrecio: 1_200_000_000 };
+    const conUso = con([{ id: "u4", tipo: "deuda", ref: "id:hap", nombre: "Hipoteca apartamento", monto: 200_000_000, saldo: 200_000_000, mes: 3, todo: true }], 2027, u);
+    deuda(conUso, "hap").mt = 210_000_000;
+    const apto = ventasPlaneadas(conUso).find((v) => v.activoId === "apto");
+    expect([apto.pagoDeudas, apto.disponible, apto.deudas[0].pagadaAntes]).toEqual([0, 1_200_000_000, true]);
+    expect(capitalDelAnio(conUso, 2027).cap.usado).toBe(210_000_000);
+  });
+});
+
+describe("lo pagado con el capital de un año cuenta en los años siguientes", () => {
+  it("un abono de 2027 y el resto en 2028: en 2028 la deuda queda pagada (no empieza otra vez con el saldo entero)", () => {
+    const u = cuenta(); u.inv[1] = { ...u.inv[1], ventaAnio: 2028, ventaMes: 1, ventaPrecio: 1_200_000_000 }; u.deu = u.deu.filter((d) => d.id !== "hap");
+    const conUsos = { ...u, usosCapital: { 2027: [pagaLocal({ monto: 100_000_000 })], 2028: [pagaLocal({ id: "u9", monto: 200_000_000, mes: 2 })] } };
+    const c28 = capitalDelAnio(conUsos, 2028);
+    expect(c28.deudasParaPagar.find((d) => d.key === "id:loc").saldo).toBe(200_000_000);
+    expect(c28.usos[0]).toMatchObject({ id: "u9", saldo: 200_000_000, completa: true });
+    const d = deuda(paraLeerElAnio(conUsos, 2028), "loc");
+    expect(d._seVende).toMatchObject({ conCapital: true, anio: 2028, mes: 2 });
+    expect(cuotas(d, 2028)).toEqual([4e6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+  it("una deuda pagada completa con el capital de 2027 no se vuelve a ofrecer en 2028", () => {
+    const u = con([pagaLocal()]); u.inv[1] = { ...u.inv[1], ventaAnio: 2028, ventaMes: 1, ventaPrecio: 1_200_000_000 };
+    expect(capitalDelAnio(u, 2027).deudasParaPagar.map((d) => d.key)).toContain("id:loc");
+    // En 2028 quedan el crédito del carro y la hipoteca del apartamento (que paga la venta de 2028); la del local ya no.
+    expect(capitalDelAnio(u, 2028).deudasParaPagar.map((d) => d.key)).toEqual(["id:car", "id:hap"]);
+  });
+});
+
+describe("una decisión que apunta a algo que ya no está o que cambió", () => {
+  it("invertirle a un activo que se borró de Patrimonio no cuenta: el capital vuelve a quedar por usar y se dice por qué", () => {
+    const u = con([alLote({ renta: 1_000_000, rentaDesde: 6 }), fondo()]); u.inv = u.inv.filter((a) => a.id !== "lote");
+    const c = capitalDelAnio(u, 2027);
+    expect(c.usos.map((x) => x.id)).toEqual(["u2"]);
+    expect(c.sinEfecto.map((x) => [x.id, motivoSinEfecto(x, c)])).toEqual([["u3", "activoNoEsta"]]);
+    expect(c.cap.porUsar).toBe(450_000_000);
+    expect(derivadas(paraLeerElAnio(u, 2027)).map((r) => r.id)).toEqual(["cap:u2"]);
+    expect(pinta(paraLeerElAnio(u, 2027), { onUsos: () => {} })).toContain("ese activo ya no está en Patrimonio");
+  });
+  it("al cambiar una decisión, su activo está en la lista aunque ahora se venda después", () => {
+    const u = con([{ id: "u6", tipo: "aporta", activoId: "apto", nombre: "Apartamento de prueba", monto: 100_000_000, mes: 3, renta: 500_000, rentaDesde: 3 }]);
+    u.inv[1] = { ...u.inv[1], ventaAnio: 2027, ventaMes: 11, ventaPrecio: 1_200_000_000 };
+    const c = capitalDelAnio(u, 2027);
+    expect(c.usos.map((x) => x.id)).toEqual(["u6"]); // sigue contando: la inversión es antes de la venta
+    expect(c.siguen.map((a) => a.id)).toEqual(["lote"]); // para una decisión nueva ya no se ofrece
+    const html = renderToStaticMarkup(React.createElement(UsarCapital, { año: 2027, ventas: c.ventas, usos: c.usos, deudasParaPagar: c.deudasParaPagar, siguen: c.siguen, fu: { ...c.usos[0], rentaModo: "valor" }, setFu: () => {} }));
+    expect(html).toMatch(/<option value="apto" selected="">Apartamento de prueba<\/option>/);
+  });
+  it("al cambiar un abono, su deuda está en la lista aunque el resto lo pague una venta posterior", () => {
+    const u = cuenta(); u.inv[1] = { ...u.inv[1], ventaAnio: 2027, ventaMes: 11, ventaPrecio: 1_200_000_000 };
+    const conUso = con([{ id: "u4", tipo: "deuda", ref: "id:hap", nombre: "Hipoteca apartamento", monto: 50_000_000, saldo: 200_000_000, mes: 3 }], 2027, u);
+    const c = capitalDelAnio(conUso, 2027);
+    const html = renderToStaticMarkup(React.createElement(UsarCapital, { año: 2027, ventas: c.ventas, usos: c.usos, deudasParaPagar: c.deudasParaPagar, siguen: c.siguen, fu: { ...c.usos[0] }, setFu: () => {} }));
+    expect(html).toMatch(/<option value="id:hap" selected="">Hipoteca apartamento/);
+    // Para una decisión nueva esa deuda no se ofrece (el resto lo paga la venta).
+    const nueva = renderToStaticMarkup(React.createElement(UsarCapital, { año: 2027, ventas: c.ventas, usos: c.usos, deudasParaPagar: c.deudasParaPagar, siguen: c.siguen, fu: { tipo: "deuda", mes: 1, monto: "", ref: "" }, setFu: () => {} }));
+    expect(nueva).not.toContain('value="id:hap"');
   });
 });
 
@@ -433,6 +587,16 @@ describe("«Resultado» del año, completo", () => {
     expect(html).toContain("Próximos pagos del año");
     expect(html).toContain("Predial apartamento");
     expect(html).not.toContain("Predial casa");
+    // Un gasto que se paga varias veces al año sigue en la lista mientras le quede algún pago antes del fin.
+    const v = cuenta(); v.inv[0] = { ...v.inv[0], ventaMes: 9 };
+    v.gas["Inmueble arrendado"] = [
+      { c: "Seguro trimestral casa", m: 1_000_000, frecuencia: "trimestral", mesPago: 11, activoId: "casa" }, // paga feb, may, ago, nov
+      { c: "Vigilancia semestral casa", m: 2_000_000, frecuencia: "semestral", mesPago: 10, activoId: "casa" }, // paga abr, oct
+      { c: "Impuesto anual casa", m: 3_000_000, frecuencia: "anual", mesPago: 10, activoId: "casa" }, // paga en octubre: después de la venta
+    ];
+    const conVarios = renderToStaticMarkup(React.createElement(FlujoAnual, { user: paraLeerElAnio(v, 2027), trm: 4000 }));
+    expect(conVarios).toContain("Seguro trimestral casa"); expect(conVarios).toContain("Vigilancia semestral casa");
+    expect(conVarios).not.toContain("Impuesto anual casa");
     // Sin la función para guardar (otra pantalla que solo muestra), no hay botones.
     const soloVer = renderToStaticMarkup(React.createElement(FlujoAnual, { user: paraLeerElAnio(con([pagaLocal()], 2027, u), 2027), trm: 4000 }));
     expect(soloVer).toContain("Pagas Crédito local.");

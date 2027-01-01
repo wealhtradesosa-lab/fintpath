@@ -338,8 +338,9 @@ export function cambioDelFormulario(e, f, p = null) {
  * @param notaFinal        qué pasa con el capital en el mes a mes, dicho con las palabras de la pantalla que lo muestra
  * @param tablaSinDecisiones  false: la tabla mes a mes sale solo cuando ya hay al menos una decisión (en «Resultado» las
  *                            ventas ya están dichas arriba, cada una con su cuenta, y repetirlas sin nada más es ruido)
+ * @param notaTipoRenta    para qué sirve «¿Qué tipo de renta es?» en la pantalla que lo muestra
  */
-export function UsarCapital({ año, ventas = [], usos = [], cfg = {}, deudasParaPagar = [], siguen = [], owners = [], onUsos = () => {}, fu: fuDeAfuera, setFu: setFuDeAfuera, alAbrir = null, notaFinal = null, tablaSinDecisiones = true }) {
+export function UsarCapital({ año, ventas = [], usos = [], cfg = {}, deudasParaPagar = [], siguen = [], owners = [], onUsos = () => {}, fu: fuDeAfuera, setFu: setFuDeAfuera, alAbrir = null, notaFinal = null, tablaSinDecisiones = true, notaTipoRenta = null }) {
   const [fuPropio, setFuPropio] = useState(null);
   const deAfuera = typeof setFuDeAfuera === "function";
   const fu = deAfuera ? fuDeAfuera : fuPropio, setFu = deAfuera ? setFuDeAfuera : setFuPropio;
@@ -351,7 +352,17 @@ export function UsarCapital({ año, ventas = [], usos = [], cfg = {}, deudasPara
   const pagaLaVenta = new Set(ventas.flatMap((v) => v.deudas.filter((d) => d.pagada).map((d) => d.key)));
   const faltaDe = (d) => pendienteDeDeuda(d.saldo, usos, d.key, fu ? fu.id : null);
   const conAbonos = (d) => usos.some((u) => u.tipo === "deuda" && u.ref === d.key && !(fu && fu.id === u.id));
-  const deudasLibres = deudasParaPagar.filter((d) => !pagaLaVenta.has(d.key) && (d.saldo > 0 ? faltaDe(d) > 1 : !conAbonos(d)));
+  // 1-ene-2027 (revisión independiente del PR 278): el valor guardado siempre está en la lista. Al cambiar una decisión, su
+  // deuda o su activo se ofrecen aunque ya no salgan para una decisión nueva (la deuda cuyo resto paga una venta posterior o
+  // que ya quedó marcada como pagada; el activo que después se vende). Antes el selector quedaba en «Elige…» y, con un
+  // activo, la decisión no se podía volver a guardar.
+  const enCambio = fu && fu.id ? usos.find((x) => x.id === fu.id) || null : null;
+  const deudasDelForm = enCambio && enCambio.tipo === "deuda" && enCambio.ref && !deudasParaPagar.some((d) => d.key === enCambio.ref)
+    ? [...deudasParaPagar, { key: enCambio.ref, nombre: enCambio.nombre || tx("Deuda", "Debt"), saldo: Number(enCambio.saldo) || 0 }] : deudasParaPagar;
+  const esLaGuardada = (d) => !!enCambio && enCambio.tipo === "deuda" && enCambio.ref === d.key;
+  const deudasLibres = deudasDelForm.filter((d) => esLaGuardada(d) || (!pagaLaVenta.has(d.key) && (d.saldo > 0 ? faltaDe(d) > 1 : !conAbonos(d))));
+  const activosDelForm = enCambio && enCambio.tipo === "aporta" && enCambio.activoId != null && !siguen.some((a) => String(a.id) === String(enCambio.activoId))
+    ? [...siguen, { id: enCambio.activoId, nombre: enCambio.nombre || tx("Activo", "Asset") }] : siguen;
   // Lo que se guarda es la decisión; lo que el motor le anota al leerla (de qué venta venía, si completa la deuda) no.
   const limpio = ({ deVenta, completa, abonadoAntes, ...u }) => u; // eslint-disable-line no-unused-vars
   const abrir = (tipo) => { setFu(formularioDeCapital(tipo, cap.porUsar, primerMes)); if (alAbrir) alAbrir(); };
@@ -366,16 +377,21 @@ export function UsarCapital({ año, ventas = [], usos = [], cfg = {}, deudasPara
   const goTotal = conGO.reduce((t, v) => t + (v.impuestoGO != null ? v.impuestoGO : 0), 0), goSinCosto = conGO.filter((v) => v.impuestoGO == null).map((v) => v.nombre);
   const guardar = () => {
     const f = fu; let uso = null;
+    // «Aplicar el cambio» sin haber tocado nada no guarda nada: la decisión queda exactamente como estaba escrita (el
+    // formulario la muestra con el mes y el saldo de hoy, y guardarla así la cambiaría sin que nadie lo pidiera).
+    if (f.id && !f.tocado) return setFu(null);
     const mes = Math.min(12, Math.max(primerMes, Number(f.mes) || primerMes));
     if (f.tipo === "deuda") {
-      const d = deudasParaPagar.find((x) => x.key === f.ref), monto = aNumero(f.monto);
+      const d = deudasDelForm.find((x) => x.key === f.ref), monto = aNumero(f.monto);
       if (!d) return setFu({ ...f, error: tx("Elige la deuda que pagas.", "Choose the debt you pay.") });
       if (!(monto > 0)) return setFu({ ...f, error: tx("Escribe cuánto pagas.", "Enter how much you pay.") });
       if (d.saldo > 0 && monto > faltaDe(d) + 1) return setFu({ ...f, error: tx(`A esa deuda le faltan ${plata(faltaDe(d))}: no pagues más que eso.`, `That debt has ${plata(faltaDe(d))} left: don't pay more than that.`) });
-      uso = { id: f.id || uidU(), tipo: "deuda", ref: d.key, nombre: d.nombre, monto, saldo: Math.round(d.saldo), mes };
+      // `todo`: la decisión es pagarla completa. Quien la lee (lib/lecturaDelAnio.js, en el año en curso) paga lo que la deuda
+      // deba ese día, no este monto: así sigue quedando pagada si el saldo cambia (una deuda en dólares, con la TRM).
+      uso = { id: f.id || uidU(), tipo: "deuda", ref: d.key, nombre: d.nombre, monto, saldo: Math.round(d.saldo), mes, ...(d.saldo > 0 && monto >= faltaDe(d) - 1 ? { todo: true } : {}) };
     } else {
       const monto = montoUso(f, porUsarForm);
-      const a = f.tipo === "aporta" ? siguen.find((x) => String(x.id) === String(f.activoId)) : null;
+      const a = f.tipo === "aporta" ? activosDelForm.find((x) => String(x.id) === String(f.activoId)) : null;
       if (f.tipo === "aporta" && !a) return setFu({ ...f, error: tx("Elige en cuál de tus activos inviertes.", "Choose which asset you invest in.") });
       if (f.tipo === "invierte" && !String(f.nombre || "").trim()) return setFu({ ...f, error: tx("Ponle un nombre a la inversión.", "Name the investment.") });
       if (!(monto > 0)) return setFu({ ...f, error: tx("Escribe cuánto inviertes.", "Enter how much you invest.") });
@@ -388,7 +404,7 @@ export function UsarCapital({ año, ventas = [], usos = [], cfg = {}, deudasPara
     setFu(null);
   };
   const formulario = () => {
-    const f = fu, pon = (patch) => setFu({ ...f, ...patch, error: undefined });
+    const f = fu, pon = (patch) => setFu({ ...f, ...patch, error: undefined, tocado: true });
     const mes = Math.min(12, Math.max(primerMes, Number(f.mes) || primerMes));
     const monto = f.tipo === "deuda" ? aNumero(f.monto) : montoUso(f, porUsarForm), renta = f.tipo === "deuda" ? 0 : rentaUso(f, monto);
     const llegaTxt = tx(`Tu capital llega en ${[...new Set(ventas.map((v) => mesF(v.mes)))].join(" y ")}.`, `Your capital comes in ${[...new Set(ventas.map((v) => mesL(v.mes)))].join(" and ")}.`);
@@ -396,12 +412,17 @@ export function UsarCapital({ año, ventas = [], usos = [], cfg = {}, deudasPara
     const conRenta = (f.rentaModo || "no") !== "no";
     // 1-ene-2027: si Patrimonio ya dice que este año le inviertes a ese activo (con su mes), esa plata sale del mes a mes. Se
     // avisa al elegirlo, para que la misma inversión no quede contada dos veces (una del mes y otra del capital).
-    const aSel = f.tipo === "aporta" ? siguen.find((x) => String(x.id) === String(f.activoId)) : null;
+    const aSel = f.tipo === "aporta" ? activosDelForm.find((x) => String(x.id) === String(f.activoId)) : null;
     const yaAnotadoTxt = aSel && (aSel.yaAnotado || []).length
       ? tx(`En Patrimonio ya tienes anotado invertirle a este activo ${aSel.yaAnotado.map((x) => `${plata(x.monto)} en ${mesF(x.mes)}`).join(" y ")} de ${año}. Eso sale de tu mes, no de este capital. Si es la misma plata, quítalo en Patrimonio para no contarla dos veces.`,
         `Your Net Worth already says you invest ${aSel.yaAnotado.map((x) => `${plata(x.monto)} in ${mesL(x.mes)}`).join(" and ")} ${año} in this asset. That comes out of your month, not this capital. If it's the same money, remove it there so it isn't counted twice.`)
       : null;
-    const dSel = f.tipo === "deuda" ? deudasParaPagar.find((x) => x.key === f.ref) : null, faltaSel = dSel ? faltaDe(dSel) : 0;
+    const dSel = f.tipo === "deuda" ? deudasDelForm.find((x) => x.key === f.ref) : null, faltaSel = dSel ? faltaDe(dSel) : 0;
+    // Lo mismo con una deuda: los abonos que ya registraste en Deudas ese año salen de tu mes.
+    const yaAbonadoTxt = dSel && (dSel.yaAbonado || []).length
+      ? tx(`En Deudas ya registraste ${dSel.yaAbonado.length === 1 ? "un abono" : "abonos"} a esta deuda: ${dSel.yaAbonado.map((x) => `${plata(x.monto)} en ${mesF(x.mes)}`).join(" y ")} de ${año}. Eso sale de tu mes, no de este capital. Si es el mismo pago, quítalo en Deudas para no contarlo dos veces.`,
+        `You already recorded ${dSel.yaAbonado.map((x) => `${plata(x.monto)} in ${mesL(x.mes)}`).join(" and ")} ${año} as extra payments to this debt. That comes out of your month, not this capital. If it's the same payment, remove it there so it isn't counted twice.`)
+      : null;
     // Lo más que tiene sentido pagar o invertir ahora: lo que queda por usar (y, en una deuda, lo que le falta).
     const tope = Math.max(0, porUsarForm), sugerido = f.tipo === "deuda" ? (dSel && dSel.saldo > 0 ? (tope > 0.5 ? Math.min(faltaSel, tope) : faltaSel) : 0) : tope;
     const usarTodo = sugerido > 0.5 && (f.montoModo === "pct" || Math.abs(monto - sugerido) >= 1)
@@ -412,8 +433,8 @@ export function UsarCapital({ año, ventas = [], usos = [], cfg = {}, deudasPara
         <div><div style={E.nombre}>{titulo}</div><div style={{ ...E.chico, marginTop: 2 }}>{tx(`Tienes ${plata(Math.max(0, porUsarForm))} por usar.`, `You have ${plata(Math.max(0, porUsarForm))} left to use.`)}</div></div>
         {f.tipo === "deuda" ? (
           <div style={E.rejilla}>
-            <Campo ancho etiqueta={tx("¿Cuál deuda pagas?", "Which debt do you pay?")}>
-              <select style={E.campo} value={f.ref} onChange={(ev) => { const d = deudasParaPagar.find((x) => x.key === ev.target.value), falta = d ? faltaDe(d) : 0; pon({ ref: ev.target.value, monto: d && falta > 0.5 ? String(Math.round(tope > 0.5 ? Math.min(falta, tope) : falta)) : "" }); }}>
+            <Campo ancho etiqueta={tx("¿Cuál deuda pagas?", "Which debt do you pay?")} nota={yaAbonadoTxt}>
+              <select style={E.campo} value={f.ref} onChange={(ev) => { const d = deudasDelForm.find((x) => x.key === ev.target.value), falta = d ? faltaDe(d) : 0; pon({ ref: ev.target.value, monto: d && falta > 0.5 ? String(Math.round(tope > 0.5 ? Math.min(falta, tope) : falta)) : "" }); }}>
                 <option value="">{tx("Elige una deuda", "Choose a debt")}</option>
                 {deudasLibres.map((d) => <option key={d.key} value={d.key}>{d.nombre} · {conAbonos(d) ? tx(`te falta pagar ${plata(faltaDe(d))}`, `${plata(faltaDe(d))} left to pay`) : tx(`debes ${plata(d.saldo)}`, `you owe ${plata(d.saldo)}`)}</option>)}
               </select>
@@ -432,7 +453,7 @@ export function UsarCapital({ año, ventas = [], usos = [], cfg = {}, deudasPara
               ? <Campo ancho etiqueta={tx("¿En cuál de tus activos inviertes?", "Which of your assets?")} nota={yaAnotadoTxt}>
                   <select style={E.campo} value={f.activoId} onChange={(ev) => pon({ activoId: ev.target.value })}>
                     <option value="">{tx("Elige un activo", "Choose an asset")}</option>
-                    {siguen.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+                    {activosDelForm.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
                   </select>
                 </Campo>
               : <Campo ancho etiqueta={tx("¿Cómo se llama la inversión?", "What's the investment called?")}><input style={E.campo} placeholder={tx("Por ejemplo: fondo BTG, bodega nueva", "For example: BTG fund, new warehouse")} value={f.nombre || ""} onChange={(ev) => pon({ nombre: ev.target.value })} /></Campo>}
@@ -465,7 +486,7 @@ export function UsarCapital({ año, ventas = [], usos = [], cfg = {}, deudasPara
               <details className="fp-detalle">
                 <summary style={{ ...E.nota, cursor: "pointer", listStyle: "none" }}>{owners.length > 1 ? tx("Más opciones: qué tipo de renta es y de quién", "More options: income type and owner") : tx("Más opciones: qué tipo de renta es", "More options: income type")}</summary>
                 <div style={{ ...E.rejilla, marginTop: 10 }}>
-                  <Campo etiqueta={tx("¿Qué tipo de renta es?", "What type of income is it?")} nota={tx("Sirve para estimar el impuesto.", "Used to estimate the tax.")}><select style={E.campo} value={f.cat || "Rendimiento"} onChange={(ev) => pon({ cat: ev.target.value })}><option value="Rendimiento">{tx("Rendimientos financieros", "Financial returns")}</option><option value="Arriendo">{tx("Arriendo", "Rent")}</option><option value="Dividendos">{tx("Dividendos", "Dividends")}</option></select></Campo>
+                  <Campo etiqueta={tx("¿Qué tipo de renta es?", "What type of income is it?")} nota={notaTipoRenta || tx("Sirve para estimar el impuesto.", "Used to estimate the tax.")}><select style={E.campo} value={f.cat || "Rendimiento"} onChange={(ev) => pon({ cat: ev.target.value })}><option value="Rendimiento">{tx("Rendimientos financieros", "Financial returns")}</option><option value="Arriendo">{tx("Arriendo", "Rent")}</option><option value="Dividendos">{tx("Dividendos", "Dividends")}</option></select></Campo>
                   {owners.length > 1 && <Campo etiqueta={tx("¿De quién es?", "Whose is it?")}><select style={E.campo} value={f.owner || owners[0].id} onChange={(ev) => pon({ owner: ev.target.value })}>{owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Campo>}
                 </div>
               </details>
