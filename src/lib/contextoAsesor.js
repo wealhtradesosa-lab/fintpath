@@ -143,7 +143,8 @@ function lineasPlan(nombre, cfg, user, extra = {}) {
 /** Todos los planes de Mi futuro a 10 años: hoy, el borrador y los guardados. */
 export function bloquePlanes(user, futuro10 = {}) {
   // 31-dic-2026: los planes guardados se leen desde su año base (si son de un año anterior, nada se corre de año).
-  return conAnioBaseF10(anioBaseDe(futuro10), () => bloquePlanesDe(user, futuro10));
+  // 1-ene-2027: cada plan lleva el suyo; aquí no se fija uno para todos.
+  return conAnioBaseF10(null, () => bloquePlanesDe(user, futuro10));
 }
 function bloquePlanesDe(user, futuro10 = {}) {
   const escenarios = (futuro10 && futuro10.escenarios) || [];
@@ -151,16 +152,23 @@ function bloquePlanesDe(user, futuro10 = {}) {
   if (!escenarios.length && !borrador) return "";
   let ctx = "\nMI FUTURO A 10 AÑOS (planes que armó el usuario en la plataforma; proyección sin impuestos):\n";
   try {
-    ctx += lineasPlan("Punto de partida: si nada cambia", { ...CONFIG_INICIAL }, user);
     // 1-ene-2027: cada plan corre en sus propios 10 años (su año base); se calcula con los suyos y se le dice al asesor cuáles son.
-    const hoyA = new Date().getFullYear(), periodo = (b) => { const a = Math.min(b ?? hoyA, hoyA); return `años ${a}–${a + 9}`; };
-    escenarios.forEach((e) => { const b = anioBaseDeEscenario(futuro10, e); ctx += conAnioBaseF10(b, () => lineasPlan(`Plan «${e.nombre}»`, migrarModifica({ ...CONFIG_INICIAL, ...(e.config || {}) }), user, { recomendado: e.recomendado, descripcion: e.descripcion, periodo: periodo(b) })); });
+    // Un año base adelantado se lee como el año en curso, igual que hace el motor.
+    const hoyA = new Date().getFullYear(), anio1 = (b) => Math.min(b ?? hoyA, hoyA), periodo = (a) => `años ${a}–${a + 9}`;
+    const planes = escenarios.map((e) => ({ nombre: `Plan «${e.nombre}»`, cfg: migrarModifica({ ...CONFIG_INICIAL, ...(e.config || {}) }), a: anio1(anioBaseDeEscenario(futuro10, e)), extra: { recomendado: e.recomendado, descripcion: e.descripcion } }));
     if (borrador) {
-      const cfgB = migrarModifica({ ...CONFIG_INICIAL, ...borrador });
-      const igual = escenarios.some((e) => JSON.stringify(migrarModifica({ ...CONFIG_INICIAL, ...(e.config || {}) })) === JSON.stringify(cfgB));
+      const cfgB = migrarModifica({ ...CONFIG_INICIAL, ...borrador }), aB = anio1(anioBaseDelBorrador(futuro10));
+      // Es «igual a uno guardado» solo si además corre en los mismos años: el mismo plan armado para 2027 es otro plan que el de 2026.
+      const igual = planes.some((p) => p.a === aB && JSON.stringify(p.cfg) === JSON.stringify(cfgB));
       const vacio = JSON.stringify({ ...cfgB, escenario: "base" }) === JSON.stringify(CONFIG_INICIAL);
-      if (!igual && !vacio) { const b = anioBaseDelBorrador(futuro10); ctx += conAnioBaseF10(b, () => lineasPlan("Plan que está armando", cfgB, user, { sinGuardar: true, periodo: periodo(b) })); }
+      if (!igual && !vacio) planes.push({ nombre: "Plan que está armando", cfg: cfgB, a: aB, extra: { sinGuardar: true } });
     }
+    // El punto de partida («si nada cambia») es de cada período: el de los planes de 2026 sale al cierre de 2026 y el de los de
+    // 2027, con lo de hoy. Con un solo período va uno solo, como antes.
+    const periodos = [...new Set(planes.map((p) => p.a))].sort((x, y) => x - y);
+    if (!periodos.length) periodos.push(anio1(anioBaseDe(futuro10)));
+    periodos.forEach((a) => { ctx += conAnioBaseF10(a, () => lineasPlan(periodos.length > 1 ? `Punto de partida de los planes de ${a}–${a + 9}: si nada cambia` : "Punto de partida: si nada cambia", { ...CONFIG_INICIAL }, user, { periodo: periodo(a) })); });
+    planes.forEach((p) => { ctx += conAnioBaseF10(p.a, () => lineasPlan(p.nombre, p.cfg, user, { ...p.extra, periodo: periodo(p.a) })); });
   } catch (e) { ctx += `(no se pudieron calcular los planes: ${e?.message || e})\n`; }
   return ctx;
 }

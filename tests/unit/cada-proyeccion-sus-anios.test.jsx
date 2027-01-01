@@ -16,7 +16,8 @@ import MiFuturo10 from "../../src/components/MiFuturo10.jsx";
 import EscenariosCreados from "../../src/components/infografia/EscenariosCreados.jsx";
 
 const texto = (html) => html.replace(/<!-- -->/g, "");
-const cuenta = { inflacionPct: 4, inv: [{ id: "c", n: "Cuenta de prueba", tp: "Cash", va: 500e6 }, { id: "l", n: "Lote de prueba", tp: "Lote", va: 1000e6 }], ingresos: [{ nombre: "Trabajo de prueba", mensual: 30e6, frecuencia: "mensual" }], gas: { Vida: [{ n: "Mercado", m: 20e6 }] } };
+// Los nombres no comparten palabras: el motor liga un ingreso con un activo cuando se llaman parecido.
+const cuenta = { inflacionPct: 4, inv: [{ id: "c", n: "Ahorros inventados", tp: "Cash", va: 500e6 }, { id: "l", n: "Lote del ejemplo", tp: "Lote", va: 1000e6 }], ingresos: [{ nombre: "Sueldo ficticio", mensual: 30e6, frecuencia: "mensual" }], gas: { Vida: [{ n: "Mercado", m: 20e6 }] } };
 const cfgVende = { decisiones: { l: { accion: "vende" } }, nuevas: [{ preset: "rfCorto", monto: 800e6, fuente: "venta", anio: 2 }] };
 const cfgOtra = { decisiones: { l: { accion: "vende" } }, nuevas: [{ preset: "sp500", monto: 800e6, fuente: "venta", anio: 3 }] };
 // Lo guardado en 2026: un escenario sin año anotado (así quedó todo lo que se guardó antes de que existiera el año base).
@@ -128,6 +129,28 @@ describe("Cada escenario se calcula con sus propios años", () => {
     expect(c).toMatch(/Plan «Plan del año pasado»\n {2}Corre en los años 2026–2035 \(su año 1 es 2026\)/);
     expect(c).toMatch(/Plan «Plan de este año»\n {2}Corre en los años 2027–2036 \(su año 1 es 2027\)/);
   });
+  // Revisión independiente del 1-ene-2027: el punto de partida salía con el año de la cuenta aunque los planes fueran de este año.
+  it("el asesor recibe un punto de partida por período, cada uno con lo que había al empezar ese período", () => {
+    const conIngresoNuevo = { ...cuenta, ingresos: [...cuenta.ingresos, { nombre: "Honorarios que empiezan en 2027", mensual: 7e6, frecuencia: "mensual", desdeAnio: 2027 }] };
+    const entra = (c, titulo) => (c.slice(c.indexOf(titulo)).match(/Año 1: entra (\$[\d.]+)\/mes/) || [])[1];
+    const soloEsteAnio = bloquePlanes(conIngresoNuevo, { escenarios: [nuevo], anioBase: 2026 });
+    expect(soloEsteAnio).toMatch(/Punto de partida: si nada cambia\n {2}Corre en los años 2027–2036/);
+    expect(entra(soloEsteAnio, "Punto de partida")).toBe("$37.000.000"); // con lo de hoy: ya cuenta el ingreso que empezó en 2027
+    const losDos = bloquePlanes(conIngresoNuevo, { escenarios: [viejo, nuevo], anioBase: 2026 });
+    expect(entra(losDos, "Punto de partida de los planes de 2026–2035")).toBe("$30.000.000"); // al cierre de 2026 todavía no entraba
+    expect(entra(losDos, "Punto de partida de los planes de 2027–2036")).toBe("$37.000.000");
+  });
+  it("con escenarios de un solo período el asesor recibe un solo punto de partida, como antes", () => {
+    const c = bloquePlanes(cuenta, { escenarios: [viejo] });
+    expect(c.match(/Punto de partida/g).length).toBe(1);
+    expect(c).toMatch(/Punto de partida: si nada cambia\n {2}Corre en los años 2026–2035/);
+  });
+  it("lo que se está armando para 2027 le llega al asesor aunque sea igual a un plan guardado de 2026", () => {
+    const igualPeroDeEsteAnio = { escenarios: [viejo], borrador: cfgVende, borradorAnio: 2027 };
+    expect(bloquePlanes(cuenta, igualPeroDeEsteAnio)).toMatch(/Plan que está armando \(sin guardar\)\n {2}Corre en los años 2027–2036/);
+    // …y no se repite cuando es el mismo plan en los mismos años.
+    expect(bloquePlanes(cuenta, { escenarios: [viejo], borrador: cfgVende })).not.toContain("Plan que está armando");
+  });
 });
 
 describe("La lista de escenarios, por período", () => {
@@ -200,6 +223,32 @@ describe("La tabla («Ajusta») dice los años del escenario que tiene abierto",
   });
 });
 
+// Lo que sigue lee el código fuente: la pantalla tiene estado y el repositorio no trae un navegador para las pruebas. Estos casos
+// se recorrieron además en el navegador con cuentas inventadas (crear, descartar, empezar de cero, deshacer, medianoche del 31-dic).
+describe("El año de un escenario nuevo solo cambia con una acción de la persona (revisión independiente del 1-ene-2027)", () => {
+  const src = readFileSync("src/components/MiFuturo10.jsx", "utf8");
+  it("no depende de si la tabla tiene algo: vaciarla y volver a llenarla no corre de año lo que se agrega", () => {
+    const linea = src.split("\n").find((l) => l.includes("const anio1Tabla ="));
+    expect(linea).toContain("Math.min(añoHoy, anioDelEditado ?? anioNuevo)");
+    expect(src).not.toContain("tieneAlgoPorAnio(cfg)");
+  });
+  it("«igual a uno guardado» solo cuenta si corre en los mismos años: uno de 2027 igual a uno de 2026 sí se deja guardar", () => {
+    expect(src).toContain("!escenarios.some((e) => anio1De(e) === anio1Tabla && igualA(e.config))");
+  });
+  it("al pasar a otro escenario la tabla se monta de nuevo, así «Deshacer» no trae lo del anterior con otros años", () => {
+    expect(src).toContain("<PlanTabla key={serieTabla}");
+    for (const fn of ["const crearNuevo = async () => {", "const descartarBorrador = () => {", "const abrirEnTabla = ("]) {
+      const desde = src.indexOf(fn);
+      expect(src.slice(desde, desde + 1400)).toContain("setSerieTabla((n) => n + 1)");
+    }
+  });
+  it("descartar un escenario nuevo lo deja limpio, en el año en curso y guardado así (el menú dice lo mismo que el título)", () => {
+    const cuerpo = src.slice(src.indexOf("const descartarBorrador = () => {"), src.indexOf("const renombrar = "));
+    expect(cuerpo).toContain("borrador: limpio, borradorDe: null, borradorAnio: new Date().getFullYear()");
+    expect(cuerpo).toContain("setAnioNuevo(new Date().getFullYear())");
+  });
+});
+
 describe("Al guardar, cada escenario queda con su año de inicio", () => {
   const src = readFileSync("src/components/MiFuturo10.jsx", "utf8");
   it("el escenario nuevo y la copia llevan el año 1 de lo que está en la tabla", () => {
@@ -215,7 +264,7 @@ describe("Al guardar, cada escenario queda con su año de inicio", () => {
   it("«Crear escenario nuevo» arranca en el año en curso", () => {
     const cuerpo = src.slice(src.indexOf("const crearNuevo = async () => {"), src.indexOf("const descartarBorrador = () => {"));
     expect(cuerpo).toContain("borradorAnio: new Date().getFullYear()");
-    expect(cuerpo).toContain("setAnioNuevo(null)");
+    expect(cuerpo).toContain("setAnioNuevo(new Date().getFullYear())");
   });
   it("el año base de la cuenta no se mueve al guardar: lo viejo sigue en 2026", () => {
     expect(conAnioBase({ escenarios: [viejo, nuevo] }, { escenarios: [viejo] }, 2027).anioBase).toBe(2026);

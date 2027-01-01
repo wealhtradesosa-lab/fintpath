@@ -490,7 +490,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
       if (k != null && k < lista.length) lista[k] = nuevo; else lista.push(nuevo);
       return { futuros: { ...f0, [campo]: lista } }; });
     setAbre((a) => ({ ...a, [esG ? "gas" : "ing"]: true })); irA("f10-tabla");
-    const cuando = `${d <= 1 ? tx("desde hoy", "from today") : tx(`desde ${AN[d - 1]}`, `from ${AN[d - 1]}`)}${h ? tx(` hasta ${AN[h - 1]}`, ` until ${AN[h - 1]}`) : ""}`;
+    const cuando = `${d <= 1 && primerAnioEsHoy() ? tx("desde hoy", "from today") : tx(`desde ${AN[Math.max(1, d) - 1]}`, `from ${AN[Math.max(1, d) - 1]}`)}${h ? tx(` hasta ${AN[h - 1]}`, ` until ${AN[h - 1]}`) : ""}`;
     setHecho(tx(`Listo: «${nom}» ${esG ? "sale" : "entra"} ${cuando}. Es un renglón más del bloque ${esG ? "Gastos" : "Ingresos"} y cuenta en el resultado de cada año.`, `Done: "${nom}" ${cuando}. It's now a row in ${esG ? "Expenses" : "Income"}.`)); setLqv(null); setLqvErr(""); };
   const formFut = (tipo) => { const esG = tipo === "gasto", abierto = lqv && lqv.tipo === tipo;
     if (demo) return null;

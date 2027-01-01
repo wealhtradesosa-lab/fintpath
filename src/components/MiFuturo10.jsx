@@ -14,7 +14,7 @@ import PlanComparador from "./PlanComparador";
 import EscenariosCreados, { AvisoCalculo } from "./infografia/EscenariosCreados";
 import { resultadoQueSeVe, alPasarAAjusta } from "../lib/escenarioVisto.js";
 import PlanTabla from "./PlanTabla";
-import { anioBaseDeEscenario, anioBaseDelBorrador, tieneAlgoPorAnio, conAnioBaseF10, textoAniosDeProyeccion, rotulosF10, agruparPorAnioBase } from "../lib/anioEscenarios.js";
+import { anioBaseDeEscenario, anioBaseDelBorrador, conAnioBaseF10, textoAniosDeProyeccion, rotulosF10, agruparPorAnioBase } from "../lib/anioEscenarios.js";
 
 import { fmtPlataEs } from "../lib/formato.js";
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
@@ -105,16 +105,26 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   // ── 1-ene-2027 (Santiago: «yo puedo hacer proyecciones desde el 2026 por 10 años o desde el 2027 por 10 años, por tanto cada
   // una corre en 10 años distintos»; «¿cómo hoy puedo proyectar 10 años futuros desde hoy?»). Cada escenario lleva su año base
   // (lib/anioEscenarios.js): los guardados, el suyo; lo que está en la tabla, el del escenario que se edita o, si es uno nuevo, el
-  // año en que se empezó a armar. Mientras uno nuevo no tenga nada puesto por año, empieza en el año en curso. Nada de lo que ya
-  // estaba guardado cambia de años. (La demo arma sus escenarios al entrar: siempre son del año en curso.)
+  // año en que se empezó a armar. Nada de lo que ya estaba guardado cambia de años. (La demo arma sus escenarios al entrar:
+  // siempre son del año en curso.)
   const añoHoy = new Date().getFullYear();
   const escEnTabla = editandoId ? (guardado.escenarios || []).find((e) => e.id === editandoId) || null : null;
-  const [anioNuevo, setAnioNuevo] = useState(() => (demo || (guardado.borradorDe && (guardado.escenarios || []).some((e) => e.id === guardado.borradorDe)) ? null : anioBaseDelBorrador(guardado)));
-  const tablaConAnios = tieneAlgoPorAnio(cfg);
-  // Al poner lo primero por año en un escenario nuevo queda anotado el año en que se empezó: desde ahí ya no cambia solo.
-  useEffect(() => { if (!demo && !escEnTabla && tablaConAnios && anioNuevo == null) setAnioNuevo(new Date().getFullYear()); }, [demo, escEnTabla, tablaConAnios, anioNuevo]);
+  // El año de lo que está en la tabla cuando no es un escenario guardado. Queda anotado al abrir la pantalla (el del borrador
+  // guardado; si ese borrador no tiene nada puesto por año, el año en curso) y de ahí solo cambia con una acción de la persona:
+  // «Crear escenario nuevo» o «Descartar» (año en curso) y abrir un escenario guardado (el de ese escenario). No cambia porque la
+  // tabla quede vacía ni porque pase la medianoche del 31 de diciembre con la pestaña abierta: lo que se escribe cae siempre en
+  // el año que se está viendo. (Revisión independiente del 1-ene-2027: con el año atado a «si la tabla tiene algo», vaciarla y
+  // volver a llenarla corría un año lo que se agregaba.)
+  const [anioNuevo, setAnioNuevo] = useState(() => (demo ? añoHoy : anioBaseDelBorrador(guardado) ?? añoHoy));
+  const anioDelEditado = escEnTabla ? (anioBaseDeEscenario(guardado, escEnTabla) ?? añoHoy) : null;
+  // Mientras se edita uno guardado, la tabla va con los años de ese. Se anota para que, si ese escenario se borra, lo que queda en
+  // la tabla conserve sus años.
+  useEffect(() => { if (!demo && anioDelEditado != null && anioDelEditado !== anioNuevo) setAnioNuevo(anioDelEditado); }, [demo, anioDelEditado, anioNuevo]);
   /** El año 1 de lo que está en la tabla. */
-  const anio1Tabla = Math.min(añoHoy, demo ? añoHoy : escEnTabla ? (anioBaseDeEscenario(guardado, escEnTabla) ?? añoHoy) : tablaConAnios ? (anioNuevo ?? añoHoy) : añoHoy); // un año base adelantado se lee como el año en curso
+  const anio1Tabla = demo ? añoHoy : Math.min(añoHoy, anioDelEditado ?? anioNuevo); // un año base adelantado se lee como el año en curso
+  // Cada vez que la tabla pasa a otro escenario (uno nuevo, descartar, abrir uno guardado) se monta de nuevo: así «Deshacer el
+  // último cambio» no puede traer lo del escenario anterior, que estaba escrito con otros años.
+  const [serieTabla, setSerieTabla] = useState(0);
   const anio1TablaRef = useRef(anio1Tabla); anio1TablaRef.current = anio1Tabla;
   /** El año 1 de un escenario guardado. */
   const anio1De = (e) => (demo ? añoHoy : Math.min(añoHoy, anioBaseDeEscenario(guardado, e) ?? añoHoy));
@@ -189,7 +199,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   // está armando y no hay dónde quitarlo"). Ahora se nombra y se puede guardar
   // o descartar desde Tus escenarios.
   const igualA = (c) => JSON.stringify({ ...migrarClaves(migrarModifica({ ...CONFIG_INICIAL, ...c }), user), escenario: cfg.escenario }) === JSON.stringify({ ...cfg, _clavesV2: true });
-  const hayBorrador = JSON.stringify({ ...cfg, escenario: CONFIG_INICIAL.escenario, _clavesV2: undefined }) !== JSON.stringify(CONFIG_INICIAL) && !escenarios.some((e) => igualA(e.config));
+  const hayBorrador = JSON.stringify({ ...cfg, escenario: CONFIG_INICIAL.escenario, _clavesV2: undefined }) !== JSON.stringify(CONFIG_INICIAL) && !escenarios.some((e) => anio1De(e) === anio1Tabla && igualA(e.config)); // igual a uno guardado solo si corre en los mismos años
   const editandoEsc = escenarios.find((e) => e.id === editandoId) || null;
   const nombreBorrador = editandoEsc ? `${editandoEsc.nombre} ${tx("(cambios sin guardar)", "(unsaved changes)")}` : tx("Sin guardar: lo que estás armando", "Unsaved: what you're building");
   const planesComparar = useMemo(() => {
@@ -247,7 +257,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   };
   const guardar = guardarActual;
   // Deja un escenario guardado abierto en la tabla, tal como está guardado.
-  const abrirEnTabla = (e, conSuConfig = true) => { if (conSuConfig) setCfg(migrarClaves(migrarModifica({ ...CONFIG_INICIAL, ...e.config }), user)); setEditandoId(e.id); setNombreEsc(e.nombre || ""); setDescEsc(e.descripcion || ""); setErrorGuardar(""); };
+  const abrirEnTabla = (e, conSuConfig = true) => { if (conSuConfig) { setCfg(migrarClaves(migrarModifica({ ...CONFIG_INICIAL, ...e.config }), user)); setSerieTabla((n) => n + 1); } setEditandoId(e.id); setNombreEsc(e.nombre || ""); setDescEsc(e.descripcion || ""); setErrorGuardar(""); };
   const editarEsc = async (id) => { const e = escenarios.find((x) => x.id === id); if (!e) return; if (id !== editandoId && !(await puedeDejar(tx(`abres «${e.nombre}»`, `open "${e.nombre}"`)))) return; setVista("crear"); abrirEnTabla(e, id !== editandoId || !sinGuardar); ir(1); };
   // 31-dic-2026 (Santiago miraba el resultado de un escenario y «Ajusta» le abría otro: el último que había editado). Al pasar de
   // «Resultado» a «Ajusta» por el menú, la tabla abre el escenario que estabas mirando. Si lo que había en la tabla tiene cambios sin
@@ -266,12 +276,21 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
     const limpio = { ...CONFIG_INICIAL, escenario: cfg.escenario };
     setCfg(limpio);
     if (!demo && onGuardar) { ultimoGuardado.current = JSON.stringify(limpio); onGuardar({ ...(guardadoRef.current || guardado), borrador: limpio, borradorDe: null, borradorAnio: new Date().getFullYear() }); }
-    setAnioNuevo(null); // uno nuevo empieza en el año en curso
+    setAnioNuevo(new Date().getFullYear()); setSerieTabla((n) => n + 1); // uno nuevo empieza en el año en curso, con la tabla limpia
     setEditandoId(null); setNombreEsc(""); setDescEsc(""); setVerEsc(null); setErrorGuardar("");
     setVista("crear"); ir(0); window.scrollTo?.({ top: 0, behavior: "smooth" });
   };
   // Descartar los cambios sin guardar: si editabas un escenario, vuelve a como está guardado y sigues en él; si era nuevo, empieza de cero.
-  const descartarBorrador = () => { setCfg(editandoEsc ? migrarClaves(migrarModifica({ ...CONFIG_INICIAL, ...editandoEsc.config }), user) : { ...CONFIG_INICIAL, escenario: cfg.escenario }); if (!editandoEsc) { setNombreEsc(""); setDescEsc(""); setAnioNuevo(null); } setErrorGuardar(""); };
+  const descartarBorrador = () => {
+    setSerieTabla((n) => n + 1);
+    if (editandoEsc) { setCfg(migrarClaves(migrarModifica({ ...CONFIG_INICIAL, ...editandoEsc.config }), user)); setErrorGuardar(""); return; }
+    // Un escenario nuevo que se descarta queda como «Crear escenario nuevo»: limpio, en el año en curso, y guardado así (si no, lo
+    // guardado seguiría con lo viejo y el menú diría otros años que el título).
+    const limpio = { ...CONFIG_INICIAL, escenario: cfg.escenario };
+    setCfg(limpio);
+    if (!demo && onGuardar) { ultimoGuardado.current = JSON.stringify(limpio); onGuardar({ ...(guardadoRef.current || guardado), borrador: limpio, borradorDe: null, borradorAnio: new Date().getFullYear() }); }
+    setAnioNuevo(new Date().getFullYear()); setNombreEsc(""); setDescEsc(""); setErrorGuardar("");
+  };
   // 22-nov-2026 (Santiago: "al editar uno podría cambiar el nombre si tiene un título el plan… así no tiene uno un botón cambiar nombre").
   const renombrar = (id, nombre) => { const t = String(nombre || "").trim(); if (demo || !t || !onGuardar) return; const [g, lista] = ultimo(); onGuardar({ ...g, escenarios: lista.map((e) => (e.id === id ? { ...e, nombre: t, editado: new Date().toISOString() } : e)) }); };
   const borrar = (id) => { if (demo || !onGuardar) return; const [g, lista] = ultimo(); onGuardar({ ...g, escenarios: lista.filter((e) => e.id !== id), ...(id === editandoId ? { borradorDe: null, borradorAnio: anio1Tabla } : {}) }); if (id === editandoId) { setAnioNuevo(anio1Tabla); setEditandoId(null); } };
@@ -300,7 +319,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
   const enLista = vista === "creados" && !visto;
   // La frase de los años: en la lista, la del período (si todos van en el mismo; con varios, cada grupo dice la suya); con un
   // escenario abierto o en la tabla, la de ese escenario.
-  const notaAnios = enLista ? (variosPeriodos || !rotulos.periodos.length ? null : textoAniosDeProyeccion(rotulos.periodos[0], añoHoy)) : (anioBase ? textoAniosDeProyeccion(anioBase, añoHoy, 10, { uno: true }) : null);
+  const notaAnios = enLista ? (variosPeriodos ? null : textoAniosDeProyeccion(rotulos.periodos.length ? rotulos.periodos[0] : anio1Tabla, añoHoy)) : (anioBase ? textoAniosDeProyeccion(anioBase, añoHoy, 10, { uno: true }) : null);
   return (
     <div style={{ maxWidth: vista === "crear" && modoCrear === "tabla" ? 1500 : 960, margin: "0 auto", color: C.tx, fontSize: 14 }}>
       {/* 19-nov-2026 (Santiago: "muchas cosas mal alineadas"). Cuando un título de
@@ -354,7 +373,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
               {visto.version === "conCambios" ? <button type="button" style={{ ...enlace, fontSize: 13, color: C.tx2 }} onClick={() => setVerEsc({ id: visto.plan.id, guardada: true })}>{tx("Ver cómo quedó guardado", "See the saved version")}</button>
                 : <button type="button" style={{ ...btn(false), padding: "10px 14px" }} onClick={() => setVerEsc({ id: visto.plan.id })}>{tx("Ver con mis cambios", "See it with my changes")}</button>}</>}
         </div> : null}
-        <div style={{ ...card, marginBottom: 14 }}><h3 style={{ margin: 0 }}>{visto.plan.id && !demo ? <TituloEditable valor={visto.plan.nombre} onCambiar={(t) => renombrar(visto.plan.id, t)} /> : visto.plan.nombre}</h3>{variosPeriodos ? <div data-testid="f10-periodo-visto" style={{ fontSize: 13, color: C.tx2, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>{tx(`Proyección ${anio1Vista}–${anio1Vista + 9}`, `Projection ${anio1Vista}–${anio1Vista + 9}`)}</div> : null}{visto.plan.descripcion ? <div style={{ fontSize: 12, color: C.tx2, marginTop: 4 }}>{visto.plan.descripcion}</div> : null}</div>
+        <div style={{ ...card, marginBottom: 14 }}><h3 style={{ margin: 0 }}>{visto.plan.id && !demo ? <TituloEditable valor={visto.plan.nombre} onCambiar={(t) => renombrar(visto.plan.id, t)} /> : visto.plan.nombre}</h3>{variosPeriodos || rotulos.periodos[0] !== anio1Vista ? <div data-testid="f10-periodo-visto" style={{ fontSize: 13, color: C.tx2, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>{tx(`Proyección ${anio1Vista}–${anio1Vista + 9}`, `Projection ${anio1Vista}–${anio1Vista + 9}`)}</div> : null}{visto.plan.descripcion ? <div style={{ fontSize: 12, color: C.tx2, marginTop: 4 }}>{visto.plan.descripcion}</div> : null}</div>
         <PlanInforme r={visto.plan.r} nombre={visto.plan.nombre} inflacionPct={esc.inflacionPct} />
       </> : <>
         {/* 24-nov-2026 (Santiago: "trabajé un modelo y se me perdió"). Si tienes cambios sin guardar, se ve aquí arriba, con qué hacer. */}
@@ -389,7 +408,7 @@ export default function MiFuturo10({ user = {}, guardado = {}, onGuardar, pasoIn
         <button type="button" style={{ ...btn(false), padding: "10px 14px" }} onClick={() => editarEsc(vieneDe.id)}>{tx(`Abrir «${vieneDe.nombre}»`, `Open "${vieneDe.nombre}"`)}</button>
       </div> : null}
       {!demo && (modoCrear === "tabla" || paso !== 4) && barraGuardar}
-      {modoCrear === "tabla" ? <div style={{ marginBottom: 14 }}><PlanTabla user={user} cfg={cfg} setCfg={setCfg} r={r} cuenta={cuenta} imp={imp} demo={demo} onDatos={onDatos} onIrPatrimonio={onIrPatrimonio} onIrDeudas={onIrDeudas} cfgLimpio={migrarClaves(CONFIG_INICIAL, user)} /></div> : <>
+      {modoCrear === "tabla" ? <div style={{ marginBottom: 14 }}><PlanTabla key={serieTabla} user={user} cfg={cfg} setCfg={setCfg} r={r} cuenta={cuenta} imp={imp} demo={demo} onDatos={onDatos} onIrPatrimonio={onIrPatrimonio} onIrDeudas={onIrDeudas} cfgLimpio={migrarClaves(CONFIG_INICIAL, user)} /></div> : <>
       {tabla && <button type="button" onClick={() => { setModoCrear("tabla"); window.scrollTo?.({ top: 0, behavior: "smooth" }); }} style={{ ...btn(false), marginBottom: 10 }}>{tx("← Volver a tu plan en una pantalla", "← Back to your plan on one screen")}</button>}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 12 }}>
         {PASOS.map((p, i) => <button key={p} style={btn(paso === i)} onClick={() => ir(i)}>{i + 1}. {p}</button>)}
