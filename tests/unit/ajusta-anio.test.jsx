@@ -747,7 +747,7 @@ describe("Paso 3 · Lo que cambia: lo que no depende de un activo, en grupos que
   });
   it("el final del paso lleva al resultado y deja volver al capital", () => {
     const html = pinta(armar().props, { sub: 3 });
-    expect(html).toContain(`Ver el resultado de ${Y} →`);
+    expect(html).toContain(`Ver la proyección de ${Y} →`);
     expect(html).toContain("← Volver a tu capital");
     expect(pinta(armar({ ventas: { cac: { noVende: true } } }).props, { sub: 3 })).toContain("← Volver a lo que tienes");
   });

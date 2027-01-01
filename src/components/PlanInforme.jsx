@@ -22,7 +22,7 @@
 // Solo lee el resultado del motor (proyectarFuturo10); no calcula nada nuevo.
 // ═══════════════════════════════════════════════════════════════════════════
 import { tamanoCifra } from "../lib/infografia.js";
-import { anioCal, cuentaPorAnio, rendimientoSinAhorro, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
+import { anioCal, anioBaseF10, cuentaPorAnio, rendimientoSinAhorro, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
 import MesCompleto from "./MesCompleto.jsx";
 import HistoriaPlata from "./infografia/HistoriaPlata.jsx";
 import HistoriaAnimada from "./infografia/HistoriaAnimada.jsx";
@@ -397,7 +397,8 @@ export default function PlanInforme({ r, nombre = tx("Este escenario", "This sce
           {plataAnios.map((g) => <tbody key={g.anio}>
             <tr><td colSpan={4} style={{ ...tdL, background: "var(--fp-raised)", padding: "10px 8px 8px", borderBottom: "none" }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
-                <b style={{ fontSize: 14 }}>{g.anio <= 1 ? tx(`Hoy · ${anioCal(1)}`, `Today · ${anioCal(1)}`) : anioCal(g.anio)}</b>
+                {/* 1-ene-2027: «Hoy ·» solo si el primer año del escenario es el año en curso (en uno armado en un año anterior, ese año ya pasó). */}
+                <b style={{ fontSize: 14 }}>{g.anio <= 1 && !anioBaseF10() ? tx(`Hoy · ${anioCal(1)}`, `Today · ${anioCal(1)}`) : anioCal(Math.max(1, g.anio))}</b>
                 <b style={{ fontVariantNumeric: "tabular-nums" }}>{fmM(g.total)}</b>
               </div>
               {g.de.length > 0 && <div style={{ fontSize: 12, color: INF.tx2, marginTop: 2 }}>{tx("Sale de ", "Comes from ")}{g.de.join(", ")}.</div>}

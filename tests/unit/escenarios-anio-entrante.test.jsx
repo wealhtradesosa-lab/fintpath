@@ -115,10 +115,11 @@ describe("Los cuatro pasos del Año entrante", () => {
   it("siempre a la vista, en orden, con el resumen de cada uno y uno solo marcado", () => {
     const html = pinta({ escenarios: [], pasoInicial: "ajustar" });
     const pasos = html.slice(html.indexOf('aria-label="Pasos"'), html.indexOf('data-testid="paso-1"'));
-    ["Paso 1", "Lo que tienes", "Paso 2", "Tu capital", "Paso 3", "Lo demás que cambia", "Paso 4", "Resultado"].forEach((t) => expect(pasos).toContain(t));
+    ["Paso 1", "Lo que tienes", "Paso 2", "Tu capital", "Paso 3", "Lo demás que cambia", "Paso 4", "Proyección"].forEach((t) => expect(pasos).toContain(t));
+    expect(pasos).not.toContain(">Resultado<"); // 1-ene-2027: lo que viene es una proyección, no un resultado
     expect(pasos.indexOf("Lo que tienes")).toBeLessThan(pasos.indexOf("Tu capital"));
     expect(pasos.indexOf("Tu capital")).toBeLessThan(pasos.indexOf("Lo demás que cambia"));
-    expect(pasos.indexOf("Lo demás que cambia")).toBeLessThan(pasos.indexOf(">Resultado<"));
+    expect(pasos.indexOf("Lo demás que cambia")).toBeLessThan(pasos.indexOf(">Proyección<"));
     expect(pasos).toContain("0 activos · no vendes nada");
     expect(pasos).toContain("Sin ventas");
     expect(pasos).toContain("Sin cambios");
