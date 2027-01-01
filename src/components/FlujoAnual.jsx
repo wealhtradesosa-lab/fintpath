@@ -24,7 +24,8 @@ import { tx, esUS, esEN, plata, plataCorta, pct as pctR, num as numR, nombreMes 
 import { nombreCategoria } from "../lib/infografia.js";
 import { useState, useMemo } from "react";
 import VentasDelAnio from "./VentasDelAnio.jsx";
-import { sinMarcasDeLectura } from "../lib/lecturaDelAnio.js";
+import { sinMarcasDeLectura, paraLeerElAnio } from "../lib/lecturaDelAnio.js";
+import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   CartesianGrid, Legend, Line, ComposedChart, ReferenceLine,
@@ -70,7 +71,7 @@ const nomFrecuencia = (v, l) => tx(l, { mensual: "Monthly", variable: "Variable"
 const fmShortCO = (n) => fmtPlataEs(n);
 const fmShort = (n) => (esUS() ? plataCorta(n) : fmShortCO(n));
 
-export default function FlujoAnual({ user, trm = 4200, isEN = false }) {
+export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false, onCapital = null }) {
   // 01-sep-2026: esta sección se le mostraba entera en español a los usuarios
   // de Estados Unidos. Son 18 cadenas; se traducen con un diccionario local en
   // vez de un sistema de i18n, que sería sobreingeniería para este tamaño.
@@ -87,6 +88,10 @@ export default function FlujoAnual({ user, trm = 4200, isEN = false }) {
   };
   const { año: añoDefault, mes: mesActualHoy } = getMesActual();
   const [año, setAño] = useState(añoDefault);
+  const { role } = useRole();
+  // 1-ene-2027: lo que llega es la lectura del año en curso (lib/lecturaDelAnio.js). Si aquí se mira otro año, se lee para
+  // ese año: lo que inviertes con el capital de una venta paga desde su mes en su año y los 12 meses en los siguientes.
+  const user = useMemo(() => (año === añoDefault ? userDelAnio : paraLeerElAnio(userDelAnio, año)), [userDelAnio, año, añoDefault]);
   // 27-sep-2026 (Santiago: "no sé por qué mayo en mi cuenta tuvo un pico
   // positivo tan bueno, qué fue lo diferente"). El gráfico mostraba la FORMA
   // del año pero no explicaba ningún mes: para entender un pico había que
@@ -481,8 +486,10 @@ export default function FlujoAnual({ user, trm = 4200, isEN = false }) {
         }
       />
 
-      {/* 1-ene-2027: lo que Patrimonio dice que vendes (o vence) este año, con su cuenta. */}
-      <VentasDelAnio user={user} año={año} fm={fm} tokens={T} />
+      {/* 1-ene-2027: lo que Patrimonio dice que vendes (o vence) este año, con su cuenta, y qué haces con ese capital.
+          Las decisiones con el capital se toman solo en el año en curso; de otro año se muestra lo decidido. */}
+      <VentasDelAnio user={user} año={año} fm={fm} tokens={T}
+        onUsos={onCapital && año === añoDefault ? (a, usos) => { if (guardEdit(role)) onCapital(a, usos); } : null} />
 
       {/* ═══ HIGHLIGHTS DEL AÑO — 4 cards ═══ */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginBottom: 20 }}>
