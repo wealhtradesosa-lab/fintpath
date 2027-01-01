@@ -2,6 +2,7 @@ import { avisar, confirmar } from "../lib/dialogos.js";
 import DosFormasCargar from "./DosFormasCargar.jsx";
 import { FechaInicio, inicioParaGuardar } from "./FechaFin.jsx";
 import { gastosQuePaga } from "../lib/financiado.js";
+import { opcionesAnio } from "../lib/opcionesAnio.js";
 import { useState } from "react";
 import { Interruptor, Pencil, Trash2, MenuFila } from "./Iconos.jsx";
 import FiltroListado from "./FiltroListado";
@@ -869,7 +870,7 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
                   <select value={form.pagoUnicoAnio || ""} onChange={(e) => setForm((p) => ({ ...p, pagoUnicoAnio: e.target.value ? Number(e.target.value) : "" }))}
                     style={{ width: "100%", background: T.bg2 || T.bg3, border: "1px solid " + T.border, color: T.txt, padding: "10px 12px", borderRadius: 8, fontSize: 13 }}>
                     <option value="">{tx("Todavía no sé (en Mi futuro a 10 años no sale de tu plata hasta que elijas el año o una venta)", "Not sure yet (My 10-year future won't deduct it until you pick a year or a sale)")}</option>
-                    {Array.from({ length: 11 }, (_, k) => new Date().getFullYear() + k).map((y) => <option key={y} value={y}>{tx("En", "In")} {y}</option>)}
+                    {opcionesAnio(new Date().getFullYear(), 11, form.pagoUnicoAnio).map((y) => <option key={y} value={y}>{tx("En", "In")} {y}</option>)}
                   </select>
                   <div style={{ fontSize: 12, color: T.txt3, marginTop: 6, lineHeight: 1.5 }}>{tx("No hay cuota ni intereses: el saldo se resta de tu patrimonio hasta que lo pagas. En Mi futuro a 10 años puedes pagarlo con la venta de un activo (Tu plata → Pagar deudas).", "No payment and no interest: the balance is subtracted from your net worth until you pay it. In My 10-year future you can pay it with the sale of an asset (Your money → Pay off debts).")}</div>
                 </div>

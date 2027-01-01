@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import AporteInversionModal from "./AporteInversionModal";
 import { Interruptor, Pencil, Trash2, MenuFila } from "./Iconos.jsx";
 import { fmtTasaEs } from "../lib/formato.js";
+import { opcionesAnio, anioEscrito } from "../lib/opcionesAnio.js";
 import { fmtPctEs, inflacionGlobal } from "../lib/metrics.js";
 import { rentabilidadActivos, rentaBrutaAnual, rentaBrutaPct, tasaDesdeRenta } from "../lib/rentabilidadActivo.js";
 import RentabilidadActivos from "./RentabilidadActivos";
@@ -144,13 +145,33 @@ function calcMetrics(inv, deudas, trm, rentaVinculadaMes = 0, gastoVinculadoMes 
 
 // Inversiones que suelen tener plazo (vencen y devuelven el capital).
 const TIPOS_CON_PLAZO = ["Fondo de Inversión", "CDT", "Renta Fija", "Negocio", "Otro"];
-/** 29-dic-2026: lo que se guarda de «¿Piensas venderlo?». Sin venta (o con vencimiento), las claves van vacías. */
+const MESES_VENTA = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+/**
+ * 1-ene-2027 (Santiago: «no respetó fechas acordadas»): la venta estimada se dice en la lista, debajo del nombre, para revisar
+ * todas las fechas sin abrir cada ficha: «se vende en jun 2027» (o «se vende en 2027» si no tiene mes). Lo que tiene
+ * vencimiento ya dice «vence…».
+ */
+export function textoVenta(inv = {}) {
+  const a = anioEscrito(inv.ventaAnio), m = Math.round(Number(inv.ventaMes));
+  if (a == null || Number(inv.venceAnio) > 0) return "";
+  return `se vende en ${m >= 1 && m <= 12 ? MESES_VENTA[m - 1].slice(0, 3).toLowerCase() + " " : ""}${a}`;
+}
+/**
+ * 29-dic-2026: lo que se guarda de «¿Piensas venderlo?». Sin venta (o con vencimiento), las claves van vacías.
+ * 1-ene-2027 (Santiago: «quiero vender un activo en el mismo año 2027 y solo me deja elegir a partir del año que viene»; «si yo
+ * dije en 2026 que en 2027 vendía [un activo], ahora me sale que no se vende en 2027 sino en 2028»). Antes solo valía un año
+ * posterior al año en curso: al cambiar de año, guardar la ficha BORRABA la venta que ya estaba escrita para ese año. Ahora el
+ * año escrito se guarda tal cual, también si es el año en curso o uno que ya pasó: solo la persona lo cambia o lo quita.
+ */
 export function ventaParaGuardar(form = {}) {
   const conPlazo = TIPOS_CON_PLAZO.includes(form.tipo) && form.plazo === "si";
-  const a = parseInt(form.ventaAnio, 10), hoy = new Date().getFullYear();
-  if (conPlazo || form.vende !== "si" || !(a > hoy)) return { ventaAnio: undefined, ventaMes: undefined, ventaPrecio: undefined };
+  const a = anioEscrito(form.ventaAnio);
+  if (conPlazo || form.vende !== "si" || a == null) return { ventaAnio: undefined, ventaMes: undefined, ventaPrecio: undefined };
   const precio = Number(String(form.ventaPrecio || "").replace(/\D/g, "")) || 0;
-  return { ventaAnio: a, ventaMes: undefined, ventaPrecio: precio > 0 ? precio : undefined };
+  // 1-ene-2027 (Santiago: «no sé por qué no deja la opción [de] vender activos el mismo año en un mes específico»). El mes
+  // se guarda solo si la persona lo escogió; sin mes, la venta cuenta desde enero de ese año, como antes.
+  const m = Math.round(Number(form.ventaMes));
+  return { ventaAnio: a, ventaMes: m >= 1 && m <= 12 ? m : undefined, ventaPrecio: precio > 0 ? precio : undefined };
 }
 const MES_CORTO = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 // Qué parte de lo que rinde le llega a la persona: vacío = 100; 0 es 0 (antes `parseFloat(x) || 100` convertía el 0 en 100).
@@ -207,7 +228,6 @@ function UnidadesRenta({ form, setForm, trm, gastosMes = 0, cuotasMes = 0 }) {
 // futuro lo carga en todos los escenarios; los gastos se crean en Gastos, ligados al activo, cada uno desde su año.
 function PlanDelActivo({ form, setForm }) {
   const hoy = new Date().getFullYear();
-  const anios = Array.from({ length: 10 }, (_, k) => hoy + k);
   const ap = form.aportesPlan || [], gs = form.gastosActivo || [], is = form.ingresosActivo || [];
   const lista = (k) => (fn) => setForm((p) => ({ ...p, [k]: fn(p[k] || []) }));
   const setAp = lista("aportesPlan"), setGs = lista("gastosActivo"), setIs = lista("ingresosActivo");
@@ -221,12 +241,19 @@ function PlanDelActivo({ form, setForm }) {
       <div style={sub}>¿Le vas a invertir más dinero a este activo?</div>
       <div style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, marginBottom: 8 }}>Si la inversión es de este año, indica el mes: se registra en el flujo de caja de ese mes como inversión, no como gasto, y aumenta el valor del activo. Si es de un año futuro, Mi futuro a 10 años la incluye en ese año.</div>
       {ap.map((x, i) => (
-        <div key={"ap" + i} style={{ display: "grid", gridTemplateColumns: Number(x.anio) === hoy ? "minmax(0,1fr) minmax(0,1fr) minmax(0,2fr) auto" : "minmax(0,1fr) minmax(0,2fr) auto", gap: 8, alignItems: "end" }}>
-          <In l="Año" value={String(x.anio || hoy + 1)} onChange={(v) => setAp((l) => l.map((y, j) => (j === i ? { ...y, anio: v } : y)))} options={anios.map((a) => ({ v: String(a), l: String(a) }))} />
+        <div key={"ap" + i}>
+        {/* 1-ene-2027: en renglón mientras quepa; en el celular el monto baja a su propio renglón (antes el año y el mes no se leían). */}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
+          <div style={{ flex: "1 1 96px", minWidth: 0 }}><In l="Año" value={String(x.anio || hoy + 1)} onChange={(v) => setAp((l) => l.map((y, j) => (j === i ? { ...y, anio: v } : y)))} options={opcionesAnio(hoy, 10, x.anio).map((a) => ({ v: String(a), l: String(a) }))} /></div>
           {/* 9-dic-2026 (Codex, PR 205): la plata de este año lleva su mes y sale en Mes a mes (inv.aportes); la de años futuros va a Mi futuro. */}
-          {Number(x.anio) === hoy ? <In l="Mes" value={String(x.mes || new Date().getMonth() + 1)} onChange={(v) => setAp((l) => l.map((y, j) => (j === i ? { ...y, mes: v } : y)))} options={MESES_U.map((m, k) => ({ v: String(k + 1), l: m }))} /> : null}
-          <In l="Monto (pesos de hoy)" type="number" value={x.monto} onChange={(v) => setAp((l) => l.map((y, j) => (j === i ? { ...y, monto: v } : y)))} placeholder="Ej. 600000000" />
+          {/* 1-ene-2027: lo que venía anotado de antes (delPlan) no se registra solo: sin mes sigue anotado. */}
+          {Number(x.anio) === hoy ? <div style={{ flex: "1 1 96px", minWidth: 0 }}><In l="Mes" value={x.delPlan ? String(x.mes || "") : String(x.mes || new Date().getMonth() + 1)} onChange={(v) => setAp((l) => l.map((y, j) => (j === i ? { ...y, mes: v } : y)))} options={[...(x.delPlan ? [{ v: "", l: "Aún no" }] : []), ...MESES_U.map((m, k) => ({ v: String(k + 1), l: m }))]} /></div> : null}
+          <div style={{ flex: "2 1 170px", minWidth: 0 }}><In l="Monto (pesos de hoy)" type="number" value={x.monto} onChange={(v) => setAp((l) => l.map((y, j) => (j === i ? { ...y, monto: v } : y)))} placeholder="Ej. 600000000" /></div>
           {quitar(() => setAp((l) => l.filter((_, j) => j !== i)))}
+        </div>
+        {x.delPlan && Number(x.anio) <= hoy ? <div data-testid="aporte-anotado" style={{ fontSize: 12, color: T.txt3, lineHeight: 1.5, margin: "-6px 0 12px" }}>{Number(x.anio) === hoy
+          ? (x.mes ? `La anotaste para ${x.anio}. Al guardar se registra en ese mes y sube el valor del activo.` : `La anotaste para ${x.anio} y sigue anotada. Cuando la hagas, elige el mes: se registra en ese mes y sube el valor del activo.`)
+          : `La anotaste para ${x.anio} y ese año ya pasó. Cámbiale el año o quítala.`}</div> : null}
         </div>
       ))}
       {mas("+ Agregar inversión", () => setAp((l) => [...l, { anio: String(hoy + 1), monto: "" }]))}
@@ -237,8 +264,8 @@ function PlanDelActivo({ form, setForm }) {
         <div key={"is" + i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1.8fr) minmax(0,1.3fr) minmax(0,1.1fr) minmax(0,1.2fr) auto", gap: 8, alignItems: "end" }}>
           <In l="Concepto" value={x.nombre} onChange={(v) => setIs((l) => l.map((y, j) => (j === i ? { ...y, nombre: v } : y)))} placeholder="Renta" />
           <In l="Al mes" type="number" value={x.monto} onChange={(v) => setIs((l) => l.map((y, j) => (j === i ? { ...y, monto: v } : y)))} placeholder="Ej. 5000000" />
-          <In l="Desde" value={x.desdeAnio || ""} onChange={(v) => setIs((l) => l.map((y, j) => (j === i ? { ...y, desdeAnio: v } : y)))} options={[{ v: "", l: "Este año" }, ...anios.slice(1).map((a) => ({ v: String(a), l: String(a) }))]} />
-          <In l="Hasta" value={x.hastaAnio || ""} onChange={(v) => setIs((l) => l.map((y, j) => (j === i ? { ...y, hastaAnio: v } : y)))} options={[{ v: "", l: "No termina" }, ...Array.from({ length: 16 }, (_, k) => hoy + k).map((a) => ({ v: String(a), l: `Hasta ${a}` }))]} />
+          <In l="Desde" value={x.desdeAnio || ""} onChange={(v) => setIs((l) => l.map((y, j) => (j === i ? { ...y, desdeAnio: v } : y)))} options={[{ v: "", l: "Este año" }, ...opcionesAnio(hoy + 1, 9, x.desdeAnio).map((a) => ({ v: String(a), l: String(a) }))]} />
+          <In l="Hasta" value={x.hastaAnio || ""} onChange={(v) => setIs((l) => l.map((y, j) => (j === i ? { ...y, hastaAnio: v } : y)))} options={[{ v: "", l: "No termina" }, ...opcionesAnio(hoy, 16, x.hastaAnio).map((a) => ({ v: String(a), l: `Hasta ${a}` }))]} />
           {quitar(() => setIs((l) => l.filter((_, j) => j !== i)))}
         </div>
       ))}
@@ -248,8 +275,8 @@ function PlanDelActivo({ form, setForm }) {
         <div key={"gs" + i} style={{ display: "grid", gridTemplateColumns: "minmax(0,1.8fr) minmax(0,1.3fr) minmax(0,1.1fr) minmax(0,1.2fr) auto", gap: 8, alignItems: "end" }}>
           <In l="Concepto" value={x.nombre} onChange={(v) => setGs((l) => l.map((y, j) => (j === i ? { ...y, nombre: v } : y)))} placeholder="Administración" />
           <In l="Al mes" type="number" value={x.monto} onChange={(v) => setGs((l) => l.map((y, j) => (j === i ? { ...y, monto: v } : y)))} placeholder="Ej. 1000000" />
-          <In l="Desde" value={x.desdeAnio || ""} onChange={(v) => setGs((l) => l.map((y, j) => (j === i ? { ...y, desdeAnio: v } : y)))} options={[{ v: "", l: "Este año" }, ...anios.slice(1).map((a) => ({ v: String(a), l: String(a) }))]} />
-          <In l="Hasta" value={x.hastaAnio || ""} onChange={(v) => setGs((l) => l.map((y, j) => (j === i ? { ...y, hastaAnio: v } : y)))} options={[{ v: "", l: "No termina" }, ...Array.from({ length: 16 }, (_, k) => hoy + k).map((a) => ({ v: String(a), l: `Hasta ${a}` }))]} />
+          <In l="Desde" value={x.desdeAnio || ""} onChange={(v) => setGs((l) => l.map((y, j) => (j === i ? { ...y, desdeAnio: v } : y)))} options={[{ v: "", l: "Este año" }, ...opcionesAnio(hoy + 1, 9, x.desdeAnio).map((a) => ({ v: String(a), l: String(a) }))]} />
+          <In l="Hasta" value={x.hastaAnio || ""} onChange={(v) => setGs((l) => l.map((y, j) => (j === i ? { ...y, hastaAnio: v } : y)))} options={[{ v: "", l: "No termina" }, ...opcionesAnio(hoy, 16, x.hastaAnio).map((a) => ({ v: String(a), l: `Hasta ${a}` }))]} />
           {quitar(() => setGs((l) => l.filter((_, j) => j !== i)))}
         </div>
       ))}
@@ -552,7 +579,9 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
       ingresoClasificacion: ing && ing.clasificacion ? ing.clasificacion : "",
       aportesPlan: [
         ...(inv.aportes || []).filter((a) => a && Number(a.año) === new Date().getFullYear()).map((a) => ({ anio: String(a.año), mes: String(a.mes), monto: String(a.monto), apId: a.id })),
-        ...(Array.isArray(inv.aportesPlan) ? inv.aportesPlan : []).filter((x) => Number(x.anio) > new Date().getFullYear()).map((x) => ({ anio: String(x.anio), monto: String(x.monto) })),
+        // 1-ene-2027: lo que se anotó para un año que ya llegó (o ya pasó) se sigue viendo; antes se escondía y al guardar se
+        // borraba. Va marcado (delPlan): sigue anotado tal cual hasta que la persona le ponga mes, le cambie el año o lo quite.
+        ...(Array.isArray(inv.aportesPlan) ? inv.aportesPlan : []).map((x) => ({ anio: String(x.anio), monto: String(x.monto), ...(Number(x.anio) > new Date().getFullYear() ? {} : { delPlan: true }) })),
       ],
       ingresosActivo: (user?.ingresos || []).filter((x) => x && x.desdePlan && x.activoId === inv.id).map((x) => ({ id: x.id, sim: x.sim, nombre: x.nombre || "", monto: String(x.mensual || ""), desdeAnio: x.desdeAnio ? String(x.desdeAnio) : "", hastaAnio: x.finAnio ? String(x.finAnio) : "" })),
       gastosActivo: Object.entries(user?.gas || user?.gastos || {}).flatMap(([cat, items]) => (items || []).filter((g) => g && g.desdePatrimonio && g.activoId === inv.id).map((g) => ({ id: g.id, cat, sim: g.sim, nombre: g.c || g.n || "", monto: String(g.m || ""), desdeAnio: g.desdeAnio ? String(g.desdeAnio) : "", hastaAnio: g.finAnio ? String(g.finAnio) : "" }))),
@@ -902,7 +931,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                       {inv.revisarFiscal && (
                         <div onClick={() => openEdit(inv)} style={{ fontSize: 11, fontWeight: 700, color: "#f59e0b", cursor: "pointer", marginBottom: 2 }}>Revisa: ¿qué tipo de inversión es? Elígelo para que tu renta quede bien calculada</div>
                       )}
-                      <div style={{ fontSize: 12, color: T.txt3 }}>{[loc, tipo, (() => { const r = rentaBrutaPct(inv, getVA(inv, trm), rentaPorActivo[inv.id], conIngreso[inv.id]); return r > 0 ? "renta " + fmtTasaEs(Math.round(r * 10) / 10) + " anual" : ""; })(), inv.venceAnio ? `vence ${MES_CORTO[Number(inv.venceMes) || 12]} ${inv.venceAnio}` : ""].filter(Boolean).join(" • ")}</div>
+                      <div style={{ fontSize: 12, color: T.txt3 }}>{[loc, tipo, (() => { const r = rentaBrutaPct(inv, getVA(inv, trm), rentaPorActivo[inv.id], conIngreso[inv.id]); return r > 0 ? "renta " + fmtTasaEs(Math.round(r * 10) / 10) + " anual" : ""; })(), inv.venceAnio ? `vence ${MES_CORTO[Number(inv.venceMes) || 12]} ${inv.venceAnio}` : "", textoVenta(inv)].filter(Boolean).join(" • ")}</div>
                       {(()=>{
                         if(!inv.owner || inv.owner==="") return null;
                         if(inv.owner==="na") return <div style={{fontSize:11,color:"var(--fp-txt3)",marginTop:2}}>N/A</div>;
@@ -1024,7 +1053,7 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                   {form.plazo === "si" && (<>
                     <div style={{display:"flex",gap:8}}>
                       <div style={{flex:1}}><In l="Mes en que vence" value={form.venceMes || "12"} onChange={(v) => setForm((p) => ({ ...p, venceMes: v }))} options={["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"].map((l, k) => ({ v: String(k + 1), l }))} /></div>
-                      <div style={{flex:1}}><In l="Año en que vence" value={form.venceAnio || ""} onChange={(v) => setForm((p) => ({ ...p, venceAnio: v }))} options={Array.from({ length: 16 }, (_, k) => String(new Date().getFullYear() + k)).map((y) => ({ v: y, l: y }))} /></div>
+                      <div style={{flex:1}}><In l="Año en que vence" value={form.venceAnio || ""} onChange={(v) => setForm((p) => ({ ...p, venceAnio: v }))} options={opcionesAnio(new Date().getFullYear(), 16, form.venceAnio).map((y) => ({ v: String(y), l: String(y) }))} /></div>
                     </div>
                     <div style={{fontSize:12,color:T.txt3,marginTop:-2}}>Ese mes se devuelve el capital y deja de generar rendimiento. En «Mi futuro a 10 años» aparece como capital disponible de ese año, para que decidas su destino.</div>
                   </>)}
@@ -1040,11 +1069,15 @@ export default function InversionesModule({ inversiones, owners, deudas, onUpdat
                     {[["no","No por ahora"],["si","Sí, estimo venderlo"]].map(([v,l]) => <button key={v} type="button" onClick={() => setForm((p) => ({ ...p, vende: v, ventaAnio: v === "si" ? (p.ventaAnio || String(new Date().getFullYear() + 1)) : p.ventaAnio }))} style={{flex:1,padding:"9px 10px",borderRadius:10,cursor:"pointer",fontSize:13,fontWeight:600,border:"1px solid "+((form.vende||"no")===v?T.green:T.border),background:(form.vende||"no")===v?"rgba(0,200,5,0.1)":"transparent",color:(form.vende||"no")===v?T.green:T.txt2}}>{l}</button>)}
                   </div>
                   {form.vende === "si" && (<>
-                    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-                      <div style={{flex:1,minWidth:140}}><In l="Año en que lo vendes" value={form.ventaAnio || ""} onChange={(v) => setForm((p) => ({ ...p, ventaAnio: v }))} options={Array.from({ length: 10 }, (_, k) => String(new Date().getFullYear() + 1 + k)).map((y) => ({ v: y, l: y }))} /></div>
-                      <div style={{flex:1,minWidth:140}}><In l="Precio estimado de venta" value={form.ventaPrecio ? Number(String(form.ventaPrecio).replace(/\D/g, "")).toLocaleString("es-CO") : ""} onChange={(v) => setForm((p) => ({ ...p, ventaPrecio: String(v).replace(/\D/g, "") }))} placeholder="Si lo dejas vacío, se usa lo que valga ese año" /></div>
+                    {/* Año y mes en un renglón; el precio en el suyo (con tres en fila, el rótulo largo del precio bajaba su casilla). */}
+                    <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) minmax(0,1fr)",gap:8}}>
+                      <In l="Año en que lo vendes" value={form.ventaAnio || ""} onChange={(v) => setForm((p) => ({ ...p, ventaAnio: v }))} options={opcionesAnio(new Date().getFullYear(), 11, form.ventaAnio).map((y) => ({ v: String(y), l: String(y) }))} />
+                      <In l="Mes en que lo vendes" value={form.ventaMes || "1"} onChange={(v) => setForm((p) => ({ ...p, ventaMes: v }))} options={MESES_VENTA.map((l, k) => ({ v: String(k + 1), l }))} />
                     </div>
-                    <div style={{fontSize:12,color:T.txt3,marginTop:6,lineHeight:1.5}}>Es lo que esperas hoy. En <b>Próximos 10 años</b> cada escenario arranca con esta venta: ese año te llega la plata (menos la deuda conectada a este activo, que se paga con la venta) y decides si pagas deudas, compras, construyes o inviertes. En cada escenario puedes cambiar el año o quitar la venta sin tocar Patrimonio. El impuesto de la venta (ganancia ocasional) valídalo con tu contador.</div>
+                    <In l="Precio estimado de venta" value={form.ventaPrecio ? Number(String(form.ventaPrecio).replace(/\D/g, "")).toLocaleString("es-CO") : ""} onChange={(v) => setForm((p) => ({ ...p, ventaPrecio: String(v).replace(/\D/g, "") }))} placeholder="Vacío: lo que valga ese año" />
+                    {/* 1-ene-2027: un año que ya pasó se sigue mostrando como está escrito; solo la persona lo cambia. */}
+                    {anioEscrito(form.ventaAnio) != null && anioEscrito(form.ventaAnio) < new Date().getFullYear() ? <div data-testid="venta-anio-pasado" style={{fontSize:12,color:"var(--fp-alerta)",marginTop:6,lineHeight:1.5}}>{`Tenías la venta para ${anioEscrito(form.ventaAnio)} y ese año ya pasó. Si todavía no lo vendiste, elige otro año. Si ya no piensas venderlo, marca «No por ahora».`}</div> : null}
+                    <div style={{fontSize:12,color:T.txt3,marginTop:6,lineHeight:1.5}}>Es lo que esperas hoy. El <b>mes</b> lo usa tu plan de ese año (en «Año entrante»): desde ese mes se apagan su renta, sus gastos y su deuda. En <b>Próximos 10 años</b> la venta cuenta desde que empieza ese año: te llega la plata (menos la deuda conectada a este activo, que se paga con la venta) y decides si pagas deudas, compras, construyes o inviertes. En cada escenario puedes cambiar el año o quitar la venta sin tocar Patrimonio. El impuesto de la venta (ganancia ocasional) valídalo con tu contador.</div>
                   </>)}
                 </div>
               )}

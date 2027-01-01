@@ -13,10 +13,12 @@ const base = (ing) => ({ trm: 4200, inflacionPct: 4,
 const futuro = (r, t) => (r.filas[t].ingresosFut || []).filter((x) => /Negocio/.test(x.nombre)).reduce((s, x) => s + (x.anual || 0), 0);
 
 describe("Renta de un activo que empieza en un año futuro", () => {
-  it("se guarda solo si el año es futuro", () => {
+  it("se guarda el año escrito; sin año no guarda nada", () => {
     expect(inicioParaGuardar({ desdeAnio: String(Y + 2) })).toEqual({ desdeAnio: Y + 2 });
     expect(inicioParaGuardar({ desdeAnio: "" })).toEqual({ desdeAnio: undefined });
-    expect(inicioParaGuardar({ desdeAnio: String(Y) })).toEqual({ desdeAnio: undefined });
+    // 1-ene-2027: un año de inicio que ya es el año en curso (o uno anterior) no se borra al guardar la ficha.
+    expect(inicioParaGuardar({ desdeAnio: String(Y) })).toEqual({ desdeAnio: Y });
+    expect(inicioParaGuardar({ desdeAnio: String(Y - 1) })).toEqual({ desdeAnio: Y - 1 });
   });
   it("hoy no cuenta en la renta del activo", () => {
     const hoy = inversionesHoy(base(renta(inicioParaGuardar({ desdeAnio: String(Y + 2) }))), {}).find((a) => a.id === "neg");
