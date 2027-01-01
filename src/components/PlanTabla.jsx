@@ -12,7 +12,7 @@ import { montoPromedioMensual } from "../lib/flowHelpers.js";
 import { tx, miles } from "../lib/region.js";
 import { TARIFA_GO } from "../lib/normaGananciaOcasional.js";
 import { esSimple, sumarAporte, nuevasQueEmpiezanDespues, ponerEnNueva, mismaInversion, nuevasRepetidas, unirNuevas, dejarDistintas, estaCompleta } from "../lib/unaInversion.js";
-import { conVencimientos, vencimientosPatrimonio, finalesDeDatos, claveIngreso, claveGasto, supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, conHoyDeEscenarios, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
+import { conVencimientos, vencimientosPatrimonio, finalesDeDatos, claveIngreso, claveGasto, supuestosF10, nombreSup, retornoNominalPreset, leerPropiedadRaiz, indexacionDe, anioCal, primerAnioEsHoy, conHoyDeEscenarios, patrimonioFinalHoy, inflacionDe } from "../lib/futuro10.js";
 
 const C = { bg: "var(--fp-card)", bg2: "var(--fp-raised)", bd: "rgba(var(--fp-ink),0.1)", bd2: "rgba(var(--fp-ink),0.2)", tx: "var(--fp-txt)", tx2: "var(--fp-txt2)", gn: "#00c805", rd: "#ff5000", am: "#f59e0b" };
 const plata = (v) => (v < -0.5 ? "−" : "") + "$" + miles(Math.abs(Math.round(v)));
@@ -490,7 +490,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
       if (k != null && k < lista.length) lista[k] = nuevo; else lista.push(nuevo);
       return { futuros: { ...f0, [campo]: lista } }; });
     setAbre((a) => ({ ...a, [esG ? "gas" : "ing"]: true })); irA("f10-tabla");
-    const cuando = `${d <= 1 ? tx("desde hoy", "from today") : tx(`desde ${AN[d - 1]}`, `from ${AN[d - 1]}`)}${h ? tx(` hasta ${AN[h - 1]}`, ` until ${AN[h - 1]}`) : ""}`;
+    const cuando = `${d <= 1 && primerAnioEsHoy() ? tx("desde hoy", "from today") : tx(`desde ${AN[Math.max(1, d) - 1]}`, `from ${AN[Math.max(1, d) - 1]}`)}${h ? tx(` hasta ${AN[h - 1]}`, ` until ${AN[h - 1]}`) : ""}`;
     setHecho(tx(`Listo: «${nom}» ${esG ? "sale" : "entra"} ${cuando}. Es un renglón más del bloque ${esG ? "Gastos" : "Ingresos"} y cuenta en el resultado de cada año.`, `Done: "${nom}" ${cuando}. It's now a row in ${esG ? "Expenses" : "Income"}.`)); setLqv(null); setLqvErr(""); };
   const formFut = (tipo) => { const esG = tipo === "gasto", abierto = lqv && lqv.tipo === tipo;
     if (demo) return null;
@@ -517,7 +517,7 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
         {conActivo ? <Campo etiqueta={tx("¿De cuál inversión?", "Which investment?")}><Sel id="f10-lqv-activo" value={lqv.activoId || ""} on={(v) => setLqv((p) => ({ ...p, activoId: v }))} ops={[["", tx("Escoge una", "Pick one")], ...activosLqv.map((a) => [a.id, a.nombre])]} /></Campo> : null}
         <Campo etiqueta={esG ? tx("¿Qué gasto?", "Which expense?") : conActivo ? tx("Nombre (opcional)", "Name (optional)") : tx("¿Qué ingreso?", "Which income?")}><Txt id="f10-lqv-nombre" value={lqv.nombre} on={(v) => setLqv((p) => ({ ...p, nombre: v }))} ph={esG ? tx("Ej.: Universidad de Emilio", "E.g. College") : tx("Ej.: Pensión", "E.g. Pension")} /></Campo>
         <Campo etiqueta={tx("¿Cuánto al mes? (pesos de hoy)", "How much a month? (today's money)")}><Txt id="f10-lqv-mensual" value={lqv.mensual} on={(v) => setLqv((p) => ({ ...p, mensual: v }))} ph="0" plataIn /></Campo>
-        <Campo etiqueta={tx("Empieza en", "Starts in")}><Sel id="f10-lqv-desde" value={String(lqv.desde || 1)} on={(v) => setLqv((p) => ({ ...p, desde: v, hasta: p.hasta && Number(p.hasta) < Number(v) ? "" : p.hasta }))} ops={AN.map((a, q) => [String(q + 1), q === 0 ? tx(`${a} (hoy)`, `${a} (now)`) : String(a)])} /></Campo>
+        <Campo etiqueta={tx("Empieza en", "Starts in")}><Sel id="f10-lqv-desde" value={String(lqv.desde || 1)} on={(v) => setLqv((p) => ({ ...p, desde: v, hasta: p.hasta && Number(p.hasta) < Number(v) ? "" : p.hasta }))} ops={AN.map((a, q) => [String(q + 1), q === 0 && primerAnioEsHoy() ? tx(`${a} (hoy)`, `${a} (now)`) : String(a)])} /></Campo>
         {conActivo ? null : <Campo etiqueta={tx("Termina en", "Ends in")}><Sel id="f10-lqv-hasta" value={lqv.hasta == null ? "" : String(lqv.hasta)} on={(v) => setLqv((p) => ({ ...p, hasta: v }))} ops={[["", tx("Sigue siempre", "Never ends")], ...AN.map((a, q) => [String(q + 1), String(a)]).filter((_, q) => q + 1 >= (Number(lqv.desde) || 1))]} /></Campo>}
       </div>
       {!esG && lqv.activoId ? (() => { const aid = lqv.activoId, nomA = nombreActivo(aid), fila = M.act.find((x) => x.id === aid), hoyPaga = fila ? fila.v[0] || 0 : 0;
@@ -624,11 +624,11 @@ export default function PlanTabla({ user = {}, cfg = {}, setCfg, r, cuenta = [],
       <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-end" }}>
         <Campo etiqueta={esG ? tx("¿Cuánto pagas al mes? (pesos de hoy)", "How much do you pay a month? (today's money)") : tx("¿Cuánto recibes al mes? (pesos de hoy)", "How much do you receive a month? (today's money)")}>
           <Txt id={"f10-ed-val-" + key} value={edF.val} on={(v) => setEdF((e) => ({ ...e, val: v }))} ph="0" w={180} plataIn /></Campo>
-        {esG && !dato ? <Campo etiqueta={tx("¿Desde qué año aplica este valor?", "From which year does this amount apply?")}><Sel id={"f10-ed-desde-" + key} value={edF.desde} on={(v) => setEdF((e) => ({ ...e, desde: v }))} ops={AN.map((a, j) => [String(j + 1), j === 0 ? tx(`Desde hoy (${a})`, `From today (${a})`) : String(a)])} /></Campo> : null}
+        {esG && !dato ? <Campo etiqueta={tx("¿Desde qué año aplica este valor?", "From which year does this amount apply?")}><Sel id={"f10-ed-desde-" + key} value={edF.desde} on={(v) => setEdF((e) => ({ ...e, desde: v }))} ops={AN.map((a, j) => [String(j + 1), j === 0 ? (primerAnioEsHoy() ? tx(`Desde hoy (${a})`, `From today (${a})`) : tx(`Desde ${a}`, `From ${a}`)) : String(a)])} /></Campo> : null}
       </div>
       <div style={{ fontSize: 12, color: C.tx2 }}>{tx(`En tu página ${pagina}: ${plata(orig)} al mes.`, `On your ${pagina} page: ${plata(orig)}/mo.`)}</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-end" }}>
-        <Campo etiqueta={tx("¿Desde qué año?", "From which year?")}><div style={{ fontSize: 14, color: C.tx, minHeight: 44, display: "flex", alignItems: "center" }}>{dato ? tx(`${AN[startJ]} · lo cambias en tu página ${pagina}`, `${AN[startJ]} · change it on your ${pagina} page`) : tx(`Desde hoy (${AN[0]})`, `From today (${AN[0]})`)}</div></Campo>
+        <Campo etiqueta={tx("¿Desde qué año?", "From which year?")}><div style={{ fontSize: 14, color: C.tx, minHeight: 44, display: "flex", alignItems: "center" }}>{dato ? tx(`${AN[startJ]} · lo cambias en tu página ${pagina}`, `${AN[startJ]} · change it on your ${pagina} page`) : primerAnioEsHoy() ? tx(`Desde hoy (${AN[0]})`, `From today (${AN[0]})`) : tx(`Desde ${AN[0]}`, `From ${AN[0]}`)}</div></Campo>
         <Campo etiqueta={tx("¿Hasta qué año?", "Until which year?")}><Sel id={"f10-ed-hasta-" + key} value={edF.hasta} on={(v) => setEdF((e) => ({ ...e, hasta: v }))} ops={[...anios.filter(([j]) => Number(j) < N - 1), ["fin", tx(`Hasta el final (${AN[N - 1]})`, `Until the end (${AN[N - 1]})`)]]} /></Campo>
       </div>
       {finPag ? <div style={{ fontSize: 13, color: C.tx, lineHeight: 1.5 }}>{tx(`En tu página ${pagina} termina en ${AN[finPag - 2] || AN[0]}. Lo que elijas aquí vale solo para este escenario; tus otros escenarios y tu página ${pagina} no cambian.`, `On your ${pagina} page it ends in ${AN[finPag - 2] || AN[0]}. What you choose here applies only to this scenario.`)}</div> : null}
