@@ -1,8 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import PlanTabla, { filasDelPlan, armarPropiedadRaiz } from "../../src/components/PlanTabla.jsx";
 import MiFuturo10 from "../../src/components/MiFuturo10.jsx";
+import { fijarAnioBaseF10 } from "../../src/lib/anioEscenarios.js";
+
+// 31-dic-2026: MiFuturo10 fija el año base de lo guardado al pintarse y lo suelta al salir de la pantalla. Aquí se pinta sin
+// montar (renderToString), así que no hay «salir»: se suelta después de cada prueba para que no pase a la siguiente.
+afterEach(() => { fijarAnioBaseF10(null); });
 import { proyectarFuturo10, cuentaPorAnio, leerPropiedadRaiz, claveIngreso } from "../../src/lib/futuro10.js";
 
 // 26-nov-2026 — «Tu plan en una pantalla»: la tabla año por año para armar escenarios.

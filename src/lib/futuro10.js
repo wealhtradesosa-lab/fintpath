@@ -18,7 +18,8 @@
 // Supuestos de referencia definidos con Finpathia · Finanzas (24-oct-2026); centralizados en SUPUESTOS_F10.
 // ═══════════════════════════════════════════════════════════════════════════
 import { calcularBase, tipoActivo, esLiquido, tipoIngreso, esLaboral, INFLACION_DEFAULT_PCT } from "./metrics.js";
-import { montoPromedioMensual, empiezaDespues } from "./flowHelpers.js";
+import { montoPromedioMensual, empiezaDespues, fijarAhora } from "./flowHelpers.js";
+import { fijarAnioBaseF10, anioBaseF10, conAnioBaseF10 } from "./anioEscenarios.js";
 import { esUS, tx, plataCorta, localeCifras } from "./region.js";
 
 import { fmtPlataEs } from "./formato.js";
@@ -180,13 +181,14 @@ export const tasaReservaDefecto = (rNom) => (esUS() ? rNom("rfCorto") : CDT_CO.p
  * Fuera del horizonte no entran; si el escenario dice que el activo termina en un año, lo de ese año en adelante tampoco.
  */
 export function aportesPlanDe(a = {}, N = 10, d = {}) {
-  const y0 = new Date().getFullYear();
+  const y0 = hoyF10().getFullYear();
   const fin = d && d.accion === "termina" && n(d.desde) > 0 ? Math.round(n(d.desde)) : Infinity;
   return (Array.isArray(a.aportesPlan) ? a.aportesPlan : [])
     .map((x) => ({ anio: Math.round(n(x && x.anio)) - y0 + 1, monto: Math.max(0, n(x && x.monto)), aporte: true }))
     .filter((x) => x.monto > 0.5 && x.anio >= 1 && x.anio <= N && x.anio < fin);
 }
-export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
+export function proyectarFuturo10(userIn = {}, cfgIn = {}) { return conHoyDeEscenarios(() => proyectarFuturo10Real(userIn, cfgIn)); }
+function proyectarFuturo10Real(userIn = {}, cfgIn = {}) {
   const cfgM = migrarClaves(cfgIn, userIn);
   const cfg = conVencimientos(cfgM, userIn);
   const user = ajustarGastos(ajustarIngresos(paraPlan(userIn), cfg), cfg);
@@ -294,7 +296,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   const vendidos = new Set((b.inv || []).filter((a) => dec[a.id]?.accion === "vende").map((a) => a.id));
   const pagarCfg = cfg.pagarDeudas || {};
   // 9-dic-2026: una deuda con «Empieza en» un año siguiente no existe hoy: entra al pozo el año en que empieza (deudasFuturas).
-  const anioHoyDeu = new Date().getFullYear();
+  const anioHoyDeu = hoyF10().getFullYear();
   const empiezaLuego = (d) => n(d && d.desdeAnio) > anioHoyDeu;
   const deudasFuturas = (user.deudas || user.deu || []).filter((d) => d && d.sim !== false && empiezaLuego(d) && n(d.mt) > 0)
     .map((d) => ({ d, t: n(d.desdeAnio) - anioHoyDeu + 1 })).filter((x) => x.t <= N);
@@ -675,7 +677,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   // (tipoInteres "sin_interes", sin cuota) no entra al pozo que se amortiza con
   // cuotas: su saldo resta del patrimonio hasta que se paga, sea con una venta
   // (Tu plata → Pagar deudas) o de una vez en el año `pagoUnicoAnio`.
-  const anioHoy = new Date().getFullYear();
+  const anioHoy = hoyF10().getFullYear();
   const esUnica = (d) => d && d.tipoInteres === "sin_interes" && !(n(d.pg ?? d.pago) > 0);
   // El año que se elija en el plan (Tu plata → Pagar deudas) manda sobre el que
   // se puso en la página Deudas; «Sigue» en el plan = no se paga en el horizonte.
@@ -912,7 +914,7 @@ export function proyectarFuturo10(userIn = {}, cfgIn = {}) {
   // 6-dic-2026: lo que en tus páginas de Ingresos y Gastos empieza en un año futuro («¿Desde qué año?») entra aquí, en su año.
   // Codex (PR 194): fuera del horizonte no entra; la fecha de fin usa la misma regla que lo de hoy (anioPlanFin: un fin en el
   // primer semestre no cuenta ese año); y lo ligado a un activo que el escenario vende se va con la venta.
-  const anioHoyF = new Date().getFullYear(), sinAnios = (x) => ({ ...x, desdeAnio: undefined, hastaAnio: undefined });
+  const anioHoyF = hoyF10().getFullYear(), sinAnios = (x) => ({ ...x, desdeAnio: undefined, hastaAnio: undefined });
   const futDatos = { ingresos: [], gastos: [] }, decF = cfg.decisiones || {};
   // 13-dic-2026 (Santiago: «no me deja editar o terminar este gasto… pensiones y cualquier otro de esa lista»). Lo que empieza
   // más adelante y viene de tus páginas también se termina en el escenario (cfg.ingresosTerminan / cfg.gastosTerminan con su
@@ -1821,7 +1823,7 @@ const sinTilde = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/
  * empezar el siguiente (año 2). Lo que ya venció o vence después del plan no cuenta.
  */
 export function vencimientosPatrimonio(user = {}, N = 10) {
-  const hoy = new Date().getFullYear(), out = {};
+  const hoy = hoyF10().getFullYear(), out = {};
   (user.inv || []).forEach((a) => {
     if (!a || a.sim === false) return;
     if (n(a.venceAnio) > 0) {
@@ -1856,7 +1858,7 @@ export function preciosVentaPatrimonio(user = {}) {
  */
 function anioPlanFin(x, N) {
   if (!x || !(n(x.finAnio) > 0)) return null;
-  const d = new Date(), hoy = d.getFullYear(), mesHoy = d.getMonth() + 1;
+  const d = hoyF10(), hoy = d.getFullYear(), mesHoy = d.getMonth() + 1;
   const t = Math.round(n(x.finAnio)) - hoy + 1, m = Math.max(1, Math.min(12, Math.round(n(x.finMes)) || 12));
   if (t < 1) return 1;
   const desde = t === 1 ? (m < mesHoy ? 1 : 2) : (m >= 7 ? t + 1 : t);
@@ -1937,7 +1939,7 @@ export function anioPagoDeuda(d, pagarCfg = {}, N = 10) {
   if (v === true) return 1;
   const y = Math.round(n(v));
   if (!(y > 0)) return null;
-  return Math.min(N, Math.max(1, y - new Date().getFullYear() + 1));
+  return Math.min(N, Math.max(1, y - hoyF10().getFullYear() + 1));
 }
 /** De qué activo es una deuda: lo dicho en el plan (cfg.deudaDe; "" = de ninguno) o lo cargado en Deudas. */
 export const deudaActivo = (d, cfg = {}) => { const m = (cfg.deudaDe || {})[d && d.id]; return m === "" ? null : m || (d && (d.la || d.link)) || null; };
@@ -2017,7 +2019,8 @@ export function rentasFuturasDelActivo(cfg = {}, activo = {}, todos = []) {
     return pal(x.nombre || "").some((w) => delActivo.includes(w));
   });
 }
-export function sugerirVinculados(user = {}, activoId) {
+export function sugerirVinculados(user = {}, activoId) { return conHoyDeEscenarios(() => sugerirVinculadosReal(user, activoId)); }
+function sugerirVinculadosReal(user = {}, activoId) {
   const a = (user.inv || []).find((x) => x && x.id === activoId);
   const out = { auto: { ingresos: [], gastos: [] }, ingresos: [], gastos: [] };
   if (!a) return out;
@@ -2127,7 +2130,8 @@ export function paraPlan(user = {}) {
 }
 
 /** Cada inversión hoy: cuánto vale y cuánto renta, con de dónde sale. */
-export function inversionesHoy(userIn = {}, cfgIn = {}) {
+export function inversionesHoy(userIn = {}, cfgIn = {}) { return conHoyDeEscenarios(() => inversionesHoyReal(userIn, cfgIn)); }
+function inversionesHoyReal(userIn = {}, cfgIn = {}) {
   const cfg = conVencimientos(migrarClaves(cfgIn, userIn), userIn);
   const user = ajustarGastos(ajustarIngresos(paraPlan(userIn), cfg), cfg);
   const { impuestoNeto, retencionMensual, ...sinImp } = user;
@@ -2164,7 +2168,8 @@ function ajustarIngresos(user, cfg = {}) {
   }) };
 }
 /** Ingresos de hoy que no están ligados a una inversión (fees, salarios, rentas sueltas). */
-export function ingresosSueltosHoy(userIn = {}, cfgIn = {}) {
+export function ingresosSueltosHoy(userIn = {}, cfgIn = {}) { return conHoyDeEscenarios(() => ingresosSueltosHoyReal(userIn, cfgIn)); }
+function ingresosSueltosHoyReal(userIn = {}, cfgIn = {}) {
   const cfg = migrarClaves(cfgIn, userIn);
   const base = paraPlan(userIn), user = ajustarIngresos(base, cfg);
   const ids = new Set((user.inv || []).filter(Boolean).map((a) => a.id));
@@ -2377,7 +2382,31 @@ export function migrarClaves(cfg = {}, user = {}) {
 
 // 25-oct-2026 (Santiago: "año 5 en 4 años… qué enredo"). Los años del plan se
 // muestran como años de calendario: año 1 = este año.
-export const anioCal = (t) => new Date().getFullYear() + Math.round(Number(t) || 1) - 1;
+// ═══════════════════════════════════════════════════════════════════════════
+// 31-dic-2026 — El «hoy» de los escenarios (el año base).
+// En un escenario, «año 1» es el año en que se armó. Hasta hoy se leía siempre como el año en curso: al cambiar el calendario,
+// todo lo guardado se corría un año (la venta puesta en 2027 aparecía en 2028, la inversión nueva de 2027 en 2028…), y lo que
+// viene de Patrimonio, Ingresos o Deudas con su año calendario no se corría: el escenario quedaba descuadrado.
+// Ahora los escenarios de una cuenta llevan su año base (lib/anioEscenarios.js). Quien los muestra lo fija con fijarAnioBaseF10 y, mientras
+// la persona no los pase al año nuevo, todo este archivo los sigue leyendo como el 31 de diciembre de ese año: nada se mueve solo.
+// Sin año base fijado (o si es el año en curso) «hoy» es hoy, como siempre.
+// ═══════════════════════════════════════════════════════════════════════════
+// El año base vive en lib/anioEscenarios.js (sin dependencias, para que el menú lo pueda soltar sin cargar este archivo).
+export { fijarAnioBaseF10, anioBaseF10, conAnioBaseF10 };
+/** La fecha que este archivo toma como «hoy»: la de verdad, o el 31 de diciembre del año base si los escenarios son de un año anterior. */
+export const hoyF10 = () => { const b = anioBaseF10(); return b ? new Date(b, 11, 31, 12, 0, 0) : new Date(); };
+/**
+ * Corre `fn` con ese mismo «hoy» para lo que se promedia de las páginas (Ingresos, Gastos, Deudas: lib/flowHelpers.js y
+ * lib/metrics.js), y al terminar lo deja como estaba. Así un ingreso que empieza en 2027 sigue siendo «de 2027» para un
+ * escenario de 2026 aunque ya estemos en 2027, y no se cuenta dos veces (hoy y además como futuro).
+ */
+export function conHoyDeEscenarios(fn) {
+  const b = anioBaseF10();
+  if (!b) return fn();
+  const antes = fijarAhora({ año: b, mes: 12 });
+  try { return fn(); } finally { fijarAhora(antes); }
+}
+export const anioCal = (t) => hoyF10().getFullYear() + Math.round(Number(t) || 1) - 1;
 
 // 25-oct-2026 (Santiago: "¿cómo puede uno también editar los gastos si algún
 // valor cambia?"). En «Lo que tienes» se corrige para el plan cuánto sale de
@@ -2394,7 +2423,8 @@ function ajustarGastos(user, cfg = {}) {
   return { ...user, ...(user.gastos ? { gastos: nuevo } : {}), ...(user.gas ? { gas: nuevo } : {}) };
 }
 /** Tus gastos de hoy para «Lo que tienes»: monto, si se corrigió y si se acaba. */
-export function gastosLista(userIn = {}, cfgIn = {}) {
+export function gastosLista(userIn = {}, cfgIn = {}) { return conHoyDeEscenarios(() => gastosListaReal(userIn, cfgIn)); }
+function gastosListaReal(userIn = {}, cfgIn = {}) {
   const cfg = migrarClaves(cfgIn, userIn);
   const base = paraPlan(userIn), user = ajustarGastos(base, cfg);
   const trm = n(user.trm) || 4200, fx = (x) => (String(x?.moneda || "").toUpperCase() === "USD" ? trm : 1);
