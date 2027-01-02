@@ -1,5 +1,8 @@
 // 28-oct-2026 — Año futuro con interruptores propios por escenario.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+// 1-ene-2027: la prueba fija su fecha. El escenario de abajo es de 2027 visto desde 2026 (su «año entrante»); con el reloj
+// de verdad ya en 2027, «Año entrante» abre el del año que sigue y este queda en la lista como un escenario de un año que ya llegó.
+vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-10-28T12:00:00")); });
 import { renderToString } from "react-dom/server";
 import { createElement } from "react";
 import SimuladorFuturo, { construirBase, aplicarCambios } from "../../src/components/SimuladorFuturo.jsx";
