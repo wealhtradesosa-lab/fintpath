@@ -13,6 +13,7 @@ import { montoDelMes } from "./flowHelpers.js";
 import { TRM_PROVISIONAL, trmUsable } from "./trm.js";
 import { abonosDelMes } from "./abonosDeuda.js";
 import { extrasCajaDelMes } from "./gastosExtra.js";
+import { deudaEnElAnio } from "./deudaPagada.js";
 
 export const fxDe = (item, trm) => (item?.moneda === "USD" ? (trmUsable(trm) ?? TRM_PROVISIONAL) : 1);
 
@@ -20,7 +21,10 @@ export const fxDe = (item, trm) => (item?.moneda === "USD" ? (trmUsable(trm) ?? 
 // y moneda. Si el slider mueve la cuota, escala la del mes en la misma proporción.
 // 14-nov-2026: más los abonos extraordinarios registrados en ese mes (abonosDeuda.js).
 // El slider escala la cuota, no el abono: el abono ya ocurrió.
-export const cuotaDeudaDelMes = (d, cuotaBase, año, mes, trm) => {
+// 2-ene-2027: el mes en que se terminó de pagar vale en el año del pago; en un año anterior la cuota va los 12 meses
+// (deudaEnElAnio, lib/deudaPagada.js).
+export const cuotaDeudaDelMes = (deuda, cuotaBase, año, mes, trm) => {
+  const d = deudaEnElAnio(deuda, año);
   const original = Number(d?.pago || d?.pg || 0) || 0;
   const fx = fxDe(d, trm);
   const abono = abonosDelMes(d, año, mes) * fx;

@@ -9,16 +9,19 @@
 // entrante» (UsarCapital): pagar una deuda, invertirle a algo que ya tienes o crear una inversión nueva, cada cosa con su
 // mes. Se guarda en tus datos (usosCapital[año]) y la lectura del año (lib/lecturaDelAnio.js) lo lleva al mes a mes. En
 // otro año, lo decidido se muestra sin botones.
+//
+// 2-ene-2027: en un año que ya pasó («Años anteriores», `pasado`) se dice en pasado («Lo que vendiste en 2026») y sin nada
+// por hacer: ni «ponle el mes en Patrimonio» ni las decisiones guardadas que no contaron.
 import { tx, nombreMes, plata } from "../lib/region.js";
 import { ventasDelAnioEscritas, capitalDelAnio, usosAlGuardar, motivoSinEfecto } from "../lib/lecturaDelAnio.js";
 import { UsarCapital, TablaCapital } from "./AjustaAnio.jsx";
 
 const mesTxt = (m) => tx(nombreMes(m).toLowerCase(), nombreMes(m));
 
-export default function VentasDelAnio({ user, año, fm, tokens: T, onUsos = null }) {
+export default function VentasDelAnio({ user, año, fm, tokens: T, onUsos = null, pasado = false }) {
   const ventas = ventasDelAnioEscritas(user, año);
   const c = capitalDelAnio(user, año);
-  if (!ventas.length && !c.guardadas.length) return null;
+  if (!ventas.length && (pasado || !c.guardadas.length)) return null;
   const fila = { display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, lineHeight: 1.7 };
   const boton = { background: "rgba(var(--fp-ink),0.1)", color: T.txt, border: "1px solid rgba(var(--fp-ink),0.28)", borderRadius: 8, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer", minHeight: 36, whiteSpace: "nowrap" };
   const queEs = (u) => (u.tipo === "deuda" ? tx(`Pagar ${u.nombre || "una deuda"}`, `Pay off ${u.nombre || "a debt"}`) : u.tipo === "aporta" ? tx(`Invertir más en ${u.nombre || "un activo"}`, `Invest more in ${u.nombre || "an asset"}`) : tx(`Crear la inversión ${u.nombre || ""}`, `Create the investment ${u.nombre || ""}`).trim());
@@ -36,10 +39,13 @@ export default function VentasDelAnio({ user, año, fm, tokens: T, onUsos = null
   return (
     <div data-testid="ventas-del-anio" style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 12, padding: 16, marginBottom: 20 }}>
       {ventas.length > 0 ? (<>
-        <div style={{ fontSize: 15, fontWeight: 600, color: T.txt }}>{tx(`Lo que vendes en ${año}, según Patrimonio`, `What you sell in ${año}, per your Net Worth`)}</div>
+        <div style={{ fontSize: 15, fontWeight: 600, color: T.txt }}>{pasado ? tx(`Lo que vendiste en ${año}`, `What you sold in ${año}`) : tx(`Lo que vendes en ${año}, según Patrimonio`, `What you sell in ${año}, per your Net Worth`)}</div>
         <div style={{ fontSize: 13, color: T.txt2, marginTop: 4, marginBottom: 12, lineHeight: 1.5 }}>
-          {tx("Desde el mes de cada venta no cuentan su renta, sus gastos ni la cuota de la deuda que esa venta paga. Lo que queda es capital disponible desde ese mes.",
-            "From the month of each sale, its rent, its expenses and the payment of the debt that the sale pays off stop counting. What is left is available capital from that month.")}
+          {pasado
+            ? tx("Desde el mes de cada venta no contaron su renta, sus gastos ni la cuota de la deuda que esa venta pagó. Lo que quedó fue capital disponible desde ese mes.",
+              "From the month of each sale, its rent, its expenses and the payment of the debt that the sale paid off stopped counting. What was left was available capital from that month.")
+            : tx("Desde el mes de cada venta no cuentan su renta, sus gastos ni la cuota de la deuda que esa venta paga. Lo que queda es capital disponible desde ese mes.",
+              "From the month of each sale, its rent, its expenses and the payment of the debt that the sale pays off stop counting. What is left is available capital from that month.")}
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 440px))", gap: 12 }}>
           {ventas.map((v) => {
@@ -48,17 +54,19 @@ export default function VentasDelAnio({ user, año, fm, tokens: T, onUsos = null
             return (
               <div key={v.activoId} data-testid="venta-del-anio" style={{ background: T.bg3, borderRadius: 10, padding: "12px 14px" }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: T.txt, marginBottom: 6 }}>
-                  {v.nombre} <span style={{ fontWeight: 400, color: T.txt2 }}>· {v.tipo === "vence" ? tx("vence en", "matures in") : tx("venta en", "sale in")} {mesTxt(v.mes)}{v.sinMes ? tx(" (sin mes escrito)", " (no month written)") : ""}</span>
+                  {v.nombre} <span style={{ fontWeight: 400, color: T.txt2 }}>· {v.tipo === "vence" ? (pasado ? tx("venció en", "matured in") : tx("vence en", "matures in")) : tx("venta en", "sale in")} {mesTxt(v.mes)}{v.sinMes ? tx(" (sin mes escrito)", " (no month written)") : ""}</span>
                 </div>
-                <div style={fila}><span style={{ color: T.txt2 }}>{v.tipo === "vence" ? tx("Lo que devuelve", "What it returns") : tx("Precio de venta", "Sale price")}</span><span style={{ color: T.txt, fontVariantNumeric: "tabular-nums" }}>{fm(v.precio)}</span></div>
-                {v.pagoDeudas > 0 && <div style={fila}><span style={{ color: T.txt2 }}>{tx("Paga su deuda", "Pays off its debt")}</span><span style={{ color: T.txt, fontVariantNumeric: "tabular-nums" }}>−{fm(v.pagoDeudas)}</span></div>}
-                <div style={{ ...fila, borderTop: `1px solid ${T.border}`, marginTop: 6, paddingTop: 6, fontWeight: 600 }}><span style={{ color: T.txt }}>{tx("= Te queda de capital disponible", "= Available capital left")}</span><span style={{ color: T.txt, fontVariantNumeric: "tabular-nums" }}>{fm(v.disponible)}</span></div>
-                {v.sinMes && <div data-testid="venta-sin-mes" style={{ fontSize: 12, color: "var(--fp-alerta)", marginTop: 6, lineHeight: 1.5 }}>{v.tipo === "vence" ? tx("No tiene mes escrito: cuenta en diciembre. Ponle el mes en Patrimonio.", "No month written: it counts in December. Set the month in Net Worth.") : tx("No tiene mes escrito: cuenta desde enero. Ponle el mes en Patrimonio.", "No month written: it counts from January. Set the month in Net Worth.")}</div>}
-                {v.deudas.filter((d) => d.pagadaAntes).map((d) => <div key={d.k} style={{ fontSize: 12, color: T.txt2, marginTop: 6, lineHeight: 1.5 }}>{tx(`«${d.nombre}» ya la pagas antes con tu capital: esta venta no la descuenta.`, `You pay off “${d.nombre}” earlier with your capital: this sale doesn't deduct it.`)}</div>)}
+                <div style={fila}><span style={{ color: T.txt2 }}>{v.tipo === "vence" ? (pasado ? tx("Lo que devolvió", "What it returned") : tx("Lo que devuelve", "What it returns")) : tx("Precio de venta", "Sale price")}</span><span style={{ color: T.txt, fontVariantNumeric: "tabular-nums" }}>{fm(v.precio)}</span></div>
+                {v.pagoDeudas > 0 && <div style={fila}><span style={{ color: T.txt2 }}>{pasado ? tx("Pagó su deuda", "Paid off its debt") : tx("Paga su deuda", "Pays off its debt")}</span><span style={{ color: T.txt, fontVariantNumeric: "tabular-nums" }}>−{fm(v.pagoDeudas)}</span></div>}
+                <div style={{ ...fila, borderTop: `1px solid ${T.border}`, marginTop: 6, paddingTop: 6, fontWeight: 600 }}><span style={{ color: T.txt }}>{pasado ? tx("= Te quedó de capital disponible", "= Available capital left") : tx("= Te queda de capital disponible", "= Available capital left")}</span><span style={{ color: T.txt, fontVariantNumeric: "tabular-nums" }}>{fm(v.disponible)}</span></div>
+                {v.sinMes && <div data-testid="venta-sin-mes" style={{ fontSize: 12, color: "var(--fp-alerta)", marginTop: 6, lineHeight: 1.5 }}>{pasado
+                  ? (v.tipo === "vence" ? tx("No tenía mes escrito: cuenta en diciembre.", "No month was written: it counts in December.") : tx("No tenía mes escrito: cuenta desde enero.", "No month was written: it counts from January."))
+                  : (v.tipo === "vence" ? tx("No tiene mes escrito: cuenta en diciembre. Ponle el mes en Patrimonio.", "No month written: it counts in December. Set the month in Net Worth.") : tx("No tiene mes escrito: cuenta desde enero. Ponle el mes en Patrimonio.", "No month written: it counts from January. Set the month in Net Worth."))}</div>}
+                {v.deudas.filter((d) => d.pagadaAntes).map((d) => <div key={d.k} style={{ fontSize: 12, color: T.txt2, marginTop: 6, lineHeight: 1.5 }}>{pasado ? tx(`«${d.nombre}» ya la habías pagado antes con tu capital: esta venta no la descontó.`, `You had paid off “${d.nombre}” earlier with your capital: this sale didn't deduct it.`) : tx(`«${d.nombre}» ya la pagas antes con tu capital: esta venta no la descuenta.`, `You pay off “${d.nombre}” earlier with your capital: this sale doesn't deduct it.`)}</div>)}
                 {/* Lo que se supone se dice: una deuda de este activo que en Deudas ya está marcada como pagada, desde el mes
                     anterior a la venta, se toma como pagada con esta venta (si no, al marcarla el capital subiría solo). */}
-                {v.deudas.filter((d) => d.yaMarcada && d.pagada).map((d) => <div key={d.k} data-testid="venta-deuda-ya-marcada" style={{ fontSize: 12, color: T.txt2, marginTop: 6, lineHeight: 1.5 }}>{tx(`«${d.nombre}» ya está marcada como pagada en Deudas: se toma como pagada con esta venta (${fm(d.saldo)}).`, `“${d.nombre}” is already marked as paid in Debts: it counts as paid with this sale (${fm(d.saldo)}).`)}</div>)}
-                {siguen.map((d) => <div key={d.k} style={{ fontSize: 12, color: "var(--fp-alerta)", marginTop: 6, lineHeight: 1.5 }}>{tx(`La venta no alcanza para pagar «${d.nombre}» (${fm(d.saldo)}): esa deuda sigue con su cuota.`, `The sale doesn't cover “${d.nombre}” (${fm(d.saldo)}): that debt keeps its payment.`)}</div>)}
+                {v.deudas.filter((d) => d.yaMarcada && d.pagada).map((d) => <div key={d.k} data-testid="venta-deuda-ya-marcada" style={{ fontSize: 12, color: T.txt2, marginTop: 6, lineHeight: 1.5 }}>{pasado ? tx(`«${d.nombre}» estaba marcada como pagada en Deudas: se tomó como pagada con esta venta (${fm(d.saldo)}).`, `“${d.nombre}” was marked as paid in Debts: it counted as paid with this sale (${fm(d.saldo)}).`) : tx(`«${d.nombre}» ya está marcada como pagada en Deudas: se toma como pagada con esta venta (${fm(d.saldo)}).`, `“${d.nombre}” is already marked as paid in Debts: it counts as paid with this sale (${fm(d.saldo)}).`)}</div>)}
+                {siguen.map((d) => <div key={d.k} style={{ fontSize: 12, color: "var(--fp-alerta)", marginTop: 6, lineHeight: 1.5 }}>{pasado ? tx(`La venta no alcanzó para pagar «${d.nombre}» (${fm(d.saldo)}): esa deuda siguió con su cuota.`, `The sale didn't cover “${d.nombre}” (${fm(d.saldo)}): that debt kept its payment.`) : tx(`La venta no alcanza para pagar «${d.nombre}» (${fm(d.saldo)}): esa deuda sigue con su cuota.`, `The sale doesn't cover “${d.nombre}” (${fm(d.saldo)}): that debt keeps its payment.`)}</div>)}
               </div>
             );
           })}
@@ -77,7 +85,7 @@ export default function VentasDelAnio({ user, año, fm, tokens: T, onUsos = null
         ) : c.usos.length > 0 ? (
           <div data-testid="capital-del-anio" style={{ borderTop: `1px solid ${T.border}`, marginTop: 16, paddingTop: 16 }}>
             <div style={{ fontSize: 15, fontWeight: 600, color: T.txt, marginBottom: 2 }}>{tx(`Tu capital en ${año}, mes a mes`, `Your capital in ${año}, month by month`)}</div>
-            <TablaCapital ventas={c.ventas} usos={c.usos} año={año} />
+            <TablaCapital ventas={c.ventas} usos={c.usos} año={año} pasado={pasado} />
           </div>
         ) : null}
       </>) : (
@@ -85,7 +93,7 @@ export default function VentasDelAnio({ user, año, fm, tokens: T, onUsos = null
       )}
       {/* Lo guardado que hoy no cuenta no se esconde ni se borra solo: se dice por qué, y la persona decide. Si el motivo es
           el mismo para todas (ya no hay venta ese año), se dice una sola vez. */}
-      {c.sinEfecto.length > 0 && (
+      {!pasado && c.sinEfecto.length > 0 && (
         <div data-testid="capital-sin-efecto" style={{ marginTop: 12, fontSize: 13, color: T.txt2, lineHeight: 1.5 }}>
           <div style={{ color: "var(--fp-alerta)", fontWeight: 600 }}>
             {sinVentas

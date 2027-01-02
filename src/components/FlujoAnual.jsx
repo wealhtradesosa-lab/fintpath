@@ -72,7 +72,15 @@ const nomFrecuencia = (v, l) => tx(l, { mensual: "Monthly", variable: "Variable"
 const fmShortCO = (n) => fmtPlataEs(n);
 const fmShort = (n) => (esUS() ? plataCorta(n) : fmShortCO(n));
 
-export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false, onCapital = null, añoInicial = null, alAbrirEnAño = null }) {
+/**
+ * @param añoFijo        un año que ya pasó, para «Años anteriores» (lib/aniosAnteriores.js): el año no se puede cambiar, no
+ *                       hay nada «próximo» ni «de este mes» y las decisiones con el capital son solo para ver
+ * @param impuestoFijo   el impuesto de ese año ya calculado ({ retencionAnual, saldoPorMes[12] }): no se calcula aquí
+ * @param cabeza         lo que va debajo del título (en «Años anteriores», el aviso de si el año está guardado)
+ * @param alAñoAnterior  (año) => ¿lo abrió? · la flecha ◀ del año en curso lleva a «Años anteriores» en vez de calcular
+ *                       aquí el año pasado; si devuelve false (ese año no está en el menú), se calcula aquí como antes
+ */
+export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false, onCapital = null, añoInicial = null, alAbrirEnAño = null, añoFijo = null, impuestoFijo = null, cabeza = null, alAñoAnterior = null }) {
   // 01-sep-2026: esta sección se le mostraba entera en español a los usuarios
   // de Estados Unidos. Son 18 cadenas; se traducen con un diccionario local en
   // vez de un sistema de i18n, que sería sobreingeniería para este tamaño.
@@ -89,7 +97,10 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
   };
   const { año: añoDefault, mes: mesActualHoy } = getMesActual();
   // Abre en el año en curso, salvo que se llegue desde algo de otro año (`añoInicial`: vale para esa sola entrada).
-  const [año, setAño] = useState(() => (Number(añoInicial) > 0 ? Number(añoInicial) : añoDefault));
+  const [añoElegido, setAño] = useState(() => (Number(añoInicial) > 0 ? Number(añoInicial) : añoDefault));
+  // 1-ene-2027: «Años anteriores» pinta aquí un año que ya pasó, con los datos y el impuesto de su copia guardada.
+  const cerrado = Number(añoFijo) > 2000;
+  const año = cerrado ? Math.round(Number(añoFijo)) : añoElegido;
   useEffect(() => { if (añoInicial != null && alAbrirEnAño) alAbrirEnAño(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const { role } = useRole();
   // 1-ene-2027: lo que llega es la lectura del año en curso (lib/lecturaDelAnio.js). Si aquí se mira otro año, se lee para
@@ -102,6 +113,23 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
   const [mesDetalle, setMesDetalle] = useState(null);
   const [verTodoMes, setVerTodoMes] = useState(false);
 
+  // ─── El impuesto del año: las retenciones (salen cada mes) y el saldo de la declaración (en el mes de cada titular) ───
+  // 1-ene-2027: el impuesto se estima con tus datos sin las marcas de la lectura del año (lib/lecturaDelAnio.js), igual que
+  // en el Dashboard y en Impuestos: así el saldo de fin de año de aquí es el mismo «Quedará» de allá.
+  // Un año que ya pasó trae su impuesto calculado al cierre (`impuestoFijo`): calcularlo hoy lo haría con los ingresos, la
+  // declaración de referencia y las reglas de este año.
+  const impuestoDelAño = useMemo(() => {
+    if (impuestoFijo) {
+      const porMes = Array.from({ length: 12 }, (_, i) => Number(impuestoFijo.saldoPorMes && impuestoFijo.saldoPorMes[i]) || 0);
+      return { retencionAnual: Number(impuestoFijo.retencionAnual) || 0, saldoDelMes: (mes) => porMes[mes - 1] || 0 };
+    }
+    const paraImpuesto = sinMarcasDeLectura(user);
+    const taxData = estimarImpuestoReferente(paraImpuesto, calibracionReferente(paraImpuesto, { modo: "actual" }));
+    let retencionAnual = 0;
+    (taxData?.detalle || []).forEach(td => { retencionAnual += (td.reteN || 0); });
+    return { retencionAnual, saldoDelMes: (mes) => saldoImpuestoDelMes(taxData?.detalle, user?.owners, mes) };
+  }, [impuestoFijo, user]);
+
   // ─── Motor: calcular ingresos/egresos/cash flow por cada mes ──────────
   const datosMensuales = useMemo(() => {
     const trmR = trm || 4200;
@@ -110,18 +138,9 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
     const deudas = user?.deu || user?.deudas || [];
 
     // Impuestos y retención (constantes al mes, anualizados ÷ 12)
-    // 1-ene-2027: el impuesto se estima con tus datos sin las marcas de la lectura del año (lib/lecturaDelAnio.js), igual que
-    // en el Dashboard y en Impuestos: así el saldo de fin de año de aquí es el mismo «Quedará» de allá.
-    const paraImpuesto = sinMarcasDeLectura(user);
-    const taxData = estimarImpuestoReferente(paraImpuesto, calibracionReferente(paraImpuesto, { modo: "actual" }));
-    let impuestoBrutoAnual = 0;
-    let retencionAnual = 0;
-    (taxData?.detalle || []).forEach(td => {
-      impuestoBrutoAnual += (td.impBruto != null ? td.impBruto : (td.impuesto || 0));
-      retencionAnual += (td.reteN || 0);
-    });
+    const retencionAnual = impuestoDelAño.retencionAnual;
     // El saldo de la declaración no se paga cada mes: sale de un golpe en el mes que le toca a cada titular.
-    const impuestoNetoEnMes = (mes) => Math.round(saldoImpuestoDelMes(taxData?.detalle, user?.owners, mes));
+    const impuestoNetoEnMes = (mes) => Math.round(impuestoDelAño.saldoDelMes(mes));
 
     // 14-nov-2026 — Mismas reglas que el simulador (lib/flujoMes.js). Antes la
     // cuota era fija los 12 meses (ignoraba la frecuencia variable, donde se
@@ -182,7 +201,7 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
         esMesActual: (año === añoDefault && mes === mesActualHoy),
       };
     });
-  }, [user, trm, año, añoDefault, mesActualHoy]);
+  }, [user, trm, año, añoDefault, mesActualHoy, impuestoDelAño]);
 
   // ─── Highlights del año ────────────────────────────────────────────
   // ─── Qué hizo distinto a un mes ──────────────────────────────────────
@@ -204,8 +223,10 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
     // quedar en enero–diciembre aunque los montos cubran solo unos meses, y
     // entonces un ingreso que arranca en septiembre se reportaba como un
     // faltante de mayo.
+    // 2-ene-2027: la vigencia y lo típico se calculan para el año que se está mirando, no para el año en curso: el detalle
+    // de un mes de un año que ya pasó (o de uno que no ha llegado) decía cosas de otro año.
     const fueraDeVigencia = (it) => {
-      const { desde, hasta } = rangoEfectivo(it);
+      const { desde, hasta } = rangoEfectivo(it, año);
       return mes < desde || mes > hasta;
     };
     const movs = [];
@@ -216,9 +237,9 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
       if (ing.sim === false || fueraDeVigencia(ing)) return;
       const base = { ...ing, mensual: (Number(ing.mensual) || 0) * (ing.moneda === "USD" ? trmR : 1) };
       const delM = montoDelMes(base, año, mes);
-      const tipico = montoPromedioMensual(base);
+      const tipico = montoPromedioMensual(base, año);
       if (Math.round(delM - tipico) !== 0) {
-        const r = rangoEfectivo(ing);
+        const r = rangoEfectivo(ing, año);
         movs.push({ nombre: ing.nombre || ing.fuente || L.ingresos, tipo: "ingreso",
                     monto: delM, tipico, efecto: delM - tipico,
                     mesesActivos: Math.max(0, r.hasta - r.desde + 1), mesesQueCae: mesesQueCae((k) => montoDelMes(base, año, k)) });
@@ -229,9 +250,9 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
       (items || []).forEach((g) => {
         if (g.sim === false || fueraDeVigencia(g)) return;
         const delM = gastoDelMes(g, año, mes, trmR);
-        const tipico = montoPromedioMensual(g) * fxDe(g, trmR);
+        const tipico = montoPromedioMensual(g, año) * fxDe(g, trmR);
         if (Math.round(delM - tipico) !== 0) {
-          const r = rangoEfectivo(g);
+          const r = rangoEfectivo(g, año);
           movs.push({ nombre: g.c || cat, tipo: "gasto", cat,
                       monto: delM, tipico, efecto: -(delM - tipico),
                       mesesActivos: Math.max(0, r.hasta - r.desde + 1), mesesQueCae: mesesQueCae((k) => gastoDelMes(g, año, k, trmR)) });
@@ -269,7 +290,7 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
     const transiciones = [];
     const mirarTransicion = (it, tipo, nombre) => {
       if (it?.sim === false) return;
-      const { desde, hasta } = rangoEfectivo(it);
+      const { desde, hasta } = rangoEfectivo(it, año);
       if (hasta < desde) return;                       // nunca tuvo vida
       if (desde === mes && mes !== 1) transiciones.push({ nombre, tipo, evento: "empieza" });
       else if (hasta === mes - 1) transiciones.push({ nombre, tipo, evento: "termino" });
@@ -357,20 +378,10 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
     const gastos = user?.gas || user?.gastos || {};
     const deudas = user?.deu || user?.deudas || [];
 
-    // Impuestos anualizados (mismo cálculo que en datosMensuales)
-    // 1-ene-2027: el impuesto se estima con tus datos sin las marcas de la lectura del año (lib/lecturaDelAnio.js), igual que
-    // en el Dashboard y en Impuestos: así el saldo de fin de año de aquí es el mismo «Quedará» de allá.
-    const paraImpuesto = sinMarcasDeLectura(user);
-    const taxData = estimarImpuestoReferente(paraImpuesto, calibracionReferente(paraImpuesto, { modo: "actual" }));
-    let impuestoBrutoAnual = 0;
-    let retencionAnual = 0;
-    (taxData?.detalle || []).forEach(td => {
-      impuestoBrutoAnual += (td.impBruto != null ? td.impBruto : (td.impuesto || 0));
-      retencionAnual += (td.reteN || 0);
-    });
+    // Impuestos anualizados (el mismo cálculo del mes a mes: `impuestoDelAño`).
     // Por titular y en los meses en que se paga, igual que la tabla mes a mes.
     let impuestoNetoAnual = 0;
-    for (let m = 1; m <= 12; m++) impuestoNetoAnual += saldoImpuestoDelMes(taxData?.detalle, user?.owners, m);
+    for (let m = 1; m <= 12; m++) impuestoNetoAnual += impuestoDelAño.saldoDelMes(m);
 
     // ─── INGRESOS por categoría ─────────────────────────────────
     const ingresosPorCat = {};
@@ -443,7 +454,7 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
       }));
 
     return { dataIngresos, dataEgresos, totalIng, totalEgr };
-  }, [user, trm, año]);
+  }, [user, trm, año, impuestoDelAño]);
 
   // ─── Custom tooltip del gráfico ────────────────────────────────────
   const CustomTooltip = ({ active, payload, label }) => {
@@ -474,28 +485,32 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
   return (
     <div>
       <PageHeader
-        label={tx(`Resultado ${año}`, `Result ${año}`)}
-        title={tx(`Cómo se comporta tu año ${año}`, `How your ${año} behaves`)}
+        label={cerrado ? tx(`Años anteriores · Resultado ${año}`, `Past years · Result ${año}`) : tx(`Resultado ${año}`, `Result ${año}`)}
+        title={cerrado ? tx(`Así quedó tu ${año}`, `How your ${año} turned out`) : tx(`Cómo se comporta tu año ${año}`, `How your ${año} behaves`)}
         // 21-oct-2026 — Decía "Planifica con datos reales", la misma mala
         // interpretación del nombre viejo ("Este año · lo real"): acá no hay
         // datos más reales que en el simulador, son los mismos que cargaste.
-        subtitle={tx("Mes a mes, los picos y valles de lo que entra y lo que sale, con lo que tienes cargado.", "See the peaks and valleys of your income and outflows month by month.")}
-        rightSlot={
+        subtitle={cerrado ? tx(`Mes a mes, lo que entró y lo que salió en ${año}.`, `Month by month, what came in and what went out in ${año}.`)
+          : tx("Mes a mes, los picos y valles de lo que entra y lo que sale, con lo que tienes cargado.", "See the peaks and valleys of your income and outflows month by month.")}
+        // Un año que ya pasó no se cambia desde aquí: cada año guardado tiene su entrada en el menú.
+        rightSlot={cerrado ? null : (
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <button onClick={() => setAño(año - 1)}
+            {/* 1-ene-2027: el año que ya pasó vive en «Años anteriores», con su copia; calcularlo aquí lo armaría con lo escrito hoy. */}
+            <button onClick={() => { if (!(alAñoAnterior && año - 1 < añoDefault && alAñoAnterior(año - 1))) setAño(año - 1); }}
               style={{ background: T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 10px", color: T.txt2, fontSize: 12, cursor: "pointer" }}>◀</button>
             <span style={{ fontSize: 13, fontWeight: 700, color: T.txt, minWidth: 50, textAlign: "center" }}>{año}</span>
             <button onClick={() => setAño(año + 1)}
               style={{ background: T.bg3, border: `1px solid ${T.border}`, borderRadius: 8, padding: "6px 10px", color: T.txt2, fontSize: 12, cursor: "pointer" }}>▶</button>
           </div>
-        }
+        )}
       />
+      {cabeza}
 
       {/* 1-ene-2027: lo que Patrimonio dice que vendes (o vence) este año, con su cuenta, y qué haces con ese capital.
           Las decisiones con el capital se toman en el año en curso (y las de un año que ya pasó se pueden corregir); las de
           un año que no ha llegado se deciden en el plan de ese año, en «Año entrante»: aquí solo se ven sus ventas. */}
-      <VentasDelAnio user={user} año={año} fm={fm} tokens={T}
-        onUsos={onCapital && año <= añoDefault ? (a, usos) => { if (guardEdit(role)) onCapital(a, usos); } : null} />
+      <VentasDelAnio user={user} año={año} fm={fm} tokens={T} pasado={cerrado}
+        onUsos={onCapital && !cerrado && año <= añoDefault ? (a, usos) => { if (guardEdit(role)) onCapital(a, usos); } : null} />
 
       {/* ═══ HIGHLIGHTS DEL AÑO — 4 cards ═══ */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginBottom: 20 }}>
@@ -908,8 +923,9 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
           "Esos pagos que son solo una vez al año como seguros o impuestos
           sería genial que tuviesen una alerta de pago que uno sepa que se
           vencen y se pagan tal día". Lista de items NO mensuales ordenada
-          por urgencia: vencidos → este mes → próximos → pagados al final. */}
-      {(() => {
+          por urgencia: vencidos → este mes → próximos → pagados al final.
+          1-ene-2027: en un año que ya pasó no hay pagos próximos ni vencidos. */}
+      {!cerrado && (() => {
         const { mes: mesHoy, año: añoHoy } = getMesActual();
         const pagosAnuales = [];
         Object.entries(user?.gas || user?.gastos || {}).forEach(([cat, items]) => {

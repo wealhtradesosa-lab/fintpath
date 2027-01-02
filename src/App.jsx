@@ -28,11 +28,13 @@ import { sincronizarGastosActivo, conectar, sincronizarUnidades, sincronizarIngr
 import { limpiarFinanciados, gastosQuePaga } from "./lib/financiado.js";
 import { cerrarDeudasPagadas } from "./lib/deudaPagada.js";
 import { paraLeerElAnio, sinMarcasDeLectura, usosParaGuardar } from "./lib/lecturaDelAnio.js";
+import { aniosDelMenu, fotoDelAnio, copiasParaElAnio, apartadoDe, conApartado, claveApartado, clavesApartadasViejas, firmaDeCuenta, fotoSinTasa, esFotoDe, conFoto, sinFoto, copiaParaRestaurar, alRestaurar } from "./lib/aniosAnteriores.js";
 const InversionesModule = lazy(() => import("./components/InversionesModule"));
 const MiCuenta = lazy(() => import("./components/MiCuenta"));
 const TarjetaMP = lazy(() => import("./components/TarjetaMP"));
 const AdminMetrics = lazy(() => import("./components/AdminMetrics"));
 const FlujoAnual = lazy(() => import("./components/FlujoAnual"));
+const AnioAnterior = lazy(() => import("./components/AnioAnterior"));
 const CsvImport = lazy(() => import("./components/CsvImport"));
 const CalculadoraWizard = lazy(() => import("./components/CalculadoraWizard"));
 const SimuladorAvanzado = lazy(() => import("./components/SimuladorAvanzado"));
@@ -1171,7 +1173,11 @@ export default function FinPath(){
     if(!lastBackup||now-parseInt(lastBackup)>86400000){
       try{
         const backups=JSON.parse(localStorage.getItem("fp3_backups")||"[]");
-        backups.push({date:new Date().toISOString(),data:JSON.stringify(u)});
+        // 2-ene-2027: la copia es de Mi dinero; los años guardados en «Años anteriores» no van adentro (cada año guardado
+        // se repetía en las 7 copias y podía llenar el espacio del navegador: sin espacio, la copia falla sin avisar).
+        // «Restaurar último backup» conserva los años guardados que haya en ese momento.
+        const{aniosAnteriores:_añosGuardados,...sinAñosGuardados}=u;
+        backups.push({date:new Date().toISOString(),data:JSON.stringify(sinAñosGuardados)});
         if(backups.length>7)backups.shift();
         localStorage.setItem("fp3_backups",JSON.stringify(backups));
         localStorage.setItem("fp3_last_backup",String(now));
@@ -1187,6 +1193,71 @@ export default function FinPath(){
   setRegion({ idioma: u?.lang || (jurisdiction === "US" ? "en" : "es"), pais: jurisdiction });
   // En EE. UU. las pantallas compartidas trabajan en dólares: TRM 1 (lo que esté en USD queda igual).
   const trmPais = jurisdiction === "US" ? 1 : trm;
+  // 1-ene-2027 (Santiago: «¿dónde queda entonces el año 2026 como histórico?»). La app guarda sola en este navegador hasta 7
+  // copias de los datos (`fp3_backups`, más arriba): una cuando carga o cambia algo y han pasado más de 24 horas desde la
+  // anterior. Con ellas se arma el año que pasó para «Años anteriores» (lib/aniosAnteriores.js): con la última copia tomada
+  // ese año (`cierre`) y con la primera del año nuevo (`inicio`); la pantalla dice el día y la hora de cada una y la persona
+  // escoge. Como esas 7 se van reemplazando, se apartan en cuanto se ven (`fp3_cierre_AAAA`, una entrada por cuenta): quedan
+  // en el navegador, no cambian los datos de la persona ni salen de ahí hasta que ella toca «Guardar». Solo las de esta
+  // misma cuenta, y nunca en la demo. Se apartan aunque el año ya esté guardado (pudo guardarse desde otro equipo, con lo
+  // escrito ese día): así siguen a la mano. «Cerrar sesión» borra del navegador todo lo de Finpathia, también esto.
+  // 2-ene-2027 (revisión independiente): el año va en lo que se guarda y en las dependencias (con la app abierta en el
+  // cambio de año, la copia de 2026 se ofrecía como 2027), y la cuenta también (al pasar a otra cuenta se vuelve a buscar).
+  const[copiasAnterior,setCopiasAnterior]=useState(null);
+  const añoDeHoy=new Date().getFullYear();
+  const cuentaDeCopias=firmaDeCuenta(u);
+  const hayTasaHoy=!!trmReal(u);
+  useEffect(()=>{
+    if(!u||!cuentaDeCopias){setCopiasAnterior(null);return}
+    const añoAnt=añoDeHoy-1;
+    let cierre=null,inicio=null;
+    try{
+      const clave=claveApartado(añoAnt);
+      let lista=null;try{lista=JSON.parse(localStorage.getItem(clave)||"null")}catch{lista=null}
+      ({cierre,inicio}=apartadoDe(lista,añoAnt,u));
+      if(!cierre||!inicio){
+        const copias=copiasParaElAnio(JSON.parse(localStorage.getItem("fp3_backups")||"[]"),añoAnt,u);
+        // La copia pasa por los mismos arreglos que los datos al cargarse (forma al día, deudas pagadas cerradas, gastos
+        // que ya paga un crédito): así el año se lee igual que se leía ese día en la app.
+        const armar=(copia)=>{
+          const base=sanitize(copia.datos)||copia.datos;
+          if(Array.isArray(base.deu))base.deu=cerrarDeudasPagadas(base.deu);
+          if(base.gas)base.gas=limpiarFinanciados(base.gas,base.deu||[]);
+          // La tasa del dólar: la de la copia; si no la trae, la de hoy (la misma para su impuesto). Queda dentro de la foto.
+          if(jurisdiction!=="US"&&!trmReal(base)&&trmReal(u))base.trm=trmReal(u);
+          return fotoDelAnio(base,añoAnt,{trm:jurisdiction==="US"?1:(trmReal(base)||0),copiaDel:copia.fecha});
+        };
+        const nuevoCierre=!cierre&&copias.cierre?armar(copias.cierre):null,nuevoInicio=!inicio&&copias.inicio?armar(copias.inicio):null;
+        cierre=cierre||nuevoCierre;inicio=inicio||nuevoInicio;
+        // Se aparta lo que ya trae con qué leerse: con montos en dólares y sin tasa todavía, se espera a que cargue la tasa.
+        const lista1=(f)=>(f&&!fotoSinTasa(f)?f:null);
+        if(lista1(nuevoCierre)||lista1(nuevoInicio)){
+          try{localStorage.setItem(clave,JSON.stringify(conApartado(lista,añoAnt,u,{cierre:lista1(cierre),inicio:lista1(inicio)})))}
+          catch{
+            // Sin espacio para las dos: al menos la del año que pasó. Si tampoco cabe, se vuelve a intentar en la próxima carga.
+            try{if(lista1(cierre))localStorage.setItem(clave,JSON.stringify(conApartado(lista,añoAnt,u,{cierre:lista1(cierre)})))}catch{/* sin espacio */}
+          }
+        }
+      }
+    }catch(e){cierre=null;inicio=null;try{console.warn("Años anteriores: no se pudo leer la copia automática del año",e)}catch{/* sin consola */}}
+    // Lo apartado de años que ya no se pueden armar solo ocupa espacio: se quita. Con dos años de margen (se conserva lo del
+    // año que acaba de pasar y lo de los dos anteriores), por si el reloj del equipo estuvo adelantado.
+    try{clavesApartadasViejas(Object.keys(localStorage),añoAnt-2).forEach(k=>localStorage.removeItem(k))}catch{/* navegador sin almacenamiento */}
+    setCopiasAnterior(cierre||inicio?{año:añoAnt,cuenta:cuentaDeCopias,cierre,inicio}:null);
+  },[!!u,cuentaDeCopias,jurisdiction,añoDeHoy,hayTasaHoy]);
+  // «Años anteriores» lista los años guardados y, aunque todavía no esté guardado, el año que acaba de pasar
+  // (lib/aniosAnteriores.js). No en la demostración (se arma al entrar, con el año en curso) ni en una cuenta creada este año.
+  const ofrecerAñoAnterior=!!u&&!u?.p?.demo&&!(authUser&&authUser.created_at&&new Date(authUser.created_at).getFullYear()>=añoDeHoy);
+  const añosAnt=u?aniosDelMenu(u,añoDeHoy,{ofrecerAnterior:ofrecerAñoAnterior}):[];
+  const añosAntClave=añosAnt.join(",");
+  // Una página de un año que no está en el menú (se quitó lo guardado, cambió el año con la app abierta, un enlace viejo)
+  // no se queda en «Próximamente»: va a «Resultado» del año en curso. Y «ant» a secas (la puerta del menú) va a su primer año.
+  useEffect(()=>{
+    const m=/^ant(\d{4})?$/.exec(pg||"");
+    if(!u||!m)return;
+    if(!m[1])setPg(añosAnt.length?"ant"+añosAnt[0]:"flujo");
+    else if(!añosAnt.includes(Number(m[1])))setPg("flujo");
+  },[pg,!!u,añosAntClave]);
   // En EE. UU. no hay "pendiente de tasa": todo está en dólares y la TRM no entra en los totales.
   const estTrmPais = jurisdiction === "US" ? { trm: 1, modo: "sin_usd", fecha: null } : estTrm;
   const showToast=(msg)=>{setToast(msg);setTimeout(()=>setToast(""),3000)};
@@ -2480,6 +2551,8 @@ export default function FinPath(){
   const lang=u?.lang||(isUS?"en":"es");
   const isEN=lang==="en";
   const añoMenu=new Date().getFullYear();
+  // 1-ene-2027: «Años anteriores» lista los años guardados y, aunque todavía no esté guardado, el año que acaba de pasar
+  // (`añosAnt`, calculado arriba junto a las copias del año).
   // 31-dic-2026: los escenarios de «Próximos 10 años» llevan su año base. Mientras sean de un año anterior, el menú los rotula con ese año (lib/anioEscenarios.js).
   // 1-ene-2027: cada escenario lleva sus propios años. «Ajusta» dice los de lo que está en la tabla; «Proyección», los de los
   // escenarios guardados si todos van en el mismo período (con varios períodos, «Proyecciones»: adentro cada grupo dice los suyos).
@@ -2508,6 +2581,7 @@ export default function FinPath(){
       // sola —"Este año"— con sus dos vistas adentro. Las rutas no cambian
       // (`flujo` y `sim` siguen siendo las páginas): cambia la puerta.
       // `goesTo` = el padre no tiene página propia, lleva a su primera vista.
+      ...(añosAnt.length?[{id:"ant",i:"",l:isEN?"Past years":"Años anteriores",hasChildren:true,goesTo:"ant"+añosAnt[0]},...añosAnt.map(a=>({id:"ant"+a,i:"",l:isEN?`Result ${a}`:`Resultado ${a}`,parent:"ant"}))]:[]),
       {id:"anio",i:"",l:isEN?"This year":"Este año",hasChildren:true,goesTo:"flujo"},{id:"flujo",i:"",l:isEN?`Result ${añoMenu}`:`Resultado ${añoMenu}`,parent:"anio"},{id:"sim",i:"",l:isEN?`Adjust ${añoMenu}`:`Ajusta ${añoMenu}`,parent:"anio"},{id:"entr",i:"",l:isEN?"Next year":"Año entrante",hasChildren:true,goesTo:"simfr"},{id:"simfr",i:"",l:isEN?`Projection ${añoMenu+1}`:`Proyección ${añoMenu+1}`,parent:"entr"},{id:"simf",i:"",l:isEN?`Adjust ${añoMenu+1}`:`Ajusta ${añoMenu+1}`,parent:"entr"},{id:"f10",i:"",l:isEN?"Next 10 years":"Próximos 10 años",hasChildren:true,goesTo:((u?.futuro10?.escenarios)||[]).length?"f10esc":"f10crear"},{id:"f10esc",i:"",l:isEN?rotF10.proyeccion.en:rotF10.proyeccion.es,parent:"f10"},{id:"f10crear",i:"",l:isEN?rotF10.ajusta.en:rotF10.ajusta.es,parent:"f10"},{id:"norte",i:"",l:isEN?"Your North":"Tu Norte",hidden:true},{id:"met",i:"",l:isEN?"Goals":"Metas",hidden:true},{id:"trd",i:"",l:"Trading",
       // 26-jul-2026 — OCULTO DEL MENÚ, NO ELIMINADO.
       // Uso real medido en la base: 2 de 86 cuentas tienen posiciones
@@ -2530,7 +2604,14 @@ export default function FinPath(){
 
   const secNames={dash:"Dashboard",inv:"Patrimonio",ing:"Ingresos",gas:"Gastos",deu:"Deudas",eco:"Ecosistema",trd:"Trading",sim:"Ajusta este año",met:"Metas",pen:"Pensiones",tax:"Planeación Tributaria",btc:"Ahorro BTC",coach:"Coaches IA",asesor:"Asesor IA",price:"Planes",cuenta:"Mi cuenta"};
   if(typeof document!=="undefined")document.title="FINPATHIA"+(secNames[pg]?" — "+secNames[pg]:"");
-  const rp=()=>{if(!u)return null;switch(pg){
+  const rp=()=>{if(!u)return null;
+    // 1-ene-2027: «Años anteriores · Resultado AAAA» (`ant2026`): el año que pasó, con su copia; solo para ver.
+    // Las copias automáticas solo se pasan si son de ESE año y de ESTA cuenta, y solo se guarda una copia de ese mismo año.
+    // Un año que no está en el menú no se pinta: el efecto de arriba lleva a «Resultado» del año en curso.
+    {const mAnt=/^ant(\d{4})$/.exec(pg||""),añoAnt=mAnt?Number(mAnt[1]):0;
+      if(añoAnt&&añosAnt.includes(añoAnt))return <AnioAnterior key={pg} user={u} año={añoAnt} trm={trmPais} fotosDeCopia={copiasAnterior&&copiasAnterior.año===añoAnt&&copiasAnterior.cuenta===cuentaDeCopias?copiasAnterior:null} onGuardar={f=>{if(esFotoDe(f,añoAnt))upd("aniosAnteriores",conFoto(u.aniosAnteriores,f))}} onQuitar={()=>upd("aniosAnteriores",sinFoto(u.aniosAnteriores,añoAnt))} seVuelveAArmar={ofrecerAñoAnterior&&añoAnt===añoDeHoy-1}/>;
+      if(mAnt||pg==="ant")return null}
+    switch(pg){
     case"dash":{
     // Encabezado de sección (25-jul-2026). La jerarquía existía solo como
     // comentarios en el código: el usuario bajaba por diez bloques sin
@@ -3540,7 +3621,7 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
     case"sim":return isUS?<SimuladorUS user={{ingresos:(uv&&uv.ingresos)||[],gastos:(uv&&uv.gas)||{},deudas:(uv&&uv.deu)||[],trm:u?.trm||1}} totals={t}/>:<><SimuladorAvanzado trmReal={trm>0?trm:null} impuestoData={impRef} onInflacionChange={v=>upd("inflacionPct",v)} user={{inflacionPct:u?.inflacionPct,inv:(u&&u.inv)||[],gastos:(uv&&uv.gas)||{},deudas:(uv&&uv.deu)||[],ibkr:(u&&u.ibk)||[],trm,ingresos:(uv&&uv.ingresos)||[],metas:(u&&u.metas)||[],owners:(u&&u.owners)||[{id:"own_1",name:"Personal",type:"natural"}],_calRef:calRef}} totals={t} fmt={fm} onNavigate={setPg} onMarcarRenta={modoConsulta?null:(idx,v)=>setU(p=>p?{...p,ingresos:(p.ingresos||[]).map((x,n)=>n===idx?{...x,rentaPasiva:v}:x)}:p)}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
     // "anio" es la puerta del menú, no una página: si alguien cae ahí, es el mes a mes.
     case"anio":
-    case"flujo":return <><FlujoAnual user={uv} trm={trmPais} isEN={isEN} añoInicial={añoResultado} alAbrirEnAño={()=>setAñoResultado(null)} onCapital={(año,usos)=>upd("usosCapital",usosParaGuardar(u,año,usos))}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
+    case"flujo":return <><FlujoAnual user={uv} trm={trmPais} isEN={isEN} añoInicial={añoResultado} alAbrirEnAño={()=>setAñoResultado(null)} onCapital={(año,usos)=>upd("usosCapital",usosParaGuardar(u,año,usos))} alAñoAnterior={a=>añosAnt.includes(a)?(setPg("ant"+a),true):false}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
     // Panel del dueño del producto — bloqueado por email en el cliente Y en la
     // función serverless (que además valida contra su propia lista de admins).
     case"metrics":return isAdmin?<AdminMetrics email={u?.p?.email} fmt={fm} T={T}/>:<div style={{padding:40,textAlign:"center",color:T.tx3}}>No disponible.</div>;
@@ -4062,7 +4143,12 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
     case"cuenta":
     case"set":{
     const cuentaConfig=<div style={{display:"grid",gridTemplateColumns:mb?"1fr":"1fr 1fr",gap:20}}><Cd s={{padding:20}}><h3 style={{fontSize:15,fontWeight:700,margin:"0 0 16px"}}>Perfil</h3><div style={{display:"flex",flexDirection:"column",gap:14}}><In l="Nombre" value={u?.p?.name||""} onChange={v=>setU(p=>({...p,p:{...p.p,name:v}}))}/><In l="Email" value={u?.p?.email||""} onChange={v=>setU(p=>({...p,p:{...p.p,email:v}}))}/><In l="TRM (Tasa de cambio USD→COP)" value={(u&&u.trm)} onChange={v=>setU(p=>({...p,trm:+v>0?+v:undefined,trmSrc:+v>0?"manual":undefined,trmFecha:+v>0?new Date().toISOString().slice(0,10):undefined}))} type="number"/><div><label htmlFor="inflacion-global" style={{fontSize:11,fontWeight:600,color:T.tx3,letterSpacing:1,display:"block",marginBottom:6}}>{tx("Inflación que usa la app (% anual)","Inflation the app uses (% per year)")}</label><InputDecimalEs id="inflacion-global" value={(u&&u.inflacionPct)!=null?u.inflacionPct:(isUS?3:4)} onChange={v=>upd("inflacionPct",v)} style={{width:"100%",background:T.bg3,border:"1px solid "+T.border,color:T.txt,padding:"10px 12px",borderRadius:8,fontSize:13,outline:"none"}}/><div style={{fontSize:11,color:T.tx3,marginTop:4,lineHeight:1.5}}>{/* 28-dic-2026: antes se editaba dentro del análisis detallado del Dashboard. */}{tx("La usan el comparativo del Dashboard, la proyección de patrimonio y los simuladores.","Used by the Dashboard comparison, the net worth projection and the simulators.")}</div></div>{(u?.jurisdiction||"CO")==="CO"&&<div><label style={{fontSize:11,fontWeight:600,color:T.tx3,letterSpacing:1,display:"block",marginBottom:6}}>Componente inflacionario (% exento rendimientos)</label><input type="number" step="0.01" value={u?.componenteInflacionarioPct!=null?u.componenteInflacionarioPct:50.88} onChange={e=>{const v=+e.target.value;if(!isNaN(v)&&v>=0&&v<=100)setU(p=>({...p,componenteInflacionarioPct:v}))}} style={{width:"100%",background:T.bg3,border:"1px solid "+T.border,color:T.txt,padding:"10px 12px",borderRadius:8,fontSize:13,outline:"none"}}/><div style={{fontSize:11,color:T.tx3,marginTop:4,lineHeight:1.5}}>Art. 38-39 ET · Decreto 0771/2025: <strong>50,88%</strong> para año gravable 2024. Parte de intereses bancarios/CDT/FIC que NO constituye renta para persona natural no obligada a llevar contabilidad. Actualizable cuando la DIAN publique el decreto del próximo año.</div></div>}<div><label style={{fontSize:11,fontWeight:600,color:T.tx3,letterSpacing:1,display:"block",marginBottom:6}}>Jurisdicción fiscal</label><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>{[{code:"CO",flag:"",name:"Colombia"},{code:"US",flag:"",name:"United States"}].map(c=>{const sel=(u?.jurisdiction||"CO")===c.code;return<button key={c.code} type="button" onClick={async()=>{if((u?.jurisdiction||"CO")===c.code)return;if(!(await confirmar(`¿Cambiar jurisdicción fiscal a ${c.name}?\n\nEsto cambia las reglas fiscales, el módulo de pensiones (Colpensiones+RAIS vs 401k) y la planeación tributaria. Tus datos se conservan — solo cambia cómo se calculan y presentan.`)))return;setU(p=>({...p,jurisdiction:c.code}));showToast(`✓ Jurisdicción cambiada a ${c.name}`)}} style={{padding:"10px 12px",borderRadius:8,border:"1px solid "+(sel?T.gn:T.border),background:sel?T.gnB:T.bg2,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:6,color:sel?T.gn:T.tx2,fontWeight:sel?700:400,fontSize:12}}><span style={{fontSize:16}}>{c.flag}</span>{c.name}</button>})}</div><div style={{fontSize:11,color:T.tx3,marginTop:4,lineHeight:1.5}}>Define el módulo de pensiones, plan tributario y moneda por default.</div></div></div></Cd><Cd s={{padding:20}}><h3 style={{fontSize:15,fontWeight:700,margin:"0 0 16px"}}>Datos</h3><div style={{display:"flex",flexDirection:"column",gap:10}}><div style={{padding:12,background:T.bg3,borderRadius:10,fontSize:13}}><strong>Plan:</strong> {plan} {!hasProAccess&&<span onClick={()=>setPg("price")} style={{color:T.gn,cursor:"pointer",fontWeight:600}}> → Upgrade</span>}</div>{isAdmin&&<div style={{padding:12,background:T.bg3,borderRadius:10,fontSize:13}}><strong>Plan manual:</strong> <select value={(u?.p?.plan)||"free"} onChange={e=>setU(p=>({...p,p:{...p.p,plan:e.target.value}}))} style={{background:T.bg2,border:"1px solid "+T.border,color:T.tx,padding:"4px 8px",borderRadius:6,marginLeft:8}}><option value="free">Free</option><option value="basico">Básico</option><option value="pro">Pro</option><option value="pro_familiar">Pro Familiar</option></select></div>}<Bt v="s" onClick={async()=>{if(((u&&u.inv)||[]).filter(i=>i.sim!==false).length>0||Object.keys((u&&u.gas)||{}).length>0){if(!(await confirmar(isEN?"This replaces your current data with sample data. Continue?":"Esto reemplazará tus datos actuales con datos de ejemplo. ¿Continuar?")))return}isUS?demoUS():demo()}} st={{justifyContent:"center"}}>{isEN?"Load sample data":"Cargar datos demo"}</Bt><Bt v="s" onClick={()=>{const d=localStorage.getItem(SK);if(!d)return avisar("No hay datos");const b=new Blob([d],{type:"application/json"});const u2=URL.createObjectURL(b);const a=document.createElement("a");a.href=u2;a.download="finpathia-backup-"+new Date().toISOString().split("T")[0]+".json";a.click()}} st={{justifyContent:"center"}}>Exportar Datos (JSON)</Bt>
-              <Bt v="s" onClick={()=>{try{const backups=JSON.parse(localStorage.getItem("fp3_backups")||"[]");if(!backups.length){avisar("No hay backups disponibles");return}const last=backups[backups.length-1];const d=JSON.parse(last.data);confirmar("¿Restaurar backup del "+new Date(last.date).toLocaleDateString("es-CO")+"? Esto reemplazará tus datos actuales.").then((ok) => { if (ok) {setU(sanitize(d));showToast("Backup restaurado")} })}catch{avisar("Error restaurando backup")}}} st={{justifyContent:"center"}}>Restaurar último backup</Bt>
+              <Bt v="s" onClick={()=>{try{
+                /* 2-ene-2027: se restaura la copia más reciente que no sea de otra cuenta (antes, la última del navegador, fuera
+                   de quien fuera: la de la demostración, por ejemplo). Restaurar reemplaza Mi dinero; los años guardados en
+                   «Años anteriores» son los de ahora: no se borran ni se traen de la copia (lib/aniosAnteriores.js). */
+                const copia=copiaParaRestaurar(JSON.parse(localStorage.getItem("fp3_backups")||"[]"),u);if(!copia){avisar("No hay backups disponibles");return}const d=copia.datos;confirmar("¿Restaurar backup del "+new Date(copia.fecha).toLocaleDateString("es-CO")+"? Esto reemplazará tus datos actuales.").then((ok) => { if (ok) {
+                setU(prev=>{const r=sanitize(d);return r?alRestaurar(r,prev):prev});showToast("Backup restaurado")} })}catch{avisar("Error restaurando backup")}}} st={{justifyContent:"center"}}>Restaurar último backup</Bt>
               <div style={{marginTop:12,padding:12,background:T.bg3,borderRadius:10}}>
                 <div style={{fontSize:12,fontWeight:700,marginBottom:8}}>Planeación Tributaria</div>
                 <div style={{fontSize:12,color:T.tx3,marginBottom:10,lineHeight:1.6}}>Registra las personas o empresas <strong>en Colombia</strong> para las que quieras estimar impuestos. Al asignar un propietario a tus ingresos, la sección <strong>Impuestos</strong> calculará un aproximado del pago de renta por cada uno.<br/><br/>Es opcional: solo registra los que quieras analizar. Si tienes entidades en otros países (ej. USA), no las incluyas aquí.</div>

@@ -32,7 +32,7 @@ const MENU = {
   dash: [LayoutGrid], inv: [ChartColumnIncreasing], ing: [CircleDollarSign, ArrowUp], gas: [CircleDollarSign, ArrowDown],
   deu: [Database, CircleAlert], eco: [Waypoints], tax: [FileText, Percent], taxopt: [FileText, Percent], famtax: [Users], prevtax: [History],
   taxcalc: [Calculator], taxinf: [FileBarChart], contclientes: [Briefcase],
-  anio: [CalendarDays], flujo: [RefreshCw, DollarSign, "centro"], sim: [ChartSpline], entr: [CalendarClock], simf: [SlidersHorizontal], simfr: [ChartPie], f10: [Sunrise], f10crear: [PencilRuler], f10esc: [Layers],
+  ant: [History], anio: [CalendarDays], flujo: [RefreshCw, DollarSign, "centro"], sim: [ChartSpline], entr: [CalendarClock], simf: [SlidersHorizontal], simfr: [ChartPie], f10: [Sunrise], f10crear: [PencilRuler], f10esc: [Layers],
   norte: [Compass], met: [Target], trd: [CandlestickChart], calc: [Calculator], pen: [Armchair], btc: [Bitcoin],
   buyvsinvest: [House], gocasional: [Tag], aportes: [HandCoins], asesor: [Bot], coach: [Users],
   price: [Gem], cuenta: [Settings], glosario: [BookOpen], metrics: [BarChart3],
@@ -55,7 +55,8 @@ export function DefsIconos() {
 
 /** Ícono de línea del menú lateral, con el degradado de la marca. */
 export function IconoMenu({ id, size = 20 }) {
-  const [Base, Insignia, modo] = MENU[id] || [Circle];
+  // «Años anteriores»: cada año guardado (`ant2026`) es un «Resultado», con su mismo ícono.
+  const [Base, Insignia, modo] = MENU[id] || (/^ant\d{4}$/.test(id || "") ? MENU.flujo : null) || [Circle];
   const p = { strokeWidth: 1.75, stroke: "url(#fp-grad-icono)", "aria-hidden": "true" };
   if (!Insignia) return <Base size={size} {...p} style={{ flexShrink: 0 }} />;
   const centro = modo === "centro";
