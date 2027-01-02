@@ -189,11 +189,26 @@ function TiraMeses({ meses }) {
  * parte de la página.
  * La fila es una rejilla con clases de tema.css: en ancho, una línea; en el celular, mes y monto arriba y lo demás debajo.
  */
-export function TablaCapital({ ventas = [], usos = [], cfg = {}, año, onCambiar = null, onQuitar = null, onPagaDesde = null, formularioDe = null }) {
+/** @param pasado  2-ene-2027: en un año que ya pasó («Años anteriores») lo mismo se dice en pasado: «Pagaste…», «te quedaban…» */
+export function TablaCapital({ ventas = [], usos = [], cfg = {}, año, onCambiar = null, onQuitar = null, onPagaDesde = null, formularioDe = null, pasado = false }) {
   const hilo = hiloCapital(ventas, usos, cfg);
   if (!hilo.length) return null;
   const cap = resumenCapital(ventas, usos, cfg);
+  const queHacia = (e) => {
+    if (e.tipo === "llega") return e.liquidez ? tx(`Pasó a tu capital: ${e.nombre}`, `Moved into your capital: ${e.nombre}`) : tx(`Te llegó la venta de ${e.nombre}`, `Sale of ${e.nombre} came in`);
+    if (e.tipo === "vence") return tx(`Venció ${e.nombre}: te devolvieron su valor`, `${e.nombre} matured`);
+    const u = e.uso || {};
+    if (e.tipo === "deuda") {
+      const falta = Math.max(0, (Number(u.saldo) || 0) - (Number(u.abonadoAntes) || 0) - (Number(u.monto) || 0));
+      return pagaCompleta(u)
+        ? tx(`${Number(u.abonadoAntes) > 0 ? "Terminaste de pagar" : "Pagaste"} ${e.nombre}. Su cuota dejó de salir desde ${mesF(e.mes)}.`, `You paid off ${e.nombre}. Its payment stopped from ${mesL(e.mes)}.`)
+        : tx(`Abonaste a ${e.nombre}. Te faltaban ${plata(falta)} para pagarla: la cuota siguió igual.`, `Partial payment to ${e.nombre} (${plata(falta)} still owed): the payment stayed the same.`);
+    }
+    const renta = Number(u.renta) > 0 ? tx(` Te pagó ${plata(u.renta)} al mes desde ${mesF(mesRenta(u))}.`, ` Paid you ${plata(u.renta)}/mo from ${mesL(mesRenta(u))}.`) : tx(" No le pusiste renta.", " No income set.");
+    return e.tipo === "aporta" ? tx(`Invertiste más en ${e.nombre}.${renta}`, `You invested more in ${e.nombre}.${renta}`) : tx(`Creaste la inversión ${e.nombre}.${renta}`, `You created the investment ${e.nombre}.${renta}`);
+  };
   const queHace = (e) => {
+    if (pasado) return queHacia(e);
     if (e.tipo === "llega") return e.liquidez ? tx(`Pasa a tu capital: ${e.nombre}`, `Moves into your capital: ${e.nombre}`) : tx(`Te llega la venta de ${e.nombre}`, `Sale of ${e.nombre} comes in`);
     if (e.tipo === "vence") return tx(`Vence ${e.nombre}: te devuelven su valor`, `${e.nombre} matures`);
     const u = e.uso || {};
@@ -218,7 +233,7 @@ export function TablaCapital({ ventas = [], usos = [], cfg = {}, año, onCambiar
               <span className="fp-cf-txt" style={{ ...E.texto, minWidth: 0 }}>{queHace(e)}</span>
               {/* Lo que entra va en verde (sube); lo que sale y los saldos, en el color del texto. */}
               <span className="fp-cf-monto" style={{ ...E.cifra, color: e.monto >= 0 ? C.ok : C.text, textAlign: "right" }}>{e.monto >= 0 ? "+" : ""}{plata(e.monto)}</span>
-              <span className="fp-cf-queda" style={{ ...E.chico, color: e.saldo < -0.5 ? C.danger : C.muted }}>{e.saldo < -0.5 ? tx(`te faltan ${plata(-e.saldo)}`, `short ${plata(-e.saldo)}`) : tx(`te quedan ${plata(e.saldo)}`, `${plata(e.saldo)} left`)}</span>
+              <span className="fp-cf-queda" style={{ ...E.chico, color: e.saldo < -0.5 ? C.danger : C.muted }}>{e.saldo < -0.5 ? tx(`${pasado ? "te faltaban" : "te faltan"} ${plata(-e.saldo)}`, `short ${plata(-e.saldo)}`) : tx(`${pasado ? "te quedaban" : "te quedan"} ${plata(e.saldo)}`, `${plata(e.saldo)} left`)}</span>
             </div>
             {e.uso && onCambiar && !form ? (
               <div className="fp-cf-acc" style={{ display: "flex", gap: 8, flexWrap: "wrap", paddingBottom: 12 }}>
@@ -236,7 +251,7 @@ export function TablaCapital({ ventas = [], usos = [], cfg = {}, año, onCambiar
         );
       })}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "2px 12px", flexWrap: "wrap", padding: "12px 0 0", ...E.linea }}>
-        <span style={E.nombre}>{cap.porUsar >= -0.5 ? tx(`= Por usar al terminar ${año}`, `= Left to use at the end of ${año}`) : tx(`= Te faltan en ${año}`, `= Short in ${año}`)}</span>
+        <span style={E.nombre}>{cap.porUsar >= -0.5 ? tx(pasado ? `= Sin usar al terminar ${año}` : `= Por usar al terminar ${año}`, pasado ? `= Unused at the end of ${año}` : `= Left to use at the end of ${año}`) : tx(pasado ? `= Te faltaron en ${año}` : `= Te faltan en ${año}`, `= Short in ${año}`)}</span>
         <span style={{ ...E.cifra, fontSize: 20, marginLeft: "auto", color: cap.porUsar >= -0.5 ? C.text : C.danger }}>{plata(Math.abs(cap.porUsar))}</span>
       </div>
     </div>

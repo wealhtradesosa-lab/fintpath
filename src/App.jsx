@@ -28,7 +28,7 @@ import { sincronizarGastosActivo, conectar, sincronizarUnidades, sincronizarIngr
 import { limpiarFinanciados, gastosQuePaga } from "./lib/financiado.js";
 import { cerrarDeudasPagadas } from "./lib/deudaPagada.js";
 import { paraLeerElAnio, sinMarcasDeLectura, usosParaGuardar } from "./lib/lecturaDelAnio.js";
-import { aniosDelMenu, fotoDelAnio, copiaAutomaticaDelAnio, fotoApartada, paraApartar, claveApartado, conFoto, sinFoto } from "./lib/aniosAnteriores.js";
+import { aniosDelMenu, fotoDelAnio, copiasParaElAnio, apartadoDe, conApartado, claveApartado, firmaDeCuenta, fotoSinTasa, esFotoDe, conFoto, sinFoto } from "./lib/aniosAnteriores.js";
 const InversionesModule = lazy(() => import("./components/InversionesModule"));
 const MiCuenta = lazy(() => import("./components/MiCuenta"));
 const TarjetaMP = lazy(() => import("./components/TarjetaMP"));
@@ -1190,37 +1190,67 @@ export default function FinPath(){
   // En EE. UU. las pantallas compartidas trabajan en dólares: TRM 1 (lo que esté en USD queda igual).
   const trmPais = jurisdiction === "US" ? 1 : trm;
   // 1-ene-2027 (Santiago: «¿dónde queda entonces el año 2026 como histórico?»). La app guarda sola en este navegador hasta 7
-  // copias de los datos, una por día de uso (`fp3_backups`, más abajo). La más reciente del año que pasó es ese año antes de
-  // los cambios del año nuevo: con ella se arma la copia del año para «Años anteriores» (lib/aniosAnteriores.js). Como esas 7
-  // se van reemplazando, la del cierre se aparta en cuanto se ve (`fp3_cierre_AAAA`): queda en el navegador, no cambia los
-  // datos de la persona ni sale de ahí hasta que ella toca «Guardar». Solo si es de esta misma cuenta, y nunca en la demo.
-  // Se aparta aunque el año ya esté guardado (pudo guardarse desde otro equipo, con lo escrito ese día): así sigue a la mano.
-  // «Cerrar sesión» borra del navegador todo lo de Finpathia, también esto.
-  const[fotoCopiaAnterior,setFotoCopiaAnterior]=useState(null);
-  const cuentaDeCopias=!u||(u.p&&u.p.demo)?"":(String((u.p&&u.p.email)||"").trim().toLowerCase()||"sin-correo");
+  // copias de los datos (`fp3_backups`, más arriba): una cuando carga o cambia algo y han pasado más de 24 horas desde la
+  // anterior. Con ellas se arma el año que pasó para «Años anteriores» (lib/aniosAnteriores.js): con la última copia tomada
+  // ese año (`cierre`) y con la primera del año nuevo (`inicio`); la pantalla dice el día y la hora de cada una y la persona
+  // escoge. Como esas 7 se van reemplazando, se apartan en cuanto se ven (`fp3_cierre_AAAA`, una entrada por cuenta): quedan
+  // en el navegador, no cambian los datos de la persona ni salen de ahí hasta que ella toca «Guardar». Solo las de esta
+  // misma cuenta, y nunca en la demo. Se apartan aunque el año ya esté guardado (pudo guardarse desde otro equipo, con lo
+  // escrito ese día): así siguen a la mano. «Cerrar sesión» borra del navegador todo lo de Finpathia, también esto.
+  // 2-ene-2027 (revisión independiente): el año va en lo que se guarda y en las dependencias (con la app abierta en el
+  // cambio de año, la copia de 2026 se ofrecía como 2027), y la cuenta también (al pasar a otra cuenta se vuelve a buscar).
+  const[copiasAnterior,setCopiasAnterior]=useState(null);
+  const añoDeHoy=new Date().getFullYear();
+  const cuentaDeCopias=firmaDeCuenta(u);
+  const hayTasaHoy=!!trmReal(u);
   useEffect(()=>{
-    if(!u||!cuentaDeCopias){setFotoCopiaAnterior(null);return}
-    const añoAnt=new Date().getFullYear()-1;
-    let foto=null;
+    if(!u||!cuentaDeCopias){setCopiasAnterior(null);return}
+    const añoAnt=añoDeHoy-1;
+    let cierre=null,inicio=null;
     try{
       const clave=claveApartado(añoAnt);
-      foto=fotoApartada(JSON.parse(localStorage.getItem(clave)||"null"),añoAnt,u);
-      if(!foto){
-        const copia=copiaAutomaticaDelAnio(JSON.parse(localStorage.getItem("fp3_backups")||"[]"),añoAnt,u);
-        if(copia){
-          // La copia pasa por los mismos arreglos que los datos al cargarse (forma al día, deudas pagadas cerradas, gastos
-          // que ya paga un crédito): así el año se lee igual que se leía ese día en la app.
+      let lista=null;try{lista=JSON.parse(localStorage.getItem(clave)||"null")}catch{lista=null}
+      ({cierre,inicio}=apartadoDe(lista,añoAnt,u));
+      if(!cierre||!inicio){
+        const copias=copiasParaElAnio(JSON.parse(localStorage.getItem("fp3_backups")||"[]"),añoAnt,u);
+        // La copia pasa por los mismos arreglos que los datos al cargarse (forma al día, deudas pagadas cerradas, gastos
+        // que ya paga un crédito): así el año se lee igual que se leía ese día en la app.
+        const armar=(copia)=>{
           const base=sanitize(copia.datos)||copia.datos;
           if(Array.isArray(base.deu))base.deu=cerrarDeudasPagadas(base.deu);
           if(base.gas)base.gas=limpiarFinanciados(base.gas,base.deu||[]);
-          foto=fotoDelAnio(base,añoAnt,{trm:jurisdiction==="US"?1:(trmReal(base)||0),copiaDel:copia.fecha});
-          const apartado=paraApartar(foto,u);
-          if(apartado){try{localStorage.setItem(clave,JSON.stringify(apartado))}catch{/* sin espacio: se vuelve a intentar en la próxima carga */}}
+          // La tasa del dólar: la de la copia; si no la trae, la de hoy (la misma para su impuesto). Queda dentro de la foto.
+          if(jurisdiction!=="US"&&!trmReal(base)&&trmReal(u))base.trm=trmReal(u);
+          return fotoDelAnio(base,añoAnt,{trm:jurisdiction==="US"?1:(trmReal(base)||0),copiaDel:copia.fecha});
+        };
+        const nuevoCierre=!cierre&&copias.cierre?armar(copias.cierre):null,nuevoInicio=!inicio&&copias.inicio?armar(copias.inicio):null;
+        cierre=cierre||nuevoCierre;inicio=inicio||nuevoInicio;
+        // Se aparta lo que ya trae con qué leerse: con montos en dólares y sin tasa todavía, se espera a que cargue la tasa.
+        const lista1=(f)=>(f&&!fotoSinTasa(f)?f:null);
+        if(lista1(nuevoCierre)||lista1(nuevoInicio)){
+          try{localStorage.setItem(clave,JSON.stringify(conApartado(lista,añoAnt,u,{cierre:lista1(cierre),inicio:lista1(inicio)})))}
+          catch{
+            // Sin espacio para las dos: al menos la del año que pasó. Si tampoco cabe, se vuelve a intentar en la próxima carga.
+            try{if(lista1(cierre))localStorage.setItem(clave,JSON.stringify(conApartado(lista,añoAnt,u,{cierre:lista1(cierre)})))}catch{/* sin espacio */}
+          }
         }
       }
-    }catch(e){foto=null;try{console.warn("Años anteriores: no se pudo leer la copia automática del año",e)}catch{/* sin consola */}}
-    setFotoCopiaAnterior(foto||null);
-  },[!!u,cuentaDeCopias,jurisdiction]);
+    }catch(e){cierre=null;inicio=null;try{console.warn("Años anteriores: no se pudo leer la copia automática del año",e)}catch{/* sin consola */}}
+    setCopiasAnterior(cierre||inicio?{año:añoAnt,cuenta:cuentaDeCopias,cierre,inicio}:null);
+  },[!!u,cuentaDeCopias,jurisdiction,añoDeHoy,hayTasaHoy]);
+  // «Años anteriores» lista los años guardados y, aunque todavía no esté guardado, el año que acaba de pasar
+  // (lib/aniosAnteriores.js). No en la demostración (se arma al entrar, con el año en curso) ni en una cuenta creada este año.
+  const ofrecerAñoAnterior=!!u&&!u?.p?.demo&&!(authUser&&authUser.created_at&&new Date(authUser.created_at).getFullYear()>=añoDeHoy);
+  const añosAnt=u?aniosDelMenu(u,añoDeHoy,{ofrecerAnterior:ofrecerAñoAnterior}):[];
+  const añosAntClave=añosAnt.join(",");
+  // Una página de un año que no está en el menú (se quitó lo guardado, cambió el año con la app abierta, un enlace viejo)
+  // no se queda en «Próximamente»: va a «Resultado» del año en curso. Y «ant» a secas (la puerta del menú) va a su primer año.
+  useEffect(()=>{
+    const m=/^ant(\d{4})?$/.exec(pg||"");
+    if(!u||!m)return;
+    if(!m[1])setPg(añosAnt.length?"ant"+añosAnt[0]:"flujo");
+    else if(!añosAnt.includes(Number(m[1])))setPg("flujo");
+  },[pg,!!u,añosAntClave]);
   // En EE. UU. no hay "pendiente de tasa": todo está en dólares y la TRM no entra en los totales.
   const estTrmPais = jurisdiction === "US" ? { trm: 1, modo: "sin_usd", fecha: null } : estTrm;
   const showToast=(msg)=>{setToast(msg);setTimeout(()=>setToast(""),3000)};
@@ -2515,9 +2545,7 @@ export default function FinPath(){
   const isEN=lang==="en";
   const añoMenu=new Date().getFullYear();
   // 1-ene-2027: «Años anteriores» lista los años guardados y, aunque todavía no esté guardado, el año que acaba de pasar
-  // (lib/aniosAnteriores.js). No en la demostración (se arma al entrar, con el año en curso) ni en una cuenta creada este año.
-  const ofrecerAñoAnterior=!!u&&!u?.p?.demo&&!(authUser&&authUser.created_at&&new Date(authUser.created_at).getFullYear()>=añoMenu);
-  const añosAnt=u?aniosDelMenu(u,añoMenu,{ofrecerAnterior:ofrecerAñoAnterior}):[];
+  // (`añosAnt`, calculado arriba junto a las copias del año).
   // 31-dic-2026: los escenarios de «Próximos 10 años» llevan su año base. Mientras sean de un año anterior, el menú los rotula con ese año (lib/anioEscenarios.js).
   // 1-ene-2027: cada escenario lleva sus propios años. «Ajusta» dice los de lo que está en la tabla; «Proyección», los de los
   // escenarios guardados si todos van en el mismo período (con varios períodos, «Proyecciones»: adentro cada grupo dice los suyos).
@@ -2571,9 +2599,11 @@ export default function FinPath(){
   if(typeof document!=="undefined")document.title="FINPATHIA"+(secNames[pg]?" — "+secNames[pg]:"");
   const rp=()=>{if(!u)return null;
     // 1-ene-2027: «Años anteriores · Resultado AAAA» (`ant2026`): el año que pasó, con su copia; solo para ver.
-    // Al quitar lo guardado de un año que ya no es el que acaba de pasar, ese año sale del menú: se vuelve al año en curso.
+    // Las copias automáticas solo se pasan si son de ESE año y de ESTA cuenta, y solo se guarda una copia de ese mismo año.
+    // Un año que no está en el menú no se pinta: el efecto de arriba lleva a «Resultado» del año en curso.
     {const mAnt=/^ant(\d{4})$/.exec(pg||""),añoAnt=mAnt?Number(mAnt[1]):0;
-      if(añoAnt&&añosAnt.includes(añoAnt))return <AnioAnterior key={pg} user={u} año={añoAnt} trm={trmPais} fotoDeCopia={añoAnt===añoMenu-1?fotoCopiaAnterior:null} onGuardar={f=>upd("aniosAnteriores",conFoto(u.aniosAnteriores,f))} onQuitar={()=>{upd("aniosAnteriores",sinFoto(u.aniosAnteriores,añoAnt));if(!(ofrecerAñoAnterior&&añoAnt===añoMenu-1))setPg("flujo")}}/>}
+      if(añoAnt&&añosAnt.includes(añoAnt))return <AnioAnterior key={pg} user={u} año={añoAnt} trm={trmPais} fotosDeCopia={copiasAnterior&&copiasAnterior.año===añoAnt&&copiasAnterior.cuenta===cuentaDeCopias?copiasAnterior:null} onGuardar={f=>{if(esFotoDe(f,añoAnt))upd("aniosAnteriores",conFoto(u.aniosAnteriores,f))}} onQuitar={()=>upd("aniosAnteriores",sinFoto(u.aniosAnteriores,añoAnt))}/>;
+      if(mAnt||pg==="ant")return null}
     switch(pg){
     case"dash":{
     // Encabezado de sección (25-jul-2026). La jerarquía existía solo como

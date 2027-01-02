@@ -7,15 +7,18 @@ vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new 
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  CLAVES_DEL_ANIO, fotoDelAnio, alGuardarFoto, esFoto, fotoGuardada, aniosGuardados, aniosDelMenu, conFoto, sinFoto,
-  mismaCuenta, copiaAutomaticaDelAnio, paraApartar, fotoApartada, claveApartado,
+  CLAVES_DEL_ANIO, fotoDelAnio, alGuardarFoto, esFoto, esFotoDe, fotoGuardada, aniosGuardados, aniosDelMenu, conFoto, sinFoto,
+  mismaCuenta, copiasParaElAnio, apartadoDe, conApartado, claveApartado, firmaDeCuenta, tasaDeFoto, fotoSinTasa,
 } from "../../src/lib/aniosAnteriores.js";
 import { impuestoDelAnioCerrado, impuestoReferenteAlCierre, estimarImpuestoReferente, calibracionReferente, saldoImpuestoDelMes } from "../../src/lib/impuestoReferente.js";
 import { paraLeerElAnio } from "../../src/lib/lecturaDelAnio.js";
-import { fijarAhora } from "../../src/lib/flowHelpers.js";
+import { fijarAhora, rangoEfectivo, montoPromedioMensual, totalAnualItem, mesesActivosDelAño } from "../../src/lib/flowHelpers.js";
 import { DEFAULT_AG } from "../../src/lib/taxCO.js";
-import AnioAnterior, { fechaLarga } from "../../src/components/AnioAnterior.jsx";
+import AnioAnterior, { fechaLarga, horaCorta, fechaYHora } from "../../src/components/AnioAnterior.jsx";
 import FlujoAnual from "../../src/components/FlujoAnual.jsx";
+import VentasDelAnio from "../../src/components/VentasDelAnio.jsx";
+import { TablaCapital } from "../../src/components/AjustaAnio.jsx";
+import { capitalDelAnio } from "../../src/lib/lecturaDelAnio.js";
 
 const DIC31 = new Date("2026-12-31T15:00:00-05:00"), ENE2 = new Date("2027-01-02T15:00:00-05:00");
 afterEach(() => { vi.setSystemTime(ENE2); });
@@ -206,33 +209,37 @@ describe("lo guardado y el menú", () => {
   });
 });
 
-describe("la copia automática del navegador", () => {
+describe("las copias automáticas del navegador", () => {
   const copia = (date, datos) => ({ date, data: JSON.stringify(datos) });
   const en = (mensual, extra = {}) => { const u = cuenta(); u.ingresos[0].mensual = mensual; return { ...u, ...extra }; };
-  it("toma la más reciente del año que pasó, en hora local, y de esta misma cuenta", () => {
+  it("del año que pasó toma la última, y del año nuevo la primera; en hora local y de esta misma cuenta", () => {
     const copias = [
       copia("2026-12-29T15:00:00.000Z", en(14_000_000)),
       copia("2026-12-31T20:00:00.000Z", en(15_000_000)),
-      copia("2027-01-01T13:00:00.000Z", en(16_500_000)),                                     // ya es del año nuevo
+      copia("2027-01-03T13:00:00.000Z", en(17_000_000)),                                     // del año nuevo, pero no la primera
+      copia("2027-01-01T13:00:00.000Z", en(16_500_000)),                                     // la primera del año nuevo
       copia("2026-12-31T22:00:00.000Z", en(1, { p: { name: "Otra", email: "otra@ejemplo.com" } })), // otra cuenta en el mismo navegador
       copia("2026-12-31T23:00:00.000Z", en(2, { p: { name: "Demo", email: "prueba@ejemplo.com", demo: true } })),
+      copia("2027-01-01T08:00:00.000Z", en(3, { p: { name: "Otra", email: "otra@ejemplo.com" } })), // la primera del año nuevo es de otra cuenta
       { date: "2026-12-31T23:30:00.000Z", data: "{esto no es json" },
       { date: "no es fecha", data: "{}" }, null,
     ];
-    const c = copiaAutomaticaDelAnio(copias, 2026, cuenta());
-    expect(c.fecha).toBe("2026-12-31T20:00:00.000Z");
-    expect(c.datos.ingresos[0].mensual).toBe(15_000_000);
-    expect(copiaAutomaticaDelAnio(copias, 2025, cuenta())).toBeNull();
-    expect(copiaAutomaticaDelAnio([], 2026, cuenta())).toBeNull();
-    expect(copiaAutomaticaDelAnio(null, 2026, cuenta())).toBeNull();
+    const c = copiasParaElAnio(copias, 2026, cuenta());
+    expect(c.cierre.fecha).toBe("2026-12-31T20:00:00.000Z");
+    expect(c.cierre.datos.ingresos[0].mensual).toBe(15_000_000);
+    expect(c.inicio.fecha).toBe("2027-01-01T13:00:00.000Z");
+    expect(c.inicio.datos.ingresos[0].mensual).toBe(16_500_000);
+    // Para 2025 no hay copia de ese año; la primera de 2026 sí sirve como «la primera del año siguiente».
+    expect(copiasParaElAnio(copias, 2025, cuenta())).toMatchObject({ cierre: null, inicio: { fecha: "2026-12-29T15:00:00.000Z" } });
+    expect(copiasParaElAnio(copias, 2024, cuenta())).toEqual({ cierre: null, inicio: null });
+    expect(copiasParaElAnio([], 2026, cuenta())).toEqual({ cierre: null, inicio: null });
+    expect(copiasParaElAnio(null, 2026, cuenta())).toEqual({ cierre: null, inicio: null });
   });
-  it("una copia tomada el 31 de diciembre por la noche (ya 1 de enero en hora universal) sigue siendo del año que pasó", () => {
-    // Las pruebas corren en hora universal: esta copia es del 1 de enero allá. Con el año local se decide; aquí solo se
-    // comprueba que se usa el año de la fecha local del equipo, sea cual sea.
-    const f = "2027-01-01T03:30:00.000Z", añoLocal = new Date(f).getFullYear();
-    const c = copiaAutomaticaDelAnio([copia(f, en(15_000_000))], añoLocal, cuenta());
-    expect(c && c.fecha).toBe(f);
-    expect(copiaAutomaticaDelAnio([copia(f, en(15_000_000))], añoLocal - 1, cuenta())).toBeNull();
+  it("el año de una copia es el de su fecha local: la del 31 de diciembre por la noche sigue siendo del año que pasó", () => {
+    // Una fecha armada con la hora local del equipo: sirve con cualquier zona horaria en que corran las pruebas.
+    const noche = new Date(2026, 11, 31, 22, 30).toISOString(), madrugada = new Date(2027, 0, 1, 0, 10).toISOString();
+    const c = copiasParaElAnio([copia(madrugada, en(16_000_000)), copia(noche, en(15_000_000))], 2026, cuenta());
+    expect(c.cierre.fecha).toBe(noche); expect(c.inicio.fecha).toBe(madrugada);
   });
   it("de quién es una copia: manda el correo; si a alguno le falta, los renglones que comparten", () => {
     expect(mismaCuenta(cuenta(), { ...cuenta(), p: { email: " PRUEBA@ejemplo.com " } })).toBe(true);
@@ -241,7 +248,7 @@ describe("la copia automática del navegador", () => {
     // Sin correo en alguno: es la misma si comparten activos, ingresos o deudas con el mismo id…
     const sinCorreo = { ...cuenta(), p: { name: "Sin correo", email: "" } };
     expect(mismaCuenta(sinCorreo, cuenta())).toBe(true); expect(mismaCuenta(cuenta(), sinCorreo)).toBe(true); expect(mismaCuenta(sinCorreo, sinCorreo)).toBe(true);
-    expect(copiaAutomaticaDelAnio([copia("2026-12-31T20:00:00.000Z", sinCorreo)], 2026, sinCorreo).fecha).toBe("2026-12-31T20:00:00.000Z");
+    expect(copiasParaElAnio([copia("2026-12-31T20:00:00.000Z", sinCorreo)], 2026, sinCorreo).cierre.fecha).toBe("2026-12-31T20:00:00.000Z");
     // …y no lo es si no comparten ninguno, o si alguno no tiene nada cargado.
     const otros = { ...sinCorreo, inv: [{ id: "x1" }], ingresos: [{ id: "x2" }], deu: [{ id: "x3" }] };
     expect(mismaCuenta(otros, sinCorreo)).toBe(false);
@@ -251,23 +258,86 @@ describe("la copia automática del navegador", () => {
     expect(mismaCuenta(cuenta(), { ...cuenta(), p: { email: "prueba@ejemplo.com", demo: true } })).toBe(false);
     expect(mismaCuenta(null, cuenta())).toBe(false); expect(mismaCuenta(cuenta(), null)).toBe(false);
   });
-  it("la copia del año se aparta con su cuenta, y solo vale para ese año y esa cuenta", () => {
-    const f = fotoDelAnio(cuenta(), 2026, { copiaDel: "2026-12-31T20:00:00.000Z" });
-    const ap = JSON.parse(JSON.stringify(paraApartar(f, cuenta())));
-    expect(ap.cuenta).toBe("prueba@ejemplo.com");
-    expect(fotoApartada(ap, 2026, cuenta())).toEqual(f);
-    expect(fotoApartada(ap, 2025, cuenta())).toBeNull();
-    expect(fotoApartada(ap, 2026, { p: { email: "otra@ejemplo.com" } })).toBeNull();
-    expect(fotoApartada(null, 2026, cuenta())).toBeNull();
-    // Sin correo se aparta igual, y se reconoce por los renglones que comparte con la cuenta.
-    const sinCorreo = { ...cuenta(), p: { name: "Sin correo", email: "" } };
-    const apSin = JSON.parse(JSON.stringify(paraApartar(f, sinCorreo)));
-    expect(apSin.cuenta).toBe("");
-    expect(fotoApartada(apSin, 2026, sinCorreo)).toEqual(f);
-    expect(fotoApartada(apSin, 2026, { p: { email: "" }, inv: [{ id: "x1" }], ingresos: [{ id: "x2" }], deu: [] })).toBeNull();
-    expect(paraApartar(f, { p: { demo: true } })).toBeNull();
-    expect(paraApartar({ año: 2026 }, cuenta())).toBeNull();
+  it("las copias del año se apartan por cuenta, y solo valen para ese año y esa cuenta", () => {
+    const cierre = fotoDelAnio(cuenta(), 2026, { copiaDel: "2026-12-31T20:00:00.000Z", trm: 4000 });
+    const inicio = fotoDelAnio(en(16_500_000), 2026, { copiaDel: "2027-01-01T13:00:00.000Z", trm: 4000 });
+    const lista = JSON.parse(JSON.stringify(conApartado(null, 2026, cuenta(), { cierre, inicio })));
+    expect(lista).toHaveLength(1); expect(lista[0].cuenta).toBe("prueba@ejemplo.com");
+    expect(apartadoDe(lista, 2026, cuenta())).toEqual({ cierre, inicio });
+    expect(apartadoDe(lista, 2025, cuenta())).toEqual({ cierre: null, inicio: null });
+    expect(apartadoDe(lista, 2026, { p: { email: "otra@ejemplo.com" } })).toEqual({ cierre: null, inicio: null });
+    expect(apartadoDe(null, 2026, cuenta())).toEqual({ cierre: null, inicio: null });
+    expect(apartadoDe("algo que no es una lista", 2026, cuenta())).toEqual({ cierre: null, inicio: null });
+    // Solo una de las dos: se aparta esa; la otra se agrega después sin perder la primera.
+    const soloCierre = conApartado(null, 2026, cuenta(), { cierre });
+    expect(apartadoDe(soloCierre, 2026, cuenta())).toEqual({ cierre, inicio: null });
+    expect(apartadoDe(conApartado(soloCierre, 2026, cuenta(), { cierre, inicio }), 2026, cuenta())).toEqual({ cierre, inicio });
+    // Una foto de otro año no se aparta como de este; la demostración no aparta nada; sin fotos la lista queda igual.
+    expect(conApartado(null, 2026, cuenta(), { cierre: fotoDelAnio(cuenta(), 2025) })).toEqual([]);
+    expect(conApartado(lista, 2026, { p: { demo: true } }, { cierre })).toEqual(lista);
+    expect(conApartado(lista, 2026, cuenta(), {})).toEqual(lista);
     expect(claveApartado(2026)).toBe("fp3_cierre_2026");
+  });
+  it("dos cuentas en el mismo navegador: cada una conserva su copia (antes la segunda pisaba la de la primera)", () => {
+    const otra = { ...cuenta(), p: { name: "Otra", email: "otra@ejemplo.com" } }; otra.ingresos = otra.ingresos.map((i) => ({ ...i, mensual: 1_000_000 }));
+    const deUna = fotoDelAnio(cuenta(), 2026, { copiaDel: "2026-12-31T20:00:00.000Z" }), deOtra = fotoDelAnio(otra, 2026, { copiaDel: "2026-12-30T20:00:00.000Z" });
+    let lista = conApartado(null, 2026, cuenta(), { cierre: deUna });
+    lista = JSON.parse(JSON.stringify(conApartado(lista, 2026, otra, { cierre: deOtra })));
+    expect(lista).toHaveLength(2);
+    expect(apartadoDe(lista, 2026, cuenta()).cierre).toEqual(deUna);
+    expect(apartadoDe(lista, 2026, otra).cierre).toEqual(deOtra);
+    // Sin correo se aparta igual y se reconoce por los renglones que comparte con la cuenta; otra cuenta sin correo no la ve.
+    const sinCorreo = { ...cuenta(), p: { name: "Sin correo", email: "" } };
+    const conSin = JSON.parse(JSON.stringify(conApartado(lista, 2026, sinCorreo, { cierre: deUna })));
+    expect(conSin[conSin.length - 1].cuenta).toBe("");
+    expect(apartadoDe([conSin[conSin.length - 1]], 2026, sinCorreo).cierre).toEqual(deUna);
+    expect(apartadoDe([conSin[conSin.length - 1]], 2026, { p: { email: "" }, inv: [{ id: "x1" }], ingresos: [{ id: "x2" }], deu: [] }).cierre).toBeNull();
+    // Como mucho las de 4 cuentas: sale la que se apartó primero.
+    let muchas = null;
+    for (let n = 1; n <= 5; n++) muchas = conApartado(muchas, 2026, { ...cuenta(), p: { email: `c${n}@ejemplo.com` } }, { cierre: deUna });
+    expect(muchas.map((e) => e.cuenta)).toEqual(["c2@ejemplo.com", "c3@ejemplo.com", "c4@ejemplo.com", "c5@ejemplo.com"]);
+  });
+  it("la seña de la cuenta cambia al pasar a otra cuenta, también sin correo; y no con cada cosa que se agrega", () => {
+    expect(firmaDeCuenta(cuenta())).toBe("prueba@ejemplo.com");
+    expect(firmaDeCuenta({ ...cuenta(), p: { email: " Prueba@Ejemplo.com " } })).toBe("prueba@ejemplo.com");
+    const sinCorreo = { ...cuenta(), p: { name: "Sin correo", email: "" } };
+    const otraSinCorreo = { p: { email: "" }, inv: [{ id: "x1" }], ingresos: [{ id: "x2" }], deu: [{ id: "x3" }] };
+    expect(firmaDeCuenta(sinCorreo)).toBe("sin-correo:casa|sal|hip");
+    expect(firmaDeCuenta(otraSinCorreo)).not.toBe(firmaDeCuenta(sinCorreo));
+    const conAlgoMas = { ...sinCorreo, ingresos: [...sinCorreo.ingresos, { id: "nuevo", nombre: "Otro ingreso", mensual: 1 }] };
+    expect(firmaDeCuenta(conAlgoMas)).toBe(firmaDeCuenta(sinCorreo));
+    expect(firmaDeCuenta({ ...cuenta(), p: { email: "prueba@ejemplo.com", demo: true } })).toBe("");
+    expect(firmaDeCuenta(null)).toBe("");
+  });
+});
+
+describe("una copia solo se usa para el año que lleva escrito", () => {
+  it("la foto de 2026 no es la de 2027", () => {
+    const f = fotoDelAnio(cuenta(), 2026);
+    expect(esFotoDe(f, 2026)).toBe(true); expect(esFotoDe(f, "2026")).toBe(true);
+    expect(esFotoDe(f, 2027)).toBe(false); expect(esFotoDe(f, null)).toBe(false); expect(esFotoDe(null, 2026)).toBe(false);
+    expect(esFotoDe({ año: 2026 }, 2026)).toBe(false); // algo que no es una foto completa
+  });
+});
+
+describe("la tasa del dólar queda dentro de la copia", () => {
+  const conDolares = () => { const u = cuenta(); u.ingresos.push({ id: "usd", nombre: "Ingreso en dólares", mensual: 1_000, frecuencia: "mensual", categoria: "Honorarios", tipo: "fijo", moneda: "USD", owner: "own_1" }); return u; };
+  it("la copia lleva la tasa con que se leyó; el respaldo provisional no cuenta como tasa", () => {
+    expect(tasaDeFoto(fotoDelAnio(cuenta(), 2026, { trm: 4000 }))).toBe(4000);
+    expect(fotoDelAnio(cuenta(), 2026, { trm: 4200 }).trm).toBeUndefined(); // 4.200 es el respaldo, no una tasa
+    expect(tasaDeFoto(fotoDelAnio(cuenta(), 2026, { trm: 0 }))).toBe(0);
+    expect(tasaDeFoto(fotoDelAnio(cuenta(), 2026, { trm: 1 }))).toBe(1);    // Estados Unidos: todo en dólares
+    expect(tasaDeFoto(null)).toBe(0);
+  });
+  it("con montos en dólares y sin tasa, la copia no se puede guardar todavía; sin dólares o con tasa, sí", () => {
+    const sinTasa = { ...conDolares(), trm: undefined };
+    expect(fotoSinTasa(fotoDelAnio(sinTasa, 2026, { trm: 0 }))).toBe(true);
+    expect(fotoSinTasa(fotoDelAnio(conDolares(), 2026, { trm: 4000 }))).toBe(false);
+    expect(fotoSinTasa(fotoDelAnio({ ...cuenta(), trm: undefined }, 2026, { trm: 0 }))).toBe(false); // sin dólares, la tasa no entra en nada
+    // Un gasto en dólares también cuenta.
+    const gastoUsd = { ...cuenta(), trm: undefined }; gastoUsd.gas = { ...gastoUsd.gas, Hogar: [...gastoUsd.gas.Hogar, { c: "Suscripción", m: 20, frecuencia: "mensual", moneda: "USD" }] };
+    expect(fotoSinTasa(fotoDelAnio(gastoUsd, 2026, { trm: 0 }))).toBe(true);
+    expect(fotoSinTasa(null)).toBe(false);
   });
 });
 
@@ -301,7 +371,8 @@ describe("la pantalla de un año que ya pasó", () => {
     expect(html).not.toContain("◀"); expect(html).not.toContain("▶");
     expect(html).not.toContain("Próximos pagos del año"); expect(html).not.toContain("VENCIDO"); expect(html).not.toContain("SE PAGA ESTE MES");
     expect(html).not.toContain("(actual)"); expect(html).not.toContain("PRÓXIMO PICO"); expect(html).not.toContain("PRÓXIMO VALLE");
-    expect(html).toContain("Lo que vendes en 2026, según Patrimonio");     // la venta de ese año se ve…
+    expect(html).toContain("Lo que vendiste en 2026");                      // la venta de ese año se ve, en pasado…
+    expect(html).not.toContain("Lo que vendes en 2026");
     expect(html).not.toContain("Pagar una deuda"); expect(html).not.toContain("Crear una inversión nueva"); // …pero no se decide nada
   });
   it("cuenta solo lo de ese año: lo que terminó en 2026 entra hasta su mes y lo que empieza en 2027 no entra", () => {
@@ -311,18 +382,53 @@ describe("la pantalla de un año que ya pasó", () => {
     expect(tabla).toMatch(/Noviembre<\/td>.*?\$24\.000\.000/);
     expect(tabla).not.toContain("$34.000.000"); // con el ingreso que empieza en 2027, enero daría 34
   });
-  it("con la copia automática: muestra el año con esa copia, dice de cuándo es y deja verlo con lo de hoy", () => {
-    const enDiciembre = cuenta();                                   // así estaba en diciembre
+  // Fechas de copia armadas con la hora local del equipo: el texto dice esa hora sea cual sea la zona en que corran las pruebas.
+  const DIC31_3PM = new Date(2026, 11, 31, 15, 5).toISOString(), ENE1_10AM = new Date(2027, 0, 1, 10, 12).toISOString();
+  const nb = (t) => t.replace(/\u00a0/g, " "); // los espacios que no se parten, como espacios corrientes
+  it("con la copia del año que pasó: muestra el año con esa copia, dice su día y su hora, y que lo de después no está", () => {
+    const enDiciembre = cuenta();                                   // así estaba el 31 de diciembre a las 3:05 p. m.
     const hoy = cuenta(); hoy.ingresos[0].mensual = 16_500_000;     // hoy el salario ya se cambió pensando en 2027
-    const deCopia = fotoDelAnio(enDiciembre, 2026, { copiaDel: "2026-12-31T20:00:00.000Z", trm: 4000 });
-    const html = pintar({ user: hoy, año: 2026, fotoDeCopia: deCopia });
-    expect(html).toContain('data-estado="copia"');
-    expect(html).toContain("Lo que ves sale de la copia automática de tus datos del 31 de diciembre de 2026: así estaba tu 2026 antes de los cambios de este año. Revísalo. Cuando lo guardes, queda fijo.");
+    const cierre = fotoDelAnio(enDiciembre, 2026, { copiaDel: DIC31_3PM, trm: 4000 });
+    const html = nb(pintar({ user: hoy, año: 2026, fotosDeCopia: { cierre, inicio: null } }));
+    expect(html).toContain('data-estado="cierre"');
+    expect(html).toContain("Lo que ves sale de la copia automática de tus datos del 31 de diciembre de 2026, 3:05 p. m.: lo que cambiaste después de esa hora no está. Revísalo: cuando lo guardes, queda fijo.");
+    expect(html).not.toContain("antes de los cambios de este año"); // ya no promete lo que una copia no puede saber
     expect(html).toContain("Verlo con lo que está escrito hoy en Mi dinero");
+    expect(html).not.toContain("anio-anterior-ver-cierre"); expect(html).not.toContain("anio-anterior-ver-inicio");
     expect(desdeLaTabla(html)).toMatch(/Enero<\/td>.*?\$32\.000\.000/);          // con el salario de diciembre
     expect(desdeLaTabla(html)).not.toContain("$33.500.000");
     // Sin la copia, la misma cuenta de hoy mostraría el salario nuevo.
     expect(desdeLaTabla(pintar({ user: hoy, año: 2026 }))).toMatch(/Enero<\/td>.*?\$33\.500\.000/);
+  });
+  it("con las dos copias: abre con la del año que pasó y ofrece la primera del año nuevo, cada una con su día y su hora", () => {
+    const u = cuenta(), enEnero = cuenta(); enEnero.ingresos[0].mensual = 15_500_000;
+    const cierre = fotoDelAnio(u, 2026, { copiaDel: DIC31_3PM, trm: 4000 }), inicio = fotoDelAnio(enEnero, 2026, { copiaDel: ENE1_10AM, trm: 4000 });
+    const html = nb(pintar({ user: u, año: 2026, fotosDeCopia: { cierre, inicio } }));
+    expect(html).toContain('data-estado="cierre"');
+    expect(html).toContain("Verlo con la copia del 1 de enero de 2027, 10:12 a. m.");
+    expect(html).toContain("Verlo con lo que está escrito hoy en Mi dinero");
+    expect(html.indexOf("anio-anterior-ver-inicio")).toBeLessThan(html.indexOf("anio-anterior-ver-hoy"));
+  });
+  it("solo con la primera copia del año nuevo: abre con ella y dice que puede traer cambios de ese año", () => {
+    const u = cuenta(), enEnero = cuenta(); enEnero.ingresos[0].mensual = 15_500_000;
+    const inicio = fotoDelAnio(enEnero, 2026, { copiaDel: ENE1_10AM, trm: 4000 });
+    const html = nb(pintar({ user: u, año: 2026, fotosDeCopia: { cierre: null, inicio } }));
+    expect(html).toContain('data-estado="inicio"');
+    expect(html).toContain("Lo que ves sale de la copia automática de tus datos del 1 de enero de 2027, 10:12 a. m.: trae lo que tenías escrito hasta esa hora; si ya habías cambiado algo para 2027, aquí sale con el cambio. Revísalo: cuando lo guardes, queda fijo.");
+    expect(desdeLaTabla(html)).toMatch(/Enero<\/td>.*?\$32\.500\.000/); // con el salario de esa copia
+    expect(html).toContain("Verlo con lo que está escrito hoy en Mi dinero");
+  });
+  it("una copia de otro año no se usa: con la app abierta en el cambio de año, la de 2026 no se ofrece como 2027", () => {
+    const u = cuenta();
+    const de2026 = fotoDelAnio(u, 2026, { copiaDel: DIC31_3PM, trm: 4000 });
+    const html = pintar({ user: u, año: 2027, fotosDeCopia: { cierre: de2026, inicio: de2026 } });
+    expect(html).toContain('data-estado="hoy"');
+    expect(html).toContain("Años anteriores · Resultado 2027");
+    expect(html).not.toContain("copia automática");
+    expect(html).not.toContain("anio-anterior-ver-cierre"); expect(html).not.toContain("anio-anterior-ver-inicio"); expect(html).not.toContain("anio-anterior-ver-hoy");
+    // Y lo que se pinta es 2027 con lo escrito hoy (con el ingreso que empieza en marzo de 2027), no 2026 con otro rótulo.
+    expect(desdeLaTabla(html)).toBe(desdeLaTabla(pintar({ user: u, año: 2027 })));
+    expect(desdeLaTabla(html)).not.toBe(desdeLaTabla(pintar({ user: u, año: 2026 })));
   });
   it("guardado: lo dice con su fecha y de dónde salió, y ya no ofrece guardar", () => {
     const u = cuenta();
@@ -334,12 +440,13 @@ describe("la pantalla de un año que ya pasó", () => {
     expect(html).toContain("Sale de lo que estaba escrito en Mi dinero ese día.");
     expect(html).toContain("Quitar lo guardado");
     expect(html).not.toContain("Guardar 2026 como quedó"); expect(html).not.toContain("todavía no está guardado");
-    const deCopia = { ...u, aniosAnteriores: conFoto({}, alGuardarFoto(fotoDelAnio(u, 2026, { copiaDel: "2026-12-31T20:00:00.000Z" }))) };
-    expect(pintar({ user: deCopia, año: 2026 })).toContain("Sale de la copia automática de tus datos del 31 de diciembre de 2026.");
-    // Se guardó con lo escrito ese día (desde otro equipo) y este navegador sí tiene la copia del cierre: se dice cómo usarla.
-    const copiaAqui = fotoDelAnio(u, 2026, { copiaDel: "2026-12-31T20:00:00.000Z" });
-    expect(pintar({ user: deHoy, año: 2026, fotoDeCopia: copiaAqui })).toContain("En este navegador hay una copia automática de tus datos del 31 de diciembre de 2026: para usarla, quita lo guardado y guárdalo de nuevo.");
-    expect(pintar({ user: deCopia, año: 2026, fotoDeCopia: copiaAqui })).not.toContain("anio-anterior-copia-sin-usar");
+    const deCopia = { ...u, aniosAnteriores: conFoto({}, alGuardarFoto(fotoDelAnio(u, 2026, { copiaDel: DIC31_3PM }))) };
+    expect(nb(pintar({ user: deCopia, año: 2026 }))).toContain("Sale de la copia automática de tus datos del 31 de diciembre de 2026, 3:05 p. m.<");
+    expect(nb(pintar({ user: deCopia, año: 2026 }))).not.toContain("p. m.."); // la abreviatura ya trae su punto: no se repite
+    // Se guardó con lo escrito ese día (desde otro equipo) y este navegador sí tiene una copia: se dice cómo usarla.
+    const copiaAqui = fotoDelAnio(u, 2026, { copiaDel: DIC31_3PM });
+    expect(nb(pintar({ user: deHoy, año: 2026, fotosDeCopia: { cierre: copiaAqui, inicio: null } }))).toContain("En este navegador hay una copia automática de tus datos del 31 de diciembre de 2026, 3:05 p. m.: para usarla, quita lo guardado y guárdalo de nuevo.");
+    expect(pintar({ user: deCopia, año: 2026, fotosDeCopia: { cierre: copiaAqui, inicio: null } })).not.toContain("anio-anterior-copia-sin-usar");
     expect(html).not.toContain("anio-anterior-copia-sin-usar");
   });
   it("lo que se revisa antes de guardar es exactamente lo que queda guardado", () => {
@@ -365,7 +472,149 @@ describe("la pantalla de un año que ya pasó", () => {
     expect(fechaLarga("2026-12-31T20:00:00.000Z")).toBe("31 de diciembre de 2026");
     expect(fechaLarga("")).toBe(""); expect(fechaLarga("no es fecha")).toBe("");
   });
+  it("una copia automática se dice con su hora (la del equipo): no se sabe si es el cierre, se sabe de qué hora es", () => {
+    expect(nb(horaCorta(new Date(2026, 11, 31, 15, 5).toISOString()))).toBe("3:05 p. m.");
+    expect(nb(horaCorta(new Date(2026, 11, 31, 0, 30).toISOString()))).toBe("12:30 a. m.");
+    expect(nb(horaCorta(new Date(2026, 11, 31, 12, 0).toISOString()))).toBe("12:00 p. m.");
+    expect(nb(horaCorta(new Date(2026, 11, 31, 9, 7).toISOString()))).toBe("9:07 a. m.");
+    expect(horaCorta("no es fecha")).toBe("");
+    expect(nb(fechaYHora(DIC31_3PM))).toBe("31 de diciembre de 2026, 3:05 p. m.");
+    expect(fechaYHora("2027-01-01")).toBe("1 de enero de 2027"); // una fecha sin hora se dice sin hora
+    expect(horaCorta(DIC31_3PM)).toContain("\u00a0");           // los espacios de la hora no se parten al final del renglón
+  });
+
+  // ── La tasa del dólar del año guardado ──
+  const conDolares = () => { const u = cuenta(); u.ingresos.push({ id: "usd", nombre: "Ingreso en dólares", mensual: 1_000, frecuencia: "mensual", categoria: "Honorarios", tipo: "fijo", moneda: "USD", owner: "own_1" }); return u; };
+  it("un año guardado con montos en dólares no se mueve cuando cambia la tasa de hoy", () => {
+    const u = conDolares();
+    const guardado = JSON.parse(JSON.stringify({ ...u, aniosAnteriores: conFoto({}, alGuardarFoto(fotoDelAnio(u, 2026, { trm: 4000 }))) }));
+    const como = pintar({ user: guardado, año: 2026, trm: 4000 });
+    expect(desdeLaTabla(como)).toMatch(/Enero<\/td>.*?\$36\.000\.000/); // 32 millones + 1.000 dólares a 4.000
+    expect(pintar({ user: { ...guardado, trm: 5000 }, año: 2026, trm: 5000 })).toBe(como);
+    expect(pintar({ user: { ...guardado, trm: undefined }, año: 2026, trm: 0 })).toBe(como);
+  });
+  it("un año guardado sin tasa (no tenía montos en dólares) tampoco depende de la tasa de hoy", () => {
+    const u = { ...cuenta(), trm: undefined };
+    const foto = alGuardarFoto(fotoDelAnio(u, 2026, { trm: 0 }));
+    expect(foto.trm).toBeUndefined();
+    const guardado = JSON.parse(JSON.stringify({ ...u, aniosAnteriores: conFoto({}, foto) }));
+    const como = pintar({ user: guardado, año: 2026, trm: 0 });
+    expect(pintar({ user: { ...guardado, trm: 3900 }, año: 2026, trm: 3900 })).toBe(como);
+    expect(pintar({ user: { ...guardado, trm: 5000 }, año: 2026, trm: 5000 })).toBe(como);
+  });
+  it("una copia guardada sin tasa y con dólares (solo puede venir de un archivo importado) tampoco se convierte con la tasa de hoy", () => {
+    const u = { ...conDolares(), trm: undefined };
+    const foto = alGuardarFoto(fotoDelAnio(u, 2026, { trm: 0 }));
+    expect(foto.trm).toBeUndefined();
+    const guardado = JSON.parse(JSON.stringify({ ...u, aniosAnteriores: conFoto({}, foto) }));
+    const como = pintar({ user: guardado, año: 2026, trm: 0 });
+    expect(pintar({ user: { ...guardado, trm: 3900 }, año: 2026, trm: 3900 })).toBe(como);
+    expect(pintar({ user: { ...guardado, trm: 5000 }, año: 2026, trm: 5000 })).toBe(como);
+  });
+  it("con montos en dólares y sin tasa todavía: lo dice y no ofrece guardar; cuando carga la tasa, sí", () => {
+    const u = { ...conDolares(), trm: undefined };
+    const sin = pintar({ user: u, año: 2026, trm: 0 });
+    expect(sin).toContain("anio-anterior-sin-tasa");
+    expect(sin).toContain("Tienes montos en dólares y todavía no cargó la tasa del dólar: 2026 se puede guardar cuando cargue, para que quede con una tasa de verdad.");
+    expect(sin).not.toContain("anio-anterior-guardar");
+    const con = pintar({ user: { ...u, trm: 4000 }, año: 2026, trm: 4000 });
+    expect(con).not.toContain("anio-anterior-sin-tasa"); expect(con).toContain("anio-anterior-guardar");
+    // Sin dólares, la tasa no hace falta para guardar.
+    const sinDolares = pintar({ user: { ...cuenta(), trm: undefined }, año: 2026, trm: 0 });
+    expect(sinDolares).not.toContain("anio-anterior-sin-tasa"); expect(sinDolares).toContain("anio-anterior-guardar");
+  });
 });
+
+describe("lo que vendiste en un año que ya pasó se dice en pasado", () => {
+  const T = { card: "#fff", border: "#eee", bg3: "#fafafa", txt: "#000", txt2: "#555" };
+  const fm = (n) => "$" + Math.round(n).toLocaleString("es-CO");
+  const conVenta2026 = () => {
+    const u = cuenta();
+    u.inv[0] = { ...u.inv[0], ventaAnio: 2026, ventaMes: 6 };
+    u.inv.push({ id: "cdt", n: "CDT de prueba", tp: "CDT", va: 100_000_000, vc: 100_000_000, venceAnio: 2026, venceMes: 0 }); // vence en 2026, sin mes escrito
+    u.usosCapital = { 2026: [
+      { id: "u_1", tipo: "invierte", nombre: "Fondo de prueba", monto: 300_000_000, mes: 8, renta: 3_000_000, rentaDesde: 8, cat: "Rendimiento" },
+      { id: "u_2", tipo: "deuda", ref: "id:zzz", nombre: "Una deuda que ya no está", monto: 10_000_000, mes: 9 }, // no contó
+    ] };
+    return u;
+  };
+  const caja = (props) => renderToStaticMarkup(React.createElement(VentasDelAnio, { user: paraLeerElAnio(conVenta2026(), 2026), año: 2026, fm, tokens: T, ...props }));
+  it("en «Años anteriores»: vendiste, pagó, te quedó; sin «ponle el mes» ni lo guardado que no contó", () => {
+    const html = caja({ pasado: true });
+    expect(html).toContain("Lo que vendiste en 2026");
+    expect(html).toContain("Desde el mes de cada venta no contaron su renta, sus gastos ni la cuota de la deuda que esa venta pagó. Lo que quedó fue capital disponible desde ese mes.");
+    expect(html).toContain("Pagó su deuda"); expect(html).toContain("= Te quedó de capital disponible");
+    expect(html).toContain("venció en"); expect(html).toContain("Lo que devolvió");
+    expect(html).toContain("No tenía mes escrito: cuenta en diciembre.");
+    expect(html).toContain("Te llegó la venta de Casa de prueba");
+    expect(html).toContain("Creaste la inversión Fondo de prueba. Te pagó $3.000.000 al mes desde agosto.");
+    expect(html).toContain("te quedaban"); expect(html).toContain("= Sin usar al terminar 2026");
+    ["Lo que vendes en 2026", "Paga su deuda", "= Te queda de capital", "Ponle el mes en Patrimonio", "Te llega la venta", "Creas la inversión", "te quedan ", "= Por usar al terminar", "capital-sin-efecto", "hoy no cuenta"]
+      .forEach((t) => expect(html).not.toContain(t));
+  });
+  it("en «Resultado» del año en curso sigue en presente, como estaba", () => {
+    const html = caja({});
+    expect(html).toContain("Lo que vendes en 2026, según Patrimonio");
+    expect(html).toContain("Paga su deuda"); expect(html).toContain("= Te queda de capital disponible");
+    expect(html).toContain("Ponle el mes en Patrimonio");
+    expect(html).toContain("Te llega la venta de Casa de prueba"); expect(html).toContain("= Por usar al terminar 2026");
+    expect(html).toContain("capital-sin-efecto");
+  });
+  it("sin ventas ese año, en «Años anteriores» la caja no aparece aunque haya decisiones guardadas que no contaron", () => {
+    const u = cuenta(); u.usosCapital = { 2026: [{ id: "u_1", tipo: "invierte", nombre: "Fondo de prueba", monto: 300_000_000, mes: 8 }] };
+    const leido = paraLeerElAnio(u, 2026);
+    expect(capitalDelAnio(leido, 2026).guardadas).toHaveLength(1);
+    expect(renderToStaticMarkup(React.createElement(VentasDelAnio, { user: leido, año: 2026, fm, tokens: T, pasado: true }))).toBe("");
+    expect(renderToStaticMarkup(React.createElement(VentasDelAnio, { user: leido, año: 2026, fm, tokens: T }))).toContain("Tu capital en 2026");
+  });
+  it("la tabla del capital dice lo mismo en pasado: pagaste, abonaste, invertiste", () => {
+    const c = capitalDelAnio(paraLeerElAnio(conVenta2026(), 2026), 2026);
+    const enPasado = renderToStaticMarkup(React.createElement(TablaCapital, { ventas: c.ventas, usos: c.usos, año: 2026, pasado: true }));
+    const enPresente = renderToStaticMarkup(React.createElement(TablaCapital, { ventas: c.ventas, usos: c.usos, año: 2026 }));
+    expect(enPasado).toContain("Te llegó la venta de Casa de prueba"); expect(enPresente).toContain("Te llega la venta de Casa de prueba");
+    expect(enPasado).toContain("Venció CDT de prueba: te devolvieron su valor"); expect(enPresente).toContain("Vence CDT de prueba: te devuelven su valor");
+    // Las cifras son las mismas: solo cambia el tiempo del verbo.
+    const cifras = (h) => h.match(/\$[\d.]+/g);
+    expect(cifras(enPasado)).toEqual(cifras(enPresente));
+  });
+});
+
+describe("la vigencia y lo típico de un renglón se calculan para el año que se mira", () => {
+  // «Resultado» abre el detalle de un mes y compara cada renglón con lo típico de su año. Antes esas cuentas leían el año del
+  // reloj: el detalle de un mes de 2026 visto en 2027 decía de 2026 lo que pasa en 2027.
+  const L = (item, año) => paraLeerElAnio({ ingresos: [item] }, año).ingresos[0];
+  const honorarios = { id: "hon", nombre: "Honorarios hasta octubre de 2026", mensual: 3_000_000, frecuencia: "mensual", finAnio: 2026, finMes: 10 };
+  it("algo que terminó en octubre de 2026: en 2026 va de enero a octubre; en 2027 (hoy) ya no cuenta", () => {
+    const en2026 = L(honorarios, 2026), en2027 = L(honorarios, 2027);
+    expect(rangoEfectivo(en2026, 2026)).toEqual({ desde: 1, hasta: 10 });
+    expect(montoPromedioMensual(en2026, 2026)).toBe(2_500_000);      // 10 meses de 3 millones, repartidos en 12
+    expect(totalAnualItem(en2026, 2026)).toBe(30_000_000);
+    expect(mesesActivosDelAño(en2026, 2026)).toBe(10);
+    // Sin decir el año se calcula para el año en curso (2027), como siempre: ahí ya terminó.
+    expect(montoPromedioMensual(en2027)).toBe(0); expect(totalAnualItem(en2027)).toBe(0);
+    expect(rangoEfectivo(en2027).hasta).toBe(0);
+    // Con el renglón de 2026 y sin decir el año salía lo de 2027: cero. Era lo que mostraba el detalle del mes.
+    expect(montoPromedioMensual(en2026)).toBe(0);
+  });
+  it("algo que empieza en marzo de 2027: en 2026 no existe; en 2027 cuenta desde marzo", () => {
+    const nuevo = { id: "nue", nombre: "Ingreso que empieza en marzo de 2027", mensual: 2_000_000, frecuencia: "mensual", desdeAnio: 2027, desdeMes: 3 };
+    expect(montoPromedioMensual(L(nuevo, 2026), 2026)).toBe(0); expect(totalAnualItem(L(nuevo, 2026), 2026)).toBe(0);
+    expect(totalAnualItem(L(nuevo, 2027), 2027)).toBe(20_000_000);
+    expect(totalAnualItem(L(nuevo, 2027))).toBe(20_000_000);          // sin año = el año en curso
+  });
+  it("sin año, o con algo que no es un año (el índice de un .map), se calcula para el año en curso", () => {
+    const en2027 = L(honorarios, 2027), vivo = { id: "sal", nombre: "Salario", mensual: 15_000_000, frecuencia: "mensual" };
+    [undefined, null, 0, 1, 7, "x", NaN].forEach((raro) => {
+      expect(montoPromedioMensual(vivo, raro)).toBe(15_000_000);
+      expect(totalAnualItem(vivo, raro)).toBe(180_000_000);
+      expect(montoPromedioMensual(en2027, raro)).toBe(0);
+      expect(rangoEfectivo(vivo, raro)).toEqual({ desde: 1, hasta: 12 });
+    });
+    expect([vivo, vivo].map(montoPromedioMensual)).toEqual([15_000_000, 15_000_000]);
+    expect([vivo, vivo].map(totalAnualItem)).toEqual([180_000_000, 180_000_000]);
+  });
+});
+
 
 describe("«Resultado» del año en curso sigue igual", () => {
   it("con el año en curso: sus flechas, sus próximos pagos y el impuesto calculado con lo de hoy", () => {

@@ -149,12 +149,16 @@ export const getRangoMeses = (item) => ({
 // variable que no cae en mayo pero sí en marzo y en junio sí ahorró plata en
 // mayo. Lo que se descarta son los meses de antes de empezar y de después de
 // terminar, que no movieron nada porque el concepto no existía.
-export const rangoEfectivo = (item) => {
+//
+// 2-ene-2027: `año` es el año que se está mirando. Sin él, el año en curso (como siempre). «Resultado» lo pasa: el detalle
+// de un mes de 2026 visto en 2027 preguntaba por la vigencia de 2027 y decía de 2026 cosas que no pasaron.
+export const rangoEfectivo = (item, año) => {
+  const a = añoDeCuenta(año);
   // 1-ene-2027: si tiene fecha de fin este año (finAnio/finMes), el tramo termina ahí.
-  const fin = ultimoMesPorFin(item, getMesActual().año), d0 = getRangoMeses(item);
+  const fin = ultimoMesPorFin(item, a), d0 = getRangoMeses(item);
   const declarado = fin < 12 ? { desde: d0.desde, hasta: Math.min(d0.hasta, fin) } : d0;
   if (getFrecuencia(item) !== "variable") return declarado;
-  const montos = getMontosMensuales(item);
+  const montos = getMontosMensuales(item, a);
   let primero = null, ultimo = null;
   montos.forEach((v, idx) => {
     if ((Number(v) || 0) === 0) return;
@@ -170,12 +174,12 @@ export const rangoEfectivo = (item) => {
 };
 
 // Cuenta cuántos meses del año este item está activo (util para promedio).
-export const mesesActivosDelAño = (item) => {
+export const mesesActivosDelAño = (item, año) => {
   const freq = getFrecuencia(item);
   if (freq !== "mensual") return null; // solo aplica a mensuales
   const { desde, hasta } = getRangoMeses(item);
   // 1-ene-2027: si tiene fecha de fin este año, los meses después del fin no cuentan.
-  return Math.max(0, Math.min(hasta, ultimoMesPorFin(item, getMesActual().año)) - desde + 1);
+  return Math.max(0, Math.min(hasta, ultimoMesPorFin(item, añoDeCuenta(año))) - desde + 1);
 };
 
 // Obtiene el array de 12 montos mensuales para frecuencia "variable".
@@ -400,9 +404,9 @@ export function finDe(item) {
 }
 export const empiezaDespues = (item, año = getMesActual().año) => (Number(item && item.desdeAnio) || 0) > año;
 
-export function totalAnualItem(item) {
+export function totalAnualItem(item, año) {
   const freq = getFrecuencia(item);
-  const { año: añoActual } = getMesActual();
+  const añoActual = añoDeCuenta(año); // 2-ene-2027: el año que se pide; sin él, el año en curso
   if (fueraDeAnios(item, añoActual)) return 0;
   // 1-ene-2027: si termina este año, el total es la suma de sus meses hasta el fin (lo mismo que muestra el mes a mes).
   const fin = ultimoMesPorFin(item, añoActual);
@@ -415,7 +419,7 @@ export function totalAnualItem(item) {
     // además una proyección en los meses futuros vacíos, igual que montoDelMes.
     // Si se quitaba allá y no acá, el total anual dejaba de cuadrar con la suma
     // de los meses — dos cifras distintas para lo mismo.
-    const montos = getMontosMensuales(item);
+    const montos = getMontosMensuales(item, añoActual);
     const { desde, hasta } = getRangoMeses(item);
     return montos.reduce((s, valor, idx) => {
       const mes = idx + 1;
@@ -427,7 +431,7 @@ export function totalAnualItem(item) {
   const monto = getMonto(item);
   if (monto === 0) return 0;
   if (freq === "mensual") {
-    const activos = mesesActivosDelAño(item);
+    const activos = mesesActivosDelAño(item, añoActual);
     return monto * activos;
   }
   return monto * (FRECUENCIAS.find(f => f.v === freq)?.n || 1);
@@ -453,9 +457,10 @@ export const estaPagadoEnAño = (item, año) => {
  * apareciendo como "gasto/ingreso recurrente" en el simulador prospectivo.
  * Los mensuales siempre pesan (son recurrentes cada mes por naturaleza).
  */
-export function montoPromedioMensual(item) {
-  if (fueraDeAnios(item, getMesActual().año)) return 0;
-  if (ultimoMesPorFin(item, getMesActual().año) < 12) return totalAnualItem(item) / 12; // 1-ene-2027: termina este año
+export function montoPromedioMensual(item, año) {
+  const a = añoDeCuenta(año); // 2-ene-2027: el año que se pide; sin él, el año en curso
+  if (fueraDeAnios(item, a)) return 0;
+  if (ultimoMesPorFin(item, a) < 12) return totalAnualItem(item, a) / 12; // 1-ene-2027: termina este año
   const freq = getFrecuencia(item);
   // 14-nov-2026 (Santiago: "el hecho de que un gasto haya salido no quiere decir que no se vea").
   // Antes, un gasto no mensual marcado como pagado devolvía 0: un seguro anual pagado salía del
@@ -464,13 +469,13 @@ export function montoPromedioMensual(item) {
   // Variable: suma del total anual / 12 (o meses activos si vigencia limitada)
   if (freq === "variable") {
     // Reutilizamos totalAnualItem que ya considera vigencia
-    return totalAnualItem(item) / 12;
+    return totalAnualItem(item, a) / 12;
   }
   const monto = getMonto(item);
   if (monto === 0) return 0;
   // Para mensuales con rango limitado, el promedio se ajusta por meses activos
   if (freq === "mensual") {
-    const activos = mesesActivosDelAño(item);
+    const activos = mesesActivosDelAño(item, a);
     return (monto * activos) / 12;
   }
   const factor = FRECUENCIAS.find(f => f.v === freq)?.n || 12;
@@ -588,6 +593,15 @@ export function getMesActual() {
   if (_ahoraFija) return { ..._ahoraFija };
   const now = new Date();
   return { año: now.getFullYear(), mes: now.getMonth() + 1 };
+}
+/**
+ * 2-ene-2027: el año de una cuenta que puede pedirse para un año en particular (rangoEfectivo, totalAnualItem,
+ * montoPromedioMensual, mesesActivosDelAño). Si no se pide, es el año en curso, como siempre. Solo vale un año de verdad:
+ * un número suelto (el índice que pasa un `.map`, por ejemplo) no se toma por año.
+ */
+function añoDeCuenta(año) {
+  const a = Math.round(Number(año));
+  return a > 2000 && a < 2200 ? a : getMesActual().año;
 }
 
 /**

@@ -223,8 +223,10 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
     // quedar en enero–diciembre aunque los montos cubran solo unos meses, y
     // entonces un ingreso que arranca en septiembre se reportaba como un
     // faltante de mayo.
+    // 2-ene-2027: la vigencia y lo típico se calculan para el año que se está mirando, no para el año en curso: el detalle
+    // de un mes de un año que ya pasó (o de uno que no ha llegado) decía cosas de otro año.
     const fueraDeVigencia = (it) => {
-      const { desde, hasta } = rangoEfectivo(it);
+      const { desde, hasta } = rangoEfectivo(it, año);
       return mes < desde || mes > hasta;
     };
     const movs = [];
@@ -235,9 +237,9 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
       if (ing.sim === false || fueraDeVigencia(ing)) return;
       const base = { ...ing, mensual: (Number(ing.mensual) || 0) * (ing.moneda === "USD" ? trmR : 1) };
       const delM = montoDelMes(base, año, mes);
-      const tipico = montoPromedioMensual(base);
+      const tipico = montoPromedioMensual(base, año);
       if (Math.round(delM - tipico) !== 0) {
-        const r = rangoEfectivo(ing);
+        const r = rangoEfectivo(ing, año);
         movs.push({ nombre: ing.nombre || ing.fuente || L.ingresos, tipo: "ingreso",
                     monto: delM, tipico, efecto: delM - tipico,
                     mesesActivos: Math.max(0, r.hasta - r.desde + 1), mesesQueCae: mesesQueCae((k) => montoDelMes(base, año, k)) });
@@ -248,9 +250,9 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
       (items || []).forEach((g) => {
         if (g.sim === false || fueraDeVigencia(g)) return;
         const delM = gastoDelMes(g, año, mes, trmR);
-        const tipico = montoPromedioMensual(g) * fxDe(g, trmR);
+        const tipico = montoPromedioMensual(g, año) * fxDe(g, trmR);
         if (Math.round(delM - tipico) !== 0) {
-          const r = rangoEfectivo(g);
+          const r = rangoEfectivo(g, año);
           movs.push({ nombre: g.c || cat, tipo: "gasto", cat,
                       monto: delM, tipico, efecto: -(delM - tipico),
                       mesesActivos: Math.max(0, r.hasta - r.desde + 1), mesesQueCae: mesesQueCae((k) => gastoDelMes(g, año, k, trmR)) });
@@ -288,7 +290,7 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
     const transiciones = [];
     const mirarTransicion = (it, tipo, nombre) => {
       if (it?.sim === false) return;
-      const { desde, hasta } = rangoEfectivo(it);
+      const { desde, hasta } = rangoEfectivo(it, año);
       if (hasta < desde) return;                       // nunca tuvo vida
       if (desde === mes && mes !== 1) transiciones.push({ nombre, tipo, evento: "empieza" });
       else if (hasta === mes - 1) transiciones.push({ nombre, tipo, evento: "termino" });
@@ -507,7 +509,7 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
       {/* 1-ene-2027: lo que Patrimonio dice que vendes (o vence) este año, con su cuenta, y qué haces con ese capital.
           Las decisiones con el capital se toman en el año en curso (y las de un año que ya pasó se pueden corregir); las de
           un año que no ha llegado se deciden en el plan de ese año, en «Año entrante»: aquí solo se ven sus ventas. */}
-      <VentasDelAnio user={user} año={año} fm={fm} tokens={T}
+      <VentasDelAnio user={user} año={año} fm={fm} tokens={T} pasado={cerrado}
         onUsos={onCapital && !cerrado && año <= añoDefault ? (a, usos) => { if (guardEdit(role)) onCapital(a, usos); } : null} />
 
       {/* ═══ HIGHLIGHTS DEL AÑO — 4 cards ═══ */}

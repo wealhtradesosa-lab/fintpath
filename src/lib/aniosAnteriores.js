@@ -17,16 +17,26 @@
 // La pantalla del año cerrado (FlujoAnual, con `añoFijo`) se pinta con la foto. Antes de guardar se pinta con la MISMA
 // foto, armada al vuelo: lo que la persona revisa es exactamente lo que queda guardado.
 //
-// De dónde sale la foto, en orden:
-//   1. De la copia automática del navegador. La app guarda sola hasta 7 copias de los datos (una por día de uso, clave
-//      `fp3_backups` de localStorage, en App.jsx). La más reciente del año que pasó es ese año antes de los cambios del
-//      año nuevo. Esas copias se van reemplazando, así que App.jsx aparta la foto en cuanto la ve (`fp3_cierre_AAAA`).
-//   2. Si no hay copia, de lo que esté escrito hoy en Mi dinero, leyendo solo lo de ese año.
+// De dónde sale la foto (la persona ve de cuál y puede cambiar):
+//   1. De una copia automática del navegador. La app guarda sola hasta 7 copias de los datos en este navegador (clave
+//      `fp3_backups` de localStorage, en App.jsx): una cuando carga o cambia algo y han pasado más de 24 horas desde la
+//      anterior. Cada copia son los datos como estaban A ESA HORA; lo que se cambió después ese día no está en ella.
+//        · `cierre`: la última copia tomada en el año que pasó. No trae ningún cambio del año nuevo, pero le falta lo que
+//          se haya cambiado ese año después de su hora.
+//        · `inicio`: la primera copia tomada en el año nuevo. Trae todo lo del año que pasó, y también lo que ya se
+//          hubiera cambiado para el año nuevo antes de su hora.
+//      Ninguna es «el cierre» con certeza: por eso la pantalla dice el día y la hora de cada una y deja escoger.
+//      Esas copias se van reemplazando, así que App.jsx las aparta en cuanto las ve (`fp3_cierre_AAAA`, por cuenta).
+//   2. De lo que esté escrito hoy en Mi dinero, leyendo solo lo de ese año.
 // Todo esto vive en el navegador de la persona; nada sale de ahí hasta que ella toca «Guardar».
+//
+// 2-ene-2027 (revisión independiente del PR 279): la foto lleva su año y solo se usa para ese año; lleva la tasa del dólar
+// con que se leyó (una guardada no se convierte nunca con la tasa de hoy); lo apartado es por cuenta.
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { sinMarcasDeLectura } from "./lecturaDelAnio.js";
 import { impuestoDelAnioCerrado, saldoImpuestoDelMes } from "./impuestoReferente.js";
+import { trmUsable, usdPendienteDeTasa } from "./trm.js";
 
 const num = (v) => Number(v) || 0;
 const anioValido = (v) => { const a = Math.round(num(v)); return a > 2000 && a < 2200 ? a : 0; };
@@ -56,8 +66,9 @@ function impuestoCalculado(u, año) {
  * @param userCrudo  los datos de donde sale (los de hoy, o los de una copia automática)
  * @param año        el año que se guarda
  * @param hoy        cuándo se arma (queda en `guardadoEl`)
- * @param trm        la TRM con la que se lee ese año (la de la copia, si la trae)
- * @param copiaDel   fecha de la copia automática de donde salió; sin ella, salió de lo escrito ese día en Mi dinero
+ * @param trm        la tasa del dólar con que se lee ese año (la de la copia, si la trae; si no, la de hoy). Queda en la
+ *                   foto: el año guardado se convierte siempre con esa, nunca con la del día en que se mira
+ * @param copiaDel   día y hora de la copia automática de donde salió; sin ella, salió de lo escrito ese día en Mi dinero
  */
 export function fotoDelAnio(userCrudo, año, { hoy = new Date(), trm = null, copiaDel = null } = {}) {
   const a = anioValido(año);
@@ -69,7 +80,7 @@ export function fotoDelAnio(userCrudo, año, { hoy = new Date(), trm = null, cop
     año: a,
     guardadoEl: fechaLocal(hoy),
     ...(copiaDel ? { copiaDel: String(copiaDel) } : {}),
-    ...(num(trm) > 0 ? { trm: num(trm) } : {}),
+    ...(trmUsable(trm) != null ? { trm: trmUsable(trm) } : {}),
     // Copia suelta (y sin `undefined`, igual que quedará al guardarse): nada de lo que se cambie después la toca.
     datos: JSON.parse(JSON.stringify(datos)),
     impuesto: impuestoCalculado(u, a),
@@ -79,14 +90,26 @@ export function fotoDelAnio(userCrudo, año, { hoy = new Date(), trm = null, cop
 /** La foto tal como se guarda: la misma que se estaba viendo, con la fecha del día en que la persona la guarda. */
 export const alGuardarFoto = (foto, hoy = new Date()) => (foto ? { ...foto, guardadoEl: fechaLocal(hoy) } : foto);
 
+/** La tasa del dólar de la foto, o 0 si no trae una de verdad. */
+export const tasaDeFoto = (foto) => trmUsable(foto && foto.trm) || 0;
+
+/**
+ * ¿La foto tiene montos en dólares y no trae con qué pasarlos a pesos? Así no se guarda: quedaría convertida con una tasa
+ * provisional, o con la del día en que se mire. Se puede guardar cuando cargue la tasa.
+ */
+export const fotoSinTasa = (foto) => !!foto && !tasaDeFoto(foto) && usdPendienteDeTasa({ ...(foto.datos || {}), trm: null });
+
 /** ¿Es una foto que se puede pintar? (lo guardado puede venir de una versión anterior o de un archivo importado) */
 export const esFoto = (f) => !!f && typeof f === "object" && !!anioValido(f.año) && !!f.datos && typeof f.datos === "object"
   && !!f.impuesto && Array.isArray(f.impuesto.saldoPorMes) && f.impuesto.saldoPorMes.length === 12;
 
+/** ¿Es la foto de ESE año? Una foto solo se pinta y se guarda como el año que lleva escrito. */
+export const esFotoDe = (f, año) => esFoto(f) && !!anioValido(año) && f.año === anioValido(año);
+
 /** La foto guardada de un año, o null. */
 export function fotoGuardada(user, año) {
   const f = user && user.aniosAnteriores && user.aniosAnteriores[String(anioValido(año))];
-  return esFoto(f) && f.año === anioValido(año) ? f : null;
+  return esFotoDe(f, año) ? f : null;
 }
 
 /** Los años guardados, del más reciente al más viejo. */
@@ -142,30 +165,70 @@ export function mismaCuenta(datos, user) {
 }
 
 /**
- * La copia automática más reciente tomada en `año` (hora local) que sea de esta misma cuenta: `{ fecha, datos }`, o null.
+ * Las copias automáticas de esta misma cuenta que sirven para armar `año`, con su día y hora:
+ *   · `cierre`: la más reciente tomada en `año` (hora local del equipo);
+ *   · `inicio`: la primera tomada en el año siguiente.
+ * Cada una es `{ fecha, datos }` o null. Ver arriba qué trae y qué le falta a cada una.
  * @param copias  lo que hay en `fp3_backups`: [{ date: ISO, data: JSON de los datos }]
  */
-export function copiaAutomaticaDelAnio(copias, año, user) {
-  const a = anioValido(año);
-  if (!a || !Array.isArray(copias)) return null;
-  const delAño = copias.map((c) => ({ c, t: new Date(c && c.date) }))
-    .filter(({ c, t }) => c && typeof c.data === "string" && !Number.isNaN(t.getTime()) && t.getFullYear() === a)
-    .sort((x, y) => y.t - x.t);
-  for (const { c } of delAño) {
-    let datos = null; try { datos = JSON.parse(c.data); } catch { datos = null; }
-    if (datos && typeof datos === "object" && mismaCuenta(datos, user)) return { fecha: String(c.date), datos };
-  }
-  return null;
+export function copiasParaElAnio(copias, año, user) {
+  const a = anioValido(año), nada = { cierre: null, inicio: null };
+  if (!a || !Array.isArray(copias)) return nada;
+  const validas = copias.map((c) => ({ c, t: new Date(c && c.date) }))
+    .filter(({ c, t }) => c && typeof c.data === "string" && !Number.isNaN(t.getTime()));
+  const primera = (lista) => {
+    for (const { c } of lista) {
+      let datos = null; try { datos = JSON.parse(c.data); } catch { datos = null; }
+      if (datos && typeof datos === "object" && mismaCuenta(datos, user)) return { fecha: String(c.date), datos };
+    }
+    return null;
+  };
+  return {
+    cierre: primera(validas.filter(({ t }) => t.getFullYear() === a).sort((x, y) => y.t - x.t)),
+    inicio: primera(validas.filter(({ t }) => t.getFullYear() === a + 1).sort((x, y) => x.t - y.t)),
+  };
 }
 
-/** Lo que se aparta en el navegador (`fp3_cierre_AAAA`) para que la copia del año no se pierda: la foto y de quién es. */
-export const paraApartar = (foto, user) => (esFoto(foto) && !esDemo(user) ? { cuenta: correoDe(user), foto } : null);
-
-/** La foto apartada, si es de este año y de esta cuenta (la misma regla de `mismaCuenta`); si no, null. */
-export function fotoApartada(apartado, año, user) {
-  const f = apartado && apartado.foto;
-  if (!esFoto(f) || f.año !== anioValido(año)) return null;
-  return mismaCuenta({ p: { email: apartado.cuenta || "" }, ...f.datos }, user) ? f : null;
-}
+// ─── Lo apartado en el navegador (`fp3_cierre_AAAA`) ────────────────────────
+// Una lista, con una entrada por cuenta: [{ cuenta, cierre, inicio }] (las fotos armadas con cada copia). Antes era una sola
+// entrada por navegador: si entraban dos cuentas, la segunda pisaba la copia de la primera.
 
 export const claveApartado = (año) => `fp3_cierre_${anioValido(año)}`;
+const MAX_CUENTAS_APARTADAS = 4;
+const entradas = (lista) => (Array.isArray(lista) ? lista.filter((e) => e && typeof e === "object") : []);
+const esDeEstaCuenta = (e, año, user) => {
+  const f = [e.cierre, e.inicio].find((x) => esFotoDe(x, año));
+  return !!f && mismaCuenta({ p: { email: e.cuenta || "" }, ...f.datos }, user);
+};
+
+/** Las fotos apartadas de esta cuenta para `año`: `{ cierre, inicio }` (cada una una foto de ese año, o null). */
+export function apartadoDe(lista, año, user) {
+  const e = entradas(lista).find((x) => esDeEstaCuenta(x, año, user));
+  const foto = (f) => (esFotoDe(f, año) ? f : null);
+  return e ? { cierre: foto(e.cierre), inicio: foto(e.inicio) } : { cierre: null, inicio: null };
+}
+
+/**
+ * La lista que queda al apartar las fotos de esta cuenta (las de las otras cuentas no se tocan). La demostración no aparta
+ * nada. Guarda como mucho las de 4 cuentas: la que se aparta ahora queda al final y sale la más vieja.
+ */
+export function conApartado(lista, año, user, { cierre = null, inicio = null } = {}) {
+  const previas = entradas(lista);
+  const foto = (f) => (esFotoDe(f, año) ? f : null);
+  const c = foto(cierre), i = foto(inicio);
+  if (esDemo(user) || (!c && !i)) return previas;
+  const otras = previas.filter((x) => !esDeEstaCuenta(x, año, user));
+  return [...otras, { cuenta: correoDe(user), ...(c ? { cierre: c } : {}), ...(i ? { inicio: i } : {}) }].slice(-MAX_CUENTAS_APARTADAS);
+}
+
+/**
+ * Una seña corta de qué cuenta es, para saber cuándo volver a buscar sus copias: el correo; si no tiene, los primeros
+ * renglones que tenga. Vacía en la demostración y sin datos.
+ */
+export function firmaDeCuenta(user) {
+  if (!user || esDemo(user)) return "";
+  const correo = correoDe(user);
+  if (correo) return correo;
+  const primero = (l) => { const r = (l || []).find((x) => x && x.id != null); return r ? String(r.id) : ""; };
+  return `sin-correo:${primero(user.inv)}|${primero(user.ingresos)}|${primero(user.deu || user.deudas)}`;
+}
