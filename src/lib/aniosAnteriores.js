@@ -97,10 +97,22 @@ export const tasaDeFoto = (foto) => trmUsable(foto && foto.trm) || 0;
  * ¿La foto tiene montos en dólares y no trae con qué pasarlos a pesos? Así no se guarda: quedaría convertida con una tasa
  * provisional, o con la del día en que se mire. Se puede guardar cuando cargue la tasa.
  */
-export const fotoSinTasa = (foto) => !!foto && !tasaDeFoto(foto) && usdPendienteDeTasa({ ...(foto.datos || {}), trm: null });
+export const fotoSinTasa = (foto) => !!foto && !tasaDeFoto(foto) && fotoTieneDolares(foto);
+
+/** ¿La foto tiene algún monto en dólares? (para decir con qué tasa quedó pasado a pesos) */
+export const fotoTieneDolares = (foto) => !!foto && usdPendienteDeTasa({ ...(foto.datos || {}), trm: null });
+
+// Lo de adentro también tiene que tener su forma: una copia con los datos dañados (un archivo importado, algo escrito a
+// mano) tumbaba la pantalla entera al pintarla. Lo que no es una copia sana no cuenta: ni en el menú ni en la pantalla.
+const listaDeRenglones = (v) => v == null || (Array.isArray(v) && v.every((x) => x && typeof x === "object"));
+const objetoONada = (v) => v == null || (typeof v === "object" && !Array.isArray(v));
+const datosSanos = (d) => !!d && typeof d === "object" && !Array.isArray(d)
+  && ["owners", "inv", "ingresos", "deu"].every((k) => listaDeRenglones(d[k]))
+  && objetoONada(d.gas) && Object.values(d.gas || {}).every(listaDeRenglones)
+  && objetoONada(d.usosCapital) && Object.values(d.usosCapital || {}).every(listaDeRenglones);
 
 /** ¿Es una foto que se puede pintar? (lo guardado puede venir de una versión anterior o de un archivo importado) */
-export const esFoto = (f) => !!f && typeof f === "object" && !!anioValido(f.año) && !!f.datos && typeof f.datos === "object"
+export const esFoto = (f) => !!f && typeof f === "object" && !!anioValido(f.año) && datosSanos(f.datos)
   && !!f.impuesto && Array.isArray(f.impuesto.saldoPorMes) && f.impuesto.saldoPorMes.length === 12;
 
 /** ¿Es la foto de ESE año? Una foto solo se pinta y se guarda como el año que lleva escrito. */
@@ -194,8 +206,18 @@ export function copiasParaElAnio(copias, año, user) {
 // entrada por navegador: si entraban dos cuentas, la segunda pisaba la copia de la primera.
 
 export const claveApartado = (año) => `fp3_cierre_${anioValido(año)}`;
+/**
+ * De las claves del navegador, las de lo apartado de años que ya no se pueden armar (anteriores a `año`): la app solo arma
+ * el año que acaba de pasar, así que esas copias no las usa nadie y solo ocupan espacio.
+ */
+export const clavesApartadasViejas = (claves, año) => {
+  const a = anioValido(año);
+  return a ? (claves || []).filter((k) => { const m = /^fp3_cierre_(\d{4})$/.exec(String(k)); return !!m && Number(m[1]) < a; }) : [];
+};
 const MAX_CUENTAS_APARTADAS = 4;
-const entradas = (lista) => (Array.isArray(lista) ? lista.filter((e) => e && typeof e === "object") : []);
+// La primera versión de este cambio (solo estuvo en la vista previa) apartaba una sola: `{ cuenta, foto }`. Se lee igual.
+const entradas = (lista) => (Array.isArray(lista) ? lista.filter((e) => e && typeof e === "object")
+  : lista && typeof lista === "object" && lista.foto ? [{ cuenta: lista.cuenta || "", cierre: lista.foto }] : []);
 const esDeEstaCuenta = (e, año, user) => {
   const f = [e.cierre, e.inicio].find((x) => esFotoDe(x, año));
   return !!f && mismaCuenta({ p: { email: e.cuenta || "" }, ...f.datos }, user);

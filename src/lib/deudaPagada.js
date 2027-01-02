@@ -39,6 +39,20 @@ export const estaPagada = (d) => !!d && d.pagada === true;
 export const pagadaAntesDe = (d, año) => { const a = anioEnQueSePago(d); return !!a && Number(año) > a; };
 
 /**
+ * 2-ene-2027 (revisión independiente de «Años anteriores»): la deuda como estaba en `año`. El mes en que se terminó de pagar
+ * (`pagadaMes`, `hastaMes`) es del AÑO del pago. Leída para un año ANTERIOR, esa deuda todavía no se había pagado: su cuota
+ * va los 12 meses. Sin esto, marcar una deuda como pagada en enero de 2027 le quitaba a 2026 las cuotas de febrero a
+ * diciembre. Sigue marcada como pagada (para que cuente como una deuda que existió), pero sin mes de corte ese año.
+ * Para el año del pago y los siguientes devuelve la misma deuda.
+ */
+export function deudaEnElAnio(d, año) {
+  const pago = anioEnQueSePago(d), a = Math.round(num(año));
+  if (!pago || !(a > 0 && a < pago)) return d;
+  const { hastaMes: _hasta, pagadaMes: _mes, ...resto } = d;
+  return resto;
+}
+
+/**
  * Lo que se guarda al marcar una deuda como pagada: sin saldo, con el mes y el año del último pago.
  * @param d    la deuda
  * @param mes  mes de la última cuota (1–12)

@@ -14,9 +14,9 @@
 
 import { useMemo, useState } from "react";
 import FlujoAnual from "./FlujoAnual.jsx";
-import { tx, esEN, nombreMes } from "../lib/region.js";
+import { tx, esEN, esUS, nombreMes } from "../lib/region.js";
 import { MESES } from "../lib/flowHelpers.js";
-import { fotoDelAnio, fotoGuardada, alGuardarFoto, esFotoDe, tasaDeFoto, fotoSinTasa } from "../lib/aniosAnteriores.js";
+import { fotoDelAnio, fotoGuardada, alGuardarFoto, esFotoDe, tasaDeFoto, fotoSinTasa, fotoTieneDolares } from "../lib/aniosAnteriores.js";
 import { TRM_PROVISIONAL } from "../lib/trm.js";
 import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 import { confirmar } from "../lib/dialogos.js";
@@ -61,8 +61,10 @@ const enlace = { background: "none", border: "none", padding: 0, marginTop: 8, c
  *                      (la última del año que pasó y la primera del año nuevo), o null
  * @param onGuardar     (foto) => void · guarda el año
  * @param onQuitar      () => void · quita lo guardado
+ * @param seVuelveAArmar  ¿la app vuelve a armar este año si se quita lo guardado? Solo el año que acaba de pasar; uno más
+ *                        viejo, al quitarlo, sale de «Años anteriores» para siempre (y la confirmación lo dice)
  */
-export default function AnioAnterior({ user, año, trm = 0, fotosDeCopia = null, onGuardar = null, onQuitar = null }) {
+export default function AnioAnterior({ user, año, trm = 0, fotosDeCopia = null, onGuardar = null, onQuitar = null, seVuelveAArmar = true }) {
   const { role } = useRole();
   const guardada = fotoGuardada(user, año);
   // Una copia solo vale para el año que lleva escrito (con la app abierta en el cambio de año podría llegar la de otro año).
@@ -82,8 +84,11 @@ export default function AnioAnterior({ user, año, trm = 0, fotosDeCopia = null,
   const guardar = () => { if (onGuardar && !sinTasa && esFotoDe(vista, año) && guardEdit(role)) onGuardar(alGuardarFoto(vista)); };
   const quitar = async () => {
     if (!onQuitar || !guardEdit(role)) return;
-    const ok = await confirmar(tx(`¿Quitar lo guardado de ${año}? El año deja de estar fijo: vuelve a armarse con lo que haya escrito en Mi dinero hasta que lo guardes otra vez.`,
-      `Remove the saved copy of ${año}? The year stops being fixed: it is rebuilt from what is in My money until you save it again.`));
+    const ok = await confirmar(seVuelveAArmar
+      ? tx(`¿Quitar lo guardado de ${año}? El año deja de estar fijo hasta que lo guardes otra vez.`,
+        `Remove the saved copy of ${año}? The year stops being fixed until you save it again.`)
+      : tx(`¿Quitar lo guardado de ${año}? Se borra de «Años anteriores» y no se puede volver a armar: la app solo arma el año que acaba de pasar.`,
+        `Remove the saved copy of ${año}? It is deleted from “Past years” and cannot be rebuilt: the app only builds the year that just ended.`));
     if (ok) onQuitar();
   };
 
@@ -108,22 +113,30 @@ export default function AnioAnterior({ user, año, trm = 0, fotosDeCopia = null,
     mas = onQuitar ? <button type="button" data-testid="anio-anterior-quitar" style={enlace} onClick={quitar}>{tx("Quitar lo guardado", "Remove the saved copy")}</button> : null;
   } else {
     titulo = tx(`${año} todavía no está guardado`, `${año} is not saved yet`);
-    const revisalo = tx("Revísalo: cuando lo guardes, queda fijo.", "Review it: once you save it, it stays fixed.");
+    // Se dice el plazo: pasado el año siguiente, este año ya no se ofrece para guardar.
+    const revisalo = tx(`Revísalo: cuando lo guardes, queda fijo. Se puede guardar hasta que termine ${año + 1}.`, `Review it: once you save it, it stays fixed. It can be saved until ${año + 1} ends.`);
+    // Con lo escrito hoy siempre se advierte: un monto cambiado o una deuda pagada este año salen aquí con el cambio.
+    const conLoDeHoy = tx(`Lo que ves se arma con lo que tienes escrito hoy en Mi dinero, contando solo lo de ${año}. Si ya cambiaste algo este año, aquí sale con el cambio. ${revisalo}`,
+      `What you see is built from what is in My money today, counting only ${año}. If you already changed something this year, it shows here with the change. ${revisalo}`);
     if (fuente === "cierre") {
       texto = tx(`Lo que ves sale de la copia automática de tus datos del ${fechaYHora(cierre.copiaDel)}: lo que cambiaste después de esa hora no está. ${revisalo}`,
         `What you see comes from the automatic copy of your data from ${fechaYHora(cierre.copiaDel)}: what you changed after that time is not in it. ${revisalo}`);
     } else if (fuente === "inicio") {
       texto = tx(`Lo que ves sale de la copia automática de tus datos del ${fechaYHora(inicio.copiaDel)}: trae lo que tenías escrito hasta esa hora; si ya habías cambiado algo para ${año + 1}, aquí sale con el cambio. ${revisalo}`,
         `What you see comes from the automatic copy of your data from ${fechaYHora(inicio.copiaDel)}: it has what you had written up to that time; if you had already changed something for ${año + 1}, it shows here with the change. ${revisalo}`);
-    } else if (cierre || inicio) {
-      texto = tx(`Lo que ves se arma con lo que tienes escrito hoy en Mi dinero, contando solo lo de ${año}. Si ya cambiaste algo para este año, aquí sale con el cambio.`,
-        `What you see is built from what is in My money today, counting only ${año}. If you already changed something for this year, it shows here with the change.`);
     } else {
-      texto = tx(`Hoy se arma con lo que tienes escrito en Mi dinero, contando solo lo de ${año}. Revísalo. Cuando lo guardes, queda fijo.`,
-        `Today it is built from what is in My money, counting only ${año}. Review it. Once you save it, it stays fixed.`);
+      texto = conLoDeHoy;
     }
     mas = <>{["cierre", "inicio", "hoy"].map(verCon)}</>;
   }
+
+  // Con qué tasa quedó pasado a pesos lo que está en dólares: arriba de la pantalla se ve la tasa de hoy, y la del año
+  // guardado (o la de la copia) puede ser otra.
+  const tasa = tasaDeFoto(vista);
+  const conQueTasa = tasa > 0 && !esUS() && fotoTieneDolares(vista)
+    ? tx(`Lo que está en dólares va pasado a pesos a $${tasa.toLocaleString("es-CO", { maximumFractionDigits: 2 })} por dólar.`,
+      `Amounts in dollars are converted to pesos at $${tasa.toLocaleString("en-US", { maximumFractionDigits: 2 })} per dollar.`)
+    : null;
 
   const aviso = (
     <div data-testid="anio-anterior-aviso" data-estado={fuente}
@@ -131,6 +144,7 @@ export default function AnioAnterior({ user, año, trm = 0, fotosDeCopia = null,
       <div style={{ flex: "1 1 420px", minWidth: 0 }}>
         <div style={{ fontSize: 15, fontWeight: 600, color: T.txt }}>{titulo}</div>
         <div style={{ fontSize: 13, color: T.txt2, marginTop: 6, lineHeight: 1.5 }}>{texto}</div>
+        {conQueTasa ? <div data-testid="anio-anterior-tasa" style={{ fontSize: 13, color: T.txt2, marginTop: 6, lineHeight: 1.5 }}>{conQueTasa}</div> : null}
         {sinTasa ? (
           <div data-testid="anio-anterior-sin-tasa" style={{ fontSize: 13, color: "var(--fp-alerta)", marginTop: 6, lineHeight: 1.5 }}>
             {tx(`Tienes montos en dólares y todavía no cargó la tasa del dólar: ${año} se puede guardar cuando cargue, para que quede con una tasa de verdad.`,
