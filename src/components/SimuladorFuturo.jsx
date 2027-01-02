@@ -243,7 +243,7 @@ export function construirBase(user) {
         porMesReal: (año) => MESES.map((m) => (montoDelMes(g, año, m.v) || 0) * fx),
         // 1-ene-2027: los gastos extraordinarios que salen de caja ese año, en su mes (lib/gastosExtra.js): los fechados ese año
         // y las cuotas o el pago con tarjeta de una compra del año anterior. «Hoy» y el plan los cuentan, igual que «Resultado»
-        // de cada año (conExtras, abajo). No son recurrentes: el impuesto y el nivel se estiman sin ellos.
+        // de cada año, en un renglón aparte (filaExtraordinarios, abajo). No son recurrentes: el impuesto y el nivel se estiman sin ellos.
         extrasReal: (año) => MESES.map((m) => extrasCajaDelMes(g, año, m.v, trm)),
       });
     });
@@ -351,17 +351,34 @@ export function proyectarPorMes(item, año, fx) {
 }
 
 /**
- * Un gasto con lo extraordinario que sale de caja ese año, en su mes. `extrasMeses` recuerda cuánto se sumó: el impuesto y el
- * nivel lo descuentan (usuarioFuturo), porque un gasto extraordinario no es recurrente ni cambia lo que se declara.
- * Revisión independiente del PR 280: «Resultado» de cada año contaba estos pagos y «Año entrante» no, ni en «Hoy» ni en el plan
- * (las cuotas de una compra de noviembre que caen de enero a mayo del año siguiente).
+ * Lo extraordinario que sale de caja en `año` (lib/gastosExtra.js): compras ya hechas cuyo pago —la tarjeta, las cuotas— cae
+ * ese año, y gastos extraordinarios fechados ese año. Va en UN renglón aparte, el mismo para el plan y para «Hoy».
+ *
+ * Revisión independiente del PR 280. Primero: «Resultado» de cada año contaba estos pagos y «Año entrante» no. Después (tercera
+ * pasada): sumados dentro de los 12 meses de cada gasto, se perdían cuando el activo de ese gasto se vendía (antes del año o en
+ * él: la venta pone el renglón en cero) y dañaban lo que se dice de ese gasto (un pago anual pasaba a verse como varios pagos).
+ * Por eso van aparte:
+ *   · cuenta lo de todos los gastos encendidos en Mi dinero, también los de un activo que se vende: una cuota ya comprometida
+ *     no se va con la venta, y «Resultado» de ese año la cuenta;
+ *   · los cambios y los interruptores del escenario no lo tocan (no es un gasto que se repite: es plata ya gastada); se cambia
+ *     en Gastos, donde está escrito;
+ *   · el impuesto y el nivel se estiman sin él (usuarioFuturo lo salta).
+ * @param base  los renglones de construirBase (los de gasto traen `extrasReal`)
+ * @returns el renglón, o null si ese año no cae ninguno. `de`: de qué gasto es cada parte, con sus 12 meses.
  */
-export function conExtras(f, año) {
-  if (!f || !f.extrasReal) return f;
-  const x = f.extrasReal(año);
-  return x.some((v) => v > 0.5) ? { ...f, meses: f.meses.map((v, i) => v + x[i]), extrasMeses: x } : f;
+export const CLAVE_EXTRAORDINARIOS = "extras:gas";
+export function filaExtraordinarios(base, año) {
+  const meses = MESES.map(() => 0), de = [];
+  (base || []).forEach((b) => {
+    if (!b || b.kind !== "gas" || !b.extrasReal || b.vig?.apagado) return;
+    const x = b.extrasReal(año), total = x.reduce((a, v) => a + v, 0);
+    if (!(total > 0.5)) return;
+    x.forEach((v, i) => { meses[i] += v; });
+    de.push({ nombre: b.nombre, total, meses: x });
+  });
+  return de.length ? { key: CLAVE_EXTRAORDINARIOS, kind: "gas", origen: "extras", nombre: tx("Pagos extraordinarios", "One-off payments"), cat: tx("Extraordinarios", "One-off"), montoTipico: 0, meses, de } : null;
 }
-const sumaExtras = (f) => (f && f.extrasMeses ? f.extrasMeses.reduce((a, v) => a + v, 0) : 0);
+const esExtraordinarios = (f) => !!f && f.origen === "extras";
 
 // ─── Aplicar cambios → 12 meses por ítem (base + nuevos) ───────────────────
 // 13-dic-2026 (Santiago: «dice capital 3.288.000.000 × 20 % anual → 39.900.000/mes; hace mal el cálculo»). Un cambio por
@@ -413,8 +430,7 @@ export function aplicarCambios(base, cambios, año, incluidos) {
       if (c.modo === "capital" && Number(c.capital) > 0) { fila.capital = Number(c.capital); fila.tasa = Number(c.tasa) || 0; fila.tasaModo = c.tasaModo || "anual"; }
     }
   });
-  // Lo extraordinario que sale de caja ese año se suma al final: cambiar el valor del gasto no borra una cuota ya comprometida.
-  return filas.map((f) => conExtras(f, año));
+  return filas;
 }
 
 // ─── «¿Y si…?»: ajustes temporales de los sliders ─────────────────────────
@@ -443,9 +459,9 @@ export function usuarioFuturo(user, filas) {
   const owner0 = (user.owners || [])[0]?.id || "own_1";
   const dueño = (base, f) => (base.owner !== undefined ? base.owner : (f.cambio?.owner || owner0));
   const ing = [], gas = {}, deu = [];
-  filas.forEach((f0) => {
-    // Sin lo extraordinario (conExtras): no es recurrente y no cambia lo que se declara.
-    const f = f0.extrasMeses ? { ...f0, meses: f0.meses.map((v, i) => Math.max(0, v - (f0.extrasMeses[i] || 0))) } : f0;
+  filas.forEach((f) => {
+    // Sin lo extraordinario (filaExtraordinarios): no es recurrente y no cambia lo que se declara.
+    if (esExtraordinarios(f)) return;
     const avg = f.meses.reduce((s, v) => s + v, 0) / 12;
     const base = f.ref || {};
     // Las filas ya están en la moneda base del país (pesos en Colombia, dólares en EE. UU.).
@@ -796,7 +812,10 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   // Solo entre los activos de Patrimonio: una inversión creada con el capital existe solo al leer, y a ella no se le conecta nada.
   const sugeridos = useMemo(() => (onConectar ? parecenDeActivo({ ...userPlan, inv: (userPlan.inv || []).filter((a) => !a._delCapital) }, baseViva, activosAnio.filter((a) => !(antes.notaActivo[a.id] && antes.notaActivo[a.id].tipo === "invierte"))) : {}), [userPlan, baseViva, activosAnio, onConectar, antes]);
   const deudasParaPagar = useMemo(() => base.filter((b) => b.kind === "deu" && incluidosSet.has(b.key)).map((b) => ({ key: b.key, nombre: b.nombre, saldo: saldosHoy[b.key] || 0 })), [base, incluidosSet, saldosHoy]);
-  const filas = filasEsc;
+  // Lo extraordinario que cae en el año va en su propio renglón, fuera de lo que el escenario puede cambiar (`filasEsc` es lo
+  // que recibe «Ajusta»); las cuentas del plan (`filas`) lo incluyen.
+  const filaExtras = useMemo(() => filaExtraordinarios(base, año), [base, año]);
+  const filas = useMemo(() => (filaExtras ? [...filasEsc, filaExtras] : filasEsc), [filasEsc, filaExtras]);
   // Un renglón tiene un solo cambio en el escenario: el que guarda su editor reemplaza al anterior (null = sigue igual).
   const ponCambio = (key, c) => actualizar({ cambios: conCambio(cambios, key, c, uid()) });
   const ponNuevo = (c, id) => actualizar({ cambios: id ? cambios.map((x) => (x.id === id ? { ...c, id } : x)) : [...cambios, { id: uid(), ...c }] });
@@ -835,8 +854,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   // 11-oct-2026 (Santiago: "de dónde me gasto yo hoy 115M, no me da"). "Hoy"
   // usaba la proyección a 12 meses completos: las pensiones que en 2026 corren
   // oct–dic contaban como todo el año. Ahora es 2026 tal como fue.
-  // Con los gastos extraordinarios del año en su mes (revisión independiente del PR 280: «Resultado» los contaba y «Hoy» no).
-  const filasHoy = useMemo(() => [...baseLeida.filter((b) => !b.vig?.apagado).map((b) => conExtras({ ...b, meses: b.porMesReal(añoHoy), origen: "hoy" }, añoHoy)), ...deudasPagadasHoy(user, añoHoy)], [baseLeida, añoHoy, user]);
+  // Con los gastos extraordinarios del año en su renglón (revisión independiente del PR 280: «Resultado» los contaba y «Hoy» no).
+  const filasHoy = useMemo(() => [...baseLeida.filter((b) => !b.vig?.apagado).map((b) => ({ ...b, meses: b.porMesReal(añoHoy), origen: "hoy" })), ...deudasPagadasHoy(user, añoHoy), filaExtraordinarios(baseLeida, añoHoy)].filter(Boolean), [baseLeida, añoHoy, user]);
   const impHoy = useMemo(() => impuestoAnual(usuarioFuturo(user, filasHoy)), [user, filasHoy]);
   // Renta que se paga de un golpe: en el año simulado, la de año−1 (Calculadora de declaración);
   // hoy, la de la declaración del año pasado. Por titular (persona natural y sociedades).
@@ -912,6 +931,15 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
     const tocado = new Set(cambios.flatMap((c) => [c.ref, c.id]));
     const unaVez = MESES.map(() => []);
     filas.forEach((f) => {
+      // Lo extraordinario no «arranca» ni «termina»: en cada mes en que cae se dice cuánto y de qué es.
+      if (esExtraordinarios(f)) {
+        f.meses.forEach((v, i) => {
+          if (!(v > 0.5)) return;
+          const deQue = f.de.filter((x) => x.meses[i] > 0.5).map((x) => x.nombre).join(", ");
+          ev[i].push({ tipo: "cambia", texto: tx(`pagos extraordinarios (${fm(v)}): ${deQue}`, `one-off payments (${fm(v)}): ${deQue}`) });
+        });
+        return;
+      }
       // La renta de lo que creas o inviertes con tu capital ya la cuenta eventosDeCapital (con su mes y desde cuándo paga).
       if (tocado.has(f.key) || f.origen === "venta") return;
       const ms = f.meses || [];
@@ -1004,7 +1032,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const textoGuardar = escGuardado ? tx(`Guardar «${nombreCorto(escGuardado.nombre)}»`, `Save "${nombreCorto(escGuardado.nombre)}"`) : tx("Guardar el escenario", "Save the scenario");
   // Los cambios se cuentan en el paso donde vive su renglón (lo de un activo, en el 1; lo demás y lo nuevo, en el 3) y con
   // la misma cuenta que usa el paso por dentro: el número de arriba y el del filtro del paso 3 son el mismo.
-  const { deActivos: nCambios1, propios: nCambios, nuevos: nNuevos } = cuentaCambios(filas, clavesDeActivo, cambios);
+  const { deActivos: nCambios1, propios: nCambios, nuevos: nNuevos } = cuentaCambios(filasEsc, clavesDeActivo, cambios);
   // Todo lo que este escenario mueve frente a tu vida de hoy: cambios, cosas nuevas, ventas y decisiones con el capital.
   // Un cambio sobre un renglón que ya no está (era de un activo que se vende antes) no aplica: no se cuenta (los pasos tampoco lo cuentan).
   const clavesDeAntes = useMemo(() => new Set(base.filter((b) => b.antes).map((b) => b.key)), [base]);
@@ -1012,7 +1040,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const txtCambios3 = [nCambios ? tx(`${nCambios} ${nCambios === 1 ? "cambio" : "cambios"}`, `${nCambios} ${nCambios === 1 ? "change" : "changes"}`) : null,
     nNuevos ? tx(`${nNuevos} ${nNuevos === 1 ? "cosa nueva" : "cosas nuevas"}`, `${nNuevos} new`) : null].filter(Boolean).join(" · ") || tx("Sin cambios", "No changes");
   // Cambios guardados que ya no coinciden con tus datos: se avisan en el paso donde vive el renglón.
-  const porRevisar = filas.filter(cambioViejo);
+  const porRevisar = filasEsc.filter(cambioViejo);
   const revisar1 = porRevisar.filter((f) => clavesDeActivo.has(f.key)).length, revisar3 = porRevisar.length - revisar1;
   const txtRevisar = (n) => (n > 0 ? tx(`${n} ${n === 1 ? "cambio" : "cambios"} por revisar`, `${n} ${n === 1 ? "change" : "changes"} to review`) : null);
   const motivoExcluido = (f) => activos[f.key] === false ? tx("Apagado en este escenario.", "Turned off in this scenario.")
@@ -1302,15 +1330,15 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
               const a = hoyDe(f.key), b = fut(f);
               const h = filasHoy.find((x) => x.key === f.key);
               const mesesHoy = h ? h.meses.filter((v) => v > 0).length : 0;
-              const motivo = f.origen === "nuevo" ? tx("nuevo en tu escenario", "new in your scenario")
+              // Lo extraordinario: cuánto cae en cada año (no se afirma que «no se repite»: las cuotas de una compra de este año
+              // pueden caer el año que viene).
+              const totalDe = (x) => (x ? x.meses.reduce((t, v) => t + v, 0) : 0);
+              const motivo = esExtraordinarios(f) ? (totalDe(h) > 0.5 ? tx(`en ${añoHoy}, ${fm(totalDe(h))}; en ${año}, ${fm(totalDe(f))}`, `${añoHoy}: ${fm(totalDe(h))}; ${año}: ${fm(totalDe(f))}`) : tx(`en ${añoHoy} no hubo; en ${año} caen ${fm(totalDe(f))}`, `none in ${añoHoy}; ${fm(totalDe(f))} fall in ${año}`))
+                : f.origen === "nuevo" ? tx("nuevo en tu escenario", "new in your scenario")
                 : f.origen === "venta" ? tx("nuevo: lo inviertes con tu capital", "new: invested with your capital")
                 : f.vendido ? tx(`vendes ${f.vendido.nombre}`, `you sell ${f.vendido.nombre}`)
                 : f.cambio ? (f.cambio.tipo === "cambia" ? tx("lo cambiaste", "you changed it") : f.cambio.tipo === "meses" ? tx("solo unos meses", "only some months") : f.cambio.tipo === "termina" ? tx("termina", "ends") : f.cambio.tipo === "unPago" ? tx("un solo pago en el año", "one payment a year") : "")
-                : (mesesHoy > 0 && mesesHoy < 12 && b > a ? tx(`en ${añoHoy} solo contó ${mesesHoy} ${mesesHoy === 1 ? "mes" : "meses"}; en ${año} cuenta todo el año`, `in ${añoHoy} it only counted ${mesesHoy} ${mesesHoy === 1 ? "month" : "months"}; in ${año} it counts all year`)
-                  // Lo extraordinario de cada año (no es recurrente): se dice cuánto hay en cada uno, sin afirmar que «no se repite»
-                  // (las cuotas de una compra de este año pueden caer el año que viene).
-                  : sumaExtras(h) > 0.5 || sumaExtras(f) > 0.5 ? [sumaExtras(h) > 0.5 ? tx(`en ${añoHoy} incluye ${fm(sumaExtras(h))} de gastos extraordinarios`, `${añoHoy} includes ${fm(sumaExtras(h))} of one-off expenses`) : "",
-                    sumaExtras(f) > 0.5 ? tx(`en ${año}, ${fm(sumaExtras(f))} de pagos extraordinarios que caen ese año`, `${año}: ${fm(sumaExtras(f))} of one-off payments falling that year`) : ""].filter(Boolean).join("; ") : "");
+                : (mesesHoy > 0 && mesesHoy < 12 && b > a ? tx(`en ${añoHoy} solo contó ${mesesHoy} ${mesesHoy === 1 ? "mes" : "meses"}; en ${año} cuenta todo el año`, `in ${añoHoy} it only counted ${mesesHoy} ${mesesHoy === 1 ? "month" : "months"}; in ${año} it counts all year`) : "");
               return { nombre: f.nombre, kind: f.kind, a, b, d: b - a, motivo, nuevo: f.origen === "nuevo" || f.origen === "venta" };
             });
             // 1-ene-2027: lo que hoy cuenta y en el plan ya no está porque su activo se vende ANTES de ese año (lib/inicioDelAnio.js)
@@ -1322,7 +1350,11 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
               const motivo = m.tipo === "vence" ? tx(`${m.activo} se te vence ${cuando}`, `${m.activo} matures ${cuando}`) : m.liquidez ? tx(`usas todo ${m.activo} ${cuando}`, `you use all of ${m.activo} ${cuando}`) : tx(`vendes ${m.activo} ${cuando}`, `you sell ${m.activo} ${cuando}`);
               return { nombre: b.nombre, kind: b.kind, a, b: 0, d: -a, motivo, nuevo: false };
             });
-            const difs = [...difsPlan, ...idos].filter((x) => Math.abs(x.d) >= 1000).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
+            // Lo extraordinario de este año que en el año del plan ya no cae tampoco es una fila del plan, y también mueve el total.
+            const extrasHoy = filasHoy.find(esExtraordinarios);
+            const soloHoy = extrasHoy && !enPlan.has(extrasHoy.key) ? [{ nombre: extrasHoy.nombre, kind: "gas", a: hoyDe(extrasHoy.key), b: 0, d: -hoyDe(extrasHoy.key), nuevo: false,
+              motivo: tx(`en ${añoHoy}, ${fm(extrasHoy.meses.reduce((t, v) => t + v, 0))}; en ${año} no cae ninguno`, `${añoHoy}: ${fm(extrasHoy.meses.reduce((t, v) => t + v, 0))}; none fall in ${año}`) }] : [];
+            const difs = [...difsPlan, ...idos, ...soloHoy].filter((x) => Math.abs(x.d) >= 1000).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
             const top = (k) => masPesanYLoNuevo(difs.filter((x) => x.kind === k));
             const bloqueK = (k, titulo, total) => {
               const lst = top(k);
@@ -1637,7 +1669,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
 
         {paso === "ajustar" && (
           <AjustaAnio año={año} sub={sub} setSub={irAPaso} onVerResultado={() => irAPaso(4)}
-            filas={filas} excluidos={excluidos} nuevosHoy={nuevosHoy} cambios={cambios} clavesDeActivo={clavesDeActivo}
+            filas={filasEsc} extraordinarios={filaExtras} excluidos={excluidos} nuevosHoy={nuevosHoy} cambios={cambios} clavesDeActivo={clavesDeActivo}
             activosAnio={activosAnio} cfgVentas={cfgVentas} usos={usos} sugeridos={sugeridos}
             owners={owners} catsIngreso={CATS_ING} catsGasto={Object.keys(user.gastos || {})} catTxt={catTxt} deudasParaPagar={deudasParaPagar}
             pagoDe={pagoDe} previa={previa} motivoExcluido={motivoExcluido} unPagoInicial={unPagoInicial}

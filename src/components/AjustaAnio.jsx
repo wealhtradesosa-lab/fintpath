@@ -559,6 +559,8 @@ export default function AjustaAnio({
   antes = null, añoHoy = null, onNavigate = null,
   // Lo que este escenario había cambiado o decidido y que ya no corre por lo que pasa antes del año (se dice; sigue guardado).
   yaNoAplica = [], onOlvidar = null,
+  // Los pagos extraordinarios que caen en el año (un solo renglón, ya en las cuentas del plan; no se cambia aquí).
+  extraordinarios = null,
 }) {
   // Los activos a los que se puede conectar un renglón en Mi dinero: los de Patrimonio. Una inversión creada con el capital
   // antes de este año existe solo al leer (no está en Patrimonio): aparece en el plan, pero no se le conecta nada.
@@ -927,8 +929,10 @@ export default function AjustaAnio({
               {sinCapital.length > 0 && (
                 <li style={E.texto} data-testid="sin-capital">
                   {/* En singular o plural y en el tiempo que toca; si lo que deja de contar es de varios años, cada cosa dice el suyo. */}
-                  {tx(`${conservados.length > 1 ? "Sin esas ventas" : "Sin esa venta"} ya no alcanza el capital, así que en este escenario no cuenta lo que ${sinCapital.every((e) => hoyA != null && e.anio < hoyA) ? "decidiste" : "decides"} con él: `,
-                    `Without ${conservados.length > 1 ? "those sales" : "that sale"} the capital no longer covers it, so in this scenario what you ${sinCapital.every((e) => hoyA != null && e.anio < hoyA) ? "decided" : "decide"} with it doesn't count: `)}
+                  {/* Tercera revisión: no siempre es que no alcance. Sin esa venta el capital puede llegar completo pero más tarde, y
+                      lo decidido para antes ya no corre: se dice lo que cambia (cuánto o desde cuándo), sin afirmar que «no alcanza». */}
+                  {tx(`${conservados.length > 1 ? "Sin esas ventas" : "Sin esa venta"} cambia el capital con el que contabas (cuánto llega o desde qué mes), así que en este escenario no cuenta lo que ${sinCapital.every((e) => hoyA != null && e.anio < hoyA) ? "decidiste" : "decides"} con él: `,
+                    `Without ${conservados.length > 1 ? "those sales" : "that sale"} the capital you counted on changes (how much arrives, or from which month), so in this scenario what you ${sinCapital.every((e) => hoyA != null && e.anio < hoyA) ? "decided" : "decide"} with it doesn't count: `)}
                   {enListaAntes(sinCapital.map((e) => (new Set(sinCapital.map((z) => z.anio)).size > 1 ? tx(`${decisionTxt(e)} en ${e.anio}`, `${decisionTxt(e)} in ${e.anio}`) : decisionTxt(e))))}.
                 </li>
               )}
@@ -1444,6 +1448,27 @@ export default function AjustaAnio({
         })}
         {propias.length + apagadas.length === 0 && <div style={{ ...E.nota, marginTop: 16 }}>{tx("No hay ingresos, gastos ni deudas fuera de tus activos.", "No income, expenses or debts outside your assets.")}</div>}
         {filtra && ![...propias, ...apagadas].some(pasa) && propias.length + apagadas.length > 0 && <div style={{ ...E.nota, marginTop: 16 }}>{q ? tx("Nada con ese nombre.", "Nothing with that name.") : tx("Todavía no has cambiado nada aquí.", "You haven't changed anything here yet.")}</div>}
+
+        {/* Lo extraordinario que cae en el año: compras ya hechas (su tarjeta o sus cuotas) y gastos extraordinarios con fecha.
+            Está en las cuentas del plan, pero no es algo que el escenario cambie: se dice aparte, con de qué es y en qué meses. */}
+        {extraordinarios && extraordinarios.de && extraordinarios.de.length > 0 && (
+          <div data-testid="extraordinarios-del-anio" style={{ ...E.tarjeta, padding: "12px 16px", marginTop: 16 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "2px 12px", flexWrap: "wrap" }}>
+              <span style={E.nombre}>{tx(`Pagos extraordinarios que caen en ${año}`, `One-off payments falling in ${año}`)}</span>
+              <span style={{ ...E.cifra, marginLeft: "auto" }}>−{plata(suma(extraordinarios.meses))}{chico(tx(` en ${año}`, ` in ${año}`))}</span>
+            </div>
+            <ul style={{ margin: "8px 0 0", paddingLeft: 20, display: "grid", gap: 4 }}>
+              {extraordinarios.de.map((x, i) => (
+                <li key={i} style={E.texto}>{x.nombre}: {plata(x.total)}<span style={E.chico}>{periodoDe(x.meses) ? ` · ${periodoDe(x.meses)}` : ""}</span></li>
+              ))}
+            </ul>
+            <div style={{ ...E.nota, marginTop: 8 }}>
+              {tx(`Son gastos extraordinarios que escribiste en Gastos y se pagan en ${año} (por ejemplo, las cuotas de una compra de antes). Ya están en las cuentas de este plan; se cambian en Gastos.`,
+                `These are one-off expenses you wrote in Expenses that are paid in ${año} (for example, installments of an earlier purchase). They are already in this plan's numbers; change them in Expenses.`)}
+              {onNavigate ? <> <button type="button" style={{ ...E.enlace, fontSize: 13 }} onClick={() => onNavigate("gas")}>{tx("Ir a Gastos", "Go to Expenses")}</button></> : null}
+            </div>
+          </div>
+        )}
 
         {seccion(tx(`Lo nuevo de ${año}`, `What's new in ${año}`), tx("Lo que hoy no tienes y va a empezar: un ingreso, un gasto o una deuda", "What you don't have today and will start: an income, an expense or a debt"))}
         <div style={{ ...E.tarjeta, padding: "4px 16px 16px" }} data-testid="lo-nuevo">

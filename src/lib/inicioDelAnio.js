@@ -28,9 +28,12 @@
 //     «Alcanza» se mide como en Mi dinero, por el total del año (segunda revisión: mes a mes anulaba decisiones que Mi
 //     dinero sí cuenta), y solo se anula si quedó PEOR que como está escrito. Se revisa ese año y todos los siguientes, en
 //     orden: anular un año cambia lo que se debe en el siguiente (un «pagar el resto» pasa a ser la deuda entera).
+//   · Lo que en Mi dinero no cuenta, en el escenario tampoco revive (tercera revisión): una decisión guardada que allá no
+//     tiene efecto (pagar con el capital una deuda que ya pagó la venta de su activo) volvía a contar al conservar ese
+//     activo, se comía el capital del año y hacía anular decisiones que sí cabían.
 // Funciones puras, sin React.
 // ═══════════════════════════════════════════════════════════════════════════
-import { ventasPlaneadas, capitalDelAnio, paraLeerElAnio, clavesDeDeudas, aniosConUsos } from "./lecturaDelAnio.js";
+import { ventasPlaneadas, capitalDelAnio, paraLeerElAnio, clavesDeDeudas, aniosConUsos, usosGuardados } from "./lecturaDelAnio.js";
 import { pagaCompleta, mesRenta } from "./ventaEnAnio.js";
 
 const num = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
@@ -102,6 +105,12 @@ export function loDeAntes(userEscrito, año, fx = () => 1, { conserva = [] } = {
   // año): si lo decidido ya no cabe y quedó peor que como está escrito, en este escenario no cuenta ninguna decisión de ese año.
   const distintos = new Set(); // los años que en este escenario se cuentan distinto de Mi dinero
   if (idsQuedan.size) {
+    // Solo las decisiones que en Mi dinero cuentan: las guardadas sin efecto no entran al escenario.
+    const escritas = new Map();
+    user = { ...user, usosCapital: Object.fromEntries(aniosConUsos(userEscrito).map((anio) => {
+      const c = capitalDelAnio(userEscrito, anio, null, escritas), sinEfecto = new Set(c.sinEfecto.map((x) => x.id));
+      return [String(anio), c.guardadas.filter((x) => !sinEfecto.has(x.id))];
+    }).filter(([, lista]) => lista.length)) };
     const primero = Math.min(...seQuedan.map((v) => v.anio));
     seQuedan.forEach((v) => distintos.add(v.anio));
     aniosConUsos(userEscrito).filter((anio) => anio >= primero && anio < Y).forEach((anio) => {
@@ -112,7 +121,11 @@ export function loDeAntes(userEscrito, año, fx = () => 1, { conserva = [] } = {
   }
   // Lo decidido con el capital tal como está escrito (sin lo que el escenario conserva): para decir qué deja de contar.
   const decididoEscrito = idsQuedan.size ? loDeAntes(userEscrito, Y, fx).lista.filter((e) => e.usoId != null) : [];
-  const yaNoCuenta = (lista) => decididoEscrito.filter((e) => !lista.some((x) => x.usoId === e.usoId)).map(({ tipo, nombre, monto, anio, mes }) => ({ tipo, nombre, monto, anio, mes }));
+  // `quedaPagada`: una decisión de pagar (o abonar a) una deuda que en el escenario igual termina pagada —por ejemplo, ahora la
+  // paga la venta de su propio activo— no se lista: «ya no alcanza el capital» sería falso, y la deuda sí queda pagada.
+  const yaNoCuenta = (lista, quedaPagada = () => false) => decididoEscrito
+    .filter((e) => !lista.some((x) => x.usoId === e.usoId) && !((e.tipo === "paga" || e.tipo === "abona") && quedaPagada(e)))
+    .map(({ tipo, nombre, monto, anio, mes }) => ({ tipo, nombre, monto, anio, mes }));
   const plan = ventasPlaneadas(user);
   const ventas = plan.filter((v) => v.anio > 0 && v.anio < Y).sort((a, b) => corrido(a.anio, a.mes) - corrido(b.anio, b.mes));
   if (!ventas.length) return conservados.length ? { ...NADA, conservados, sinCapital: yaNoCuenta([]) } : NADA; // sin ventas antes no hay capital ni nada que se apague
@@ -209,7 +222,11 @@ export function loDeAntes(userEscrito, año, fx = () => 1, { conserva = [] } = {
 
   return {
     hay: true, ventas, idos, inv, rentas, lista, porUsar: porUsarDe.reduce((t, x) => t + x.monto, 0), porUsarDe, faltaDe, deudaPagada, abonado, notaActivo,
-    conservados, sinCapital: yaNoCuenta(lista), impuestoPorVender,
+    conservados, impuestoPorVender,
+    sinCapital: yaNoCuenta(lista, (e) => {
+      const uso = usosGuardados(userEscrito, e.anio).find((x) => x.id === e.usoId), k = uso && uso.ref ? posicion[uso.ref] : null;
+      return k != null && !!deudas[k] && deudaPagada.has(deudas[k]);
+    }),
     // Un ingreso o un gasto de un activo que ya no está deja de contar (lo mismo que hace la venta en su propio año).
     seFue: (r) => (r && r.activoId != null && idos.has(r.activoId) ? motivoDeVenta(venta.get(r.activoId)) : null),
   };
