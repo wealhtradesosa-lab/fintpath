@@ -27,7 +27,7 @@ const DeudasModule = lazy(() => import("./components/DeudasModule"));
 import { sincronizarGastosActivo, conectar, sincronizarUnidades, sincronizarIngresosActivo, fijarInicio } from "./lib/planActivo.js";
 import { limpiarFinanciados, gastosQuePaga } from "./lib/financiado.js";
 import { cerrarDeudasPagadas } from "./lib/deudaPagada.js";
-import { paraLeerElAnio, sinMarcasDeLectura } from "./lib/lecturaDelAnio.js";
+import { paraLeerElAnio, sinMarcasDeLectura, usosParaGuardar } from "./lib/lecturaDelAnio.js";
 const InversionesModule = lazy(() => import("./components/InversionesModule"));
 const MiCuenta = lazy(() => import("./components/MiCuenta"));
 const TarjetaMP = lazy(() => import("./components/TarjetaMP"));
@@ -668,15 +668,19 @@ export default function FinPath(){
     return n;
   });
   const[u,_setU]=useState(null);
-  // 1-ene-2027: las marcas de la lectura del año (`_delAnio`, `_seVende`; lib/lecturaDelAnio.js) solo existen para leer. Todo
-  // lo que se guarda pasa por aquí, y aquí se quitan: así nunca quedan escritas en tus datos ni llegan a los escenarios.
+  // 1-ene-2027: las marcas de la lectura del año (`_delAnio`, `_seVende`; lib/lecturaDelAnio.js) solo existen para leer, igual
+  // que los ingresos `_delCapital` (la renta de lo que inviertes con el capital de una venta). Todo lo que se guarda pasa por
+  // aquí, y aquí se quitan: así nunca quedan escritos en tus datos ni llegan a los escenarios.
   const setU=(v)=>{if(typeof v==="function"){_setU(p=>{const r=v(p);return sinMarcasDeLectura(r)||p})}else{_setU(sinMarcasDeLectura(v))}};
   // Tus datos para LEER el año en curso: lo que tiene fecha de fin deja de contar desde esa fecha, y lo conectado a un activo
   // que se vende (o vence) deja de contar desde el mes de esa venta. Lo usan el Dashboard, Ingresos, Gastos, Deudas,
   // «Resultado» y «Ajusta» del año, el resumen y el PDF. Patrimonio, el Ecosistema, los impuestos y los escenarios («Año
   // entrante», «Próximos 10 años») siguen leyendo `u`: en un escenario cada renglón es la base entera, y es el escenario el
   // que decide cuándo se acaba o se vende.
-  const uv=useMemo(()=>paraLeerElAnio(u),[u]);
+  // Lo que decides hacer con el capital de una venta (u.usosCapital, se decide en «Resultado» del año) también entra aquí: la
+  // deuda que pagas deja de cobrar cuota desde ese mes y la renta de lo que inviertes entra desde el suyo.
+  const añoDeLectura=new Date().getFullYear();
+  const uv=useMemo(()=>paraLeerElAnio(u,añoDeLectura),[u,añoDeLectura]);
   // 29-dic-2026: la copia de trabajo del escenario del año entrante se guarda sola con la cuenta, para no perderla al salir.
   // Ese guardado no muestra «Sincronizado»: todavía no has tocado «Guardar» y el aviso confundiría («¿se guardó o no?»).
   const guardadoCallado=useRef(0);
@@ -684,6 +688,9 @@ export default function FinPath(){
   // 5-nov-2026 (Santiago: "presioné subir Excel y me sacó"). Cuando se publica una versión nueva,
   // abrir una ventana recarga la página (main.jsx) y volvía al Dashboard. Ahora vuelve a la misma sección.
   const[pg,setPg]=useState(()=>{try{const v=sessionStorage.getItem("fp3_volver_a");if(v){sessionStorage.removeItem("fp3_volver_a");return v}}catch{}return "dash"});
+  // 1-ene-2027: «Resultado» abre en el año en curso. Cuando se llega desde un renglón que nace de una decisión con el capital
+  // de otro año (Ingresos: «Cambiar en Resultado 2027»), abre en ese año. Vale para esa sola entrada: al abrir se limpia.
+  const[añoResultado,setAñoResultado]=useState(null);
   useEffect(()=>{try{window.__fpPg=pg}catch{}},[pg]);
   // 9-dic-2026: un gasto que se paga con un crédito vuelve a contar si la deuda se borra, se apaga o se paga (lib/financiado.js).
   useEffect(()=>{if(!u||!u.gas)return;if(limpiarFinanciados(u.gas,u.deu||[])!==u.gas)_setU(p=>p&&p.gas?{...p,gas:limpiarFinanciados(p.gas,p.deu||[])}:p);},[u&&u.deu,u&&u.gas]);
@@ -3462,7 +3469,7 @@ export default function FinPath(){
     </div>}
         
 case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u.deu)||[]} onUpdateAssets={v=>upd("inv",v)} onUpdateLiabs={v=>upd("deu",v)} initialTab="assets" plan={plan} onUpgrade={()=>setPg("price")}/>:<InversionesModule owners={u?.owners||[]} inversiones={(u&&u.inv)||[]} deudas={(u&&u.deu)||[]} onUpdate={v=>upd("inv",v)} onCrearIngreso={(ing)=>upd("ingresos",[...((u&&u.ingresos)||[]),ing])} onSyncUnidades={(activoId,us,claves)=>{/* 22-nov-2026 varias unidades; 9-dic-2026 (Codex, PR 204): la lógica vive en lib/planActivo.js y respeta lo que conectaste o desconectaste con la ficha abierta */const lst=(u&&u.ingresos)||[];const n=sincronizarUnidades(lst,activoId,us,claves);if(JSON.stringify(n)!==JSON.stringify(lst))upd("ingresos",n);}} onSyncIngreso={(activoId,ing0)=>{/* 22-nov-2026: _absorber = ids de otras rentas del mismo activo que el usuario dijo que son la misma: se quitan de Ingresos al guardar. */const abs=new Set((ing0&&ing0._absorber)||[]);const solo=!!(ing0&&ing0._soloAbsorber);const ing=ing0&&!solo?(({_absorber,_soloAbsorber,...r})=>r)(ing0):null;const lst=((u&&u.ingresos)||[]).filter(x=>!(x&&abs.has(x.id)&&x.activoId===activoId&&!x.desdePatrimonio));const hay=lst.some(x=>x&&x.activoId===activoId&&x.desdePatrimonio);let n;if(solo)n=lst;else if(!ing)n=lst.filter(x=>!(x&&x.activoId===activoId&&x.desdePatrimonio));else if(hay)n=lst.map(x=>(x&&x.activoId===activoId&&x.desdePatrimonio)?{...x,...ing,id:x.id}:x);else n=[...lst,{...ing,id:"ing_"+Date.now()}];const orig=(u&&u.ingresos)||[];if(JSON.stringify(n)!==JSON.stringify(orig))upd("ingresos",n);}} onConectar={(tipo,ref,activoId,inicio)=>{/* 9-dic-2026: conectar o desconectar desde la ficha del activo; con `inicio`, además desde qué año cuenta (en el mismo cambio, para no pisar uno con otro) */let r=conectar({ingresos:(u&&u.ingresos)||[],gas:(u&&u.gas)||{}},(u&&u.deu)||[],tipo,ref,activoId);if(r&&inicio!==undefined&&tipo!=="deuda"){const r2=fijarInicio({ingresos:r[0]==="ingresos"?r[1]:((u&&u.ingresos)||[]),gas:r[0]==="gas"?r[1]:((u&&u.gas)||{})},tipo,ref,inicio);if(r2)r=r2;}if(r)upd(r[0],r[1]);}} onInicio={(tipo,ref,anio)=>{/* 9-dic-2026: «Desde qué año» de un ingreso o gasto conectado */const r=fijarInicio({ingresos:(u&&u.ingresos)||[],gas:(u&&u.gas)||{}},tipo,ref,anio);if(r)upd(r[0],r[1]);}} onSyncIngresosPlan={(activoId,lista)=>{/* 9-dic-2026: ingresos que nacen en la ficha del activo. Funcional: se aplica sobre lo que dejó onSyncIngreso en el mismo guardado. */if(modoConsulta){setPaywall(true);return}setU(p=>{if(!p)return p;const l0=p.ingresos||[];const l1=sincronizarIngresosActivo(l0,activoId,lista||[]);return JSON.stringify(l1)===JSON.stringify(l0)?p:{...p,ingresos:l1};});}} onSyncGastos={(activoId,lista)=>{/* 9-dic-2026: gastos que nacen en Patrimonio, ligados al activo */const g0=(u&&u.gas)||{};const g1=sincronizarGastosActivo(g0,activoId,lista||[]);if(JSON.stringify(g1)!==JSON.stringify(g0))upd("gas",g1);}} fmt={fm} onImport={()=>setShowImport(true)} user={u} trm={trm} plan={plan} onUpgrade={()=>setPg("price")}/>;
-    case"ing":return isUS?<IncomeModuleUS ingresos={(uv&&uv.ingresos)||[]} onUpdate={v=>upd("ingresos",v)} trm={trm} plan={plan} onUpgrade={()=>setPg("price")}/>:<IngresosModule monedaVista={cur} owners={u?.owners||[]} ingresos={(uv&&uv.ingresos)||[]} onUpdate={v=>upd("ingresos",v)} onIrAPatrimonio={(activoId)=>{try{if(activoId)sessionStorage.setItem("fp3_abrir_activo",activoId)}catch{}setPg("inv")}} trm={trm} cur={cur} fmt={fm} onImport={()=>setShowImport(true)} user={u} authUser={authUser} plan={plan} onUpgrade={()=>setPg("price")}/>;
+    case"ing":return isUS?<IncomeModuleUS ingresos={(uv&&uv.ingresos)||[]} onUpdate={v=>upd("ingresos",v)} trm={trm} plan={plan} onUpgrade={()=>setPg("price")}/>:<IngresosModule monedaVista={cur} owners={u?.owners||[]} ingresos={(uv&&uv.ingresos)||[]} onUpdate={v=>upd("ingresos",v)} onIrACapital={(anio)=>{setAñoResultado(anio||null);setPg("flujo")}} onIrAPatrimonio={(activoId)=>{try{if(activoId)sessionStorage.setItem("fp3_abrir_activo",activoId)}catch{}setPg("inv")}} trm={trm} cur={cur} fmt={fm} onImport={()=>setShowImport(true)} user={u} authUser={authUser} plan={plan} onUpgrade={()=>setPg("price")}/>;
     case"trd":return gated("trd","Básico",<div><PageHeader label="Inversiones US" title="Trading" subtitle="Posiciones, P/L, upside y objetivos por acción." rightSlot={<><Bt sz="s" onClick={async()=>{
               const tickers=((u&&u.ibk)||[]).map(p=>p.tk).filter(Boolean).join(",");
               if(!tickers)return avisar("No hay posiciones con ticker");
@@ -3533,7 +3540,7 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
     case"sim":return isUS?<SimuladorUS user={{ingresos:(uv&&uv.ingresos)||[],gastos:(uv&&uv.gas)||{},deudas:(uv&&uv.deu)||[],trm:u?.trm||1}} totals={t}/>:<><SimuladorAvanzado trmReal={trm>0?trm:null} impuestoData={impRef} onInflacionChange={v=>upd("inflacionPct",v)} user={{inflacionPct:u?.inflacionPct,inv:(u&&u.inv)||[],gastos:(uv&&uv.gas)||{},deudas:(uv&&uv.deu)||[],ibkr:(u&&u.ibk)||[],trm,ingresos:(uv&&uv.ingresos)||[],metas:(u&&u.metas)||[],owners:(u&&u.owners)||[{id:"own_1",name:"Personal",type:"natural"}],_calRef:calRef}} totals={t} fmt={fm} onNavigate={setPg} onMarcarRenta={modoConsulta?null:(idx,v)=>setU(p=>p?{...p,ingresos:(p.ingresos||[]).map((x,n)=>n===idx?{...x,rentaPasiva:v}:x)}:p)}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
     // "anio" es la puerta del menú, no una página: si alguien cae ahí, es el mes a mes.
     case"anio":
-    case"flujo":return <><FlujoAnual user={uv} trm={trmPais} isEN={isEN}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
+    case"flujo":return <><FlujoAnual user={uv} trm={trmPais} isEN={isEN} añoInicial={añoResultado} alAbrirEnAño={()=>setAñoResultado(null)} onCapital={(año,usos)=>upd("usosCapital",usosParaGuardar(u,año,usos))}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
     // Panel del dueño del producto — bloqueado por email en el cliente Y en la
     // función serverless (que además valida contra su propia lista de admins).
     case"metrics":return isAdmin?<AdminMetrics email={u?.p?.email} fmt={fm} T={T}/>:<div style={{padding:40,textAlign:"center",color:T.tx3}}>No disponible.</div>;

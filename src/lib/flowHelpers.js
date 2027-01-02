@@ -234,9 +234,11 @@ export function textoFechaFin(item, año = getMesActual().año) {
   const v = f.venta, vAnio = Math.round(Number(v.anio)), vMes = Math.min(12, Math.max(1, Math.round(Number(v.mes)) || 1));
   const nombre = String(v.activo || "su activo"), corto = nombre.length > 28 ? nombre.slice(0, 27).trimEnd() + "…" : nombre;
   const cuando = v.sinMes ? `${vAnio}, sin mes` : `${MESES_LARGOS[vMes]} de ${vAnio}`;
-  const texto = v.paga ? `se paga ${v.tipo === "vence" ? "con el vencimiento de" : "con la venta de"} ${corto} en ${cuando}`
+  // 1-ene-2027: una deuda que la persona decide pagar con el capital de sus ventas (lib/lecturaDelAnio.js, `conCapital`).
+  const texto = v.conCapital ? `se paga con tu capital en ${cuando}`
+    : v.paga ? `se paga ${v.tipo === "vence" ? "con el vencimiento de" : "con la venta de"} ${corto} en ${cuando}`
     : `${v.tipo === "vence" ? "vencimiento" : "venta"} de ${corto} en ${cuando}`;
-  return { texto, estado, causa: "venta", ventaAnio: vAnio, sinMes: !!v.sinMes };
+  return { texto, estado, causa: "venta", ventaAnio: vAnio, sinMes: !!v.sinMes, ...(v.conCapital ? { conCapital: true } : {}) };
 }
 
 export function labelVigenciaBadge(item) {

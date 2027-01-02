@@ -551,10 +551,13 @@ export default function IncomeModuleUS({ ingresos = [], onUpdate, trm = 1 , plan
                       </div>
                     )}
 
+                    {/* 1-ene-2027: la renta de lo que inviertes con el capital de una venta (`_delCapital`, lib/lecturaDelAnio.js) existe
+                        solo en la lectura del año: no se edita ni se quita aquí, sino donde se decidió. */}
+                    {src._delCapital ? <div style={{fontSize:12,color:T.tx3,marginTop:12}}>From the capital of your {src._delCapital.anio} sales. Change it in Result {src._delCapital.anio}.</div> :
                     <div style={{display:"flex",gap:8,marginTop:12}}>
                       <button onClick={()=>openEdit(idx)} style={{padding:"8px 16px",background:T.bg3,border:`1px solid ${T.border}`,borderRadius:8,color:T.tx2,cursor:"pointer",fontSize:12,fontWeight:600}}>Edit</button>
                       <button onClick={()=>remove(idx)} style={{padding:"8px 16px",background:T.rdB,border:"none",borderRadius:8,color:T.rd,cursor:"pointer",fontSize:12,fontWeight:600}}>Remove</button>
-                    </div>
+                    </div>}
                   </div>
                 )}
               </div>

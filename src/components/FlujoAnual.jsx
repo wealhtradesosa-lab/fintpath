@@ -22,16 +22,17 @@
 import { fmtNumEs, fmtPctEs, fmtVolatilidadTextoEs, fmtPlataEs } from "../lib/formato.js";
 import { tx, esUS, esEN, plata, plataCorta, pct as pctR, num as numR, nombreMes } from "../lib/region.js";
 import { nombreCategoria } from "../lib/infografia.js";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import VentasDelAnio from "./VentasDelAnio.jsx";
-import { sinMarcasDeLectura } from "../lib/lecturaDelAnio.js";
+import { sinMarcasDeLectura, paraLeerElAnio } from "../lib/lecturaDelAnio.js";
+import { useRole, guardEdit } from "../lib/RoleContext.jsx";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   CartesianGrid, Legend, Line, ComposedChart, ReferenceLine,
   PieChart, Pie, Cell
 } from "recharts";
 import PageHeader from "./PageHeader";
-import { montoDelMes, MESES, getMesActual, montoPromedioMensual, getFrecuencia, estaPagadoEnAño, getMesPago, FRECUENCIAS, getMonto, rangoEfectivo } from "../lib/flowHelpers.js";
+import { montoDelMes, MESES, getMesActual, montoPromedioMensual, getFrecuencia, estaPagadoEnAño, getMesPago, FRECUENCIAS, getMonto, rangoEfectivo, fueraDeAnios, ultimoMesPorFin } from "../lib/flowHelpers.js";
 import { estimarImpuestoReferente, calibracionReferente, saldoImpuestoDelMes } from "../lib/impuestoReferente";
 import { ChartTooltip, sinCorte, MARGEN_EJE } from "../lib/chartTheme.jsx";
 import Disclaimer from "./Disclaimer.jsx";
@@ -71,7 +72,7 @@ const nomFrecuencia = (v, l) => tx(l, { mensual: "Monthly", variable: "Variable"
 const fmShortCO = (n) => fmtPlataEs(n);
 const fmShort = (n) => (esUS() ? plataCorta(n) : fmShortCO(n));
 
-export default function FlujoAnual({ user, trm = 4200, isEN = false }) {
+export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false, onCapital = null, añoInicial = null, alAbrirEnAño = null }) {
   // 01-sep-2026: esta sección se le mostraba entera en español a los usuarios
   // de Estados Unidos. Son 18 cadenas; se traducen con un diccionario local en
   // vez de un sistema de i18n, que sería sobreingeniería para este tamaño.
@@ -87,7 +88,13 @@ export default function FlujoAnual({ user, trm = 4200, isEN = false }) {
     sePagaEsteMes: tx("SE PAGA ESTE MES", "DUE THIS MONTH"), vencido: tx("VENCIDO", "OVERDUE"),
   };
   const { año: añoDefault, mes: mesActualHoy } = getMesActual();
-  const [año, setAño] = useState(añoDefault);
+  // Abre en el año en curso, salvo que se llegue desde algo de otro año (`añoInicial`: vale para esa sola entrada).
+  const [año, setAño] = useState(() => (Number(añoInicial) > 0 ? Number(añoInicial) : añoDefault));
+  useEffect(() => { if (añoInicial != null && alAbrirEnAño) alAbrirEnAño(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const { role } = useRole();
+  // 1-ene-2027: lo que llega es la lectura del año en curso (lib/lecturaDelAnio.js). Si aquí se mira otro año, se lee para
+  // ese año: lo que inviertes con el capital de una venta paga desde su mes en su año y los 12 meses en los siguientes.
+  const user = useMemo(() => (año === añoDefault ? userDelAnio : paraLeerElAnio(userDelAnio, año)), [userDelAnio, año, añoDefault]);
   // 27-sep-2026 (Santiago: "no sé por qué mayo en mi cuenta tuvo un pico
   // positivo tan bueno, qué fue lo diferente"). El gráfico mostraba la FORMA
   // del año pero no explicaba ningún mes: para entender un pico había que
@@ -484,8 +491,11 @@ export default function FlujoAnual({ user, trm = 4200, isEN = false }) {
         }
       />
 
-      {/* 1-ene-2027: lo que Patrimonio dice que vendes (o vence) este año, con su cuenta. */}
-      <VentasDelAnio user={user} año={año} fm={fm} tokens={T} />
+      {/* 1-ene-2027: lo que Patrimonio dice que vendes (o vence) este año, con su cuenta, y qué haces con ese capital.
+          Las decisiones con el capital se toman en el año en curso (y las de un año que ya pasó se pueden corregir); las de
+          un año que no ha llegado se deciden en el plan de ese año, en «Año entrante»: aquí solo se ven sus ventas. */}
+      <VentasDelAnio user={user} año={año} fm={fm} tokens={T}
+        onUsos={onCapital && año <= añoDefault ? (a, usos) => { if (guardEdit(role)) onCapital(a, usos); } : null} />
 
       {/* ═══ HIGHLIGHTS DEL AÑO — 4 cards ═══ */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginBottom: 20 }}>
@@ -911,6 +921,13 @@ export default function FlujoAnual({ user, trm = 4200, isEN = false }) {
             const mp = getMesPago(g);
             const monto = getMonto(g);
             if (monto <= 0) return;
+            // 1-ene-2027: un gasto que termina este año (su fecha de fin, o la venta del activo al que está conectado) y ya no
+            // tiene ningún pago antes de ese fin no se anuncia como pendiente: el mes a mes de arriba tampoco lo cuenta. Los
+            // que se pagan varias veces al año (trimestral, semestral) se miran pago por pago: siguen en la lista mientras
+            // les quede alguno (revisión independiente del PR 278).
+            const finG = fueraDeAnios(g, añoHoy) ? 0 : ultimoMesPorFin(g, añoHoy);
+            const susPagos = freq === "semestral" ? [0, 6] : freq === "trimestral" ? [0, 3, 6, 9] : [0];
+            if (!susPagos.some((k) => ((mp - 1 + k) % 12) + 1 <= finG)) return;
             // Urgencia: 0=vencido, 1=este mes, 2=próximo mes, 3=futuro, 4=pagado
             let urgencia = 3;
             if (pagado) urgencia = 4;

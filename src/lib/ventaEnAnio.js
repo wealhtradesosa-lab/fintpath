@@ -22,8 +22,10 @@ export function mesUso(u = {}, v = {}) {
 /**
  * Las decisiones con el capital tal como se guardaron (esc.usosCapital y, de la versión anterior, las que venían dentro de
  * una venta), cada una con su mes: nunca antes de la primera venta del año, porque antes no hay capital.
+ * 1-ene-2027: la usa también la lectura del año en curso (lib/lecturaDelAnio.js), para que lo abonado con el capital a una
+ * deuda antes de vender su activo no lo vuelva a pagar la venta.
  */
-function decisionesGuardadas(activas = [], cfg = {}, usosCapital = []) {
+export function decisionesGuardadas(activas = [], cfg = {}, usosCapital = []) {
   if (!activas.length) return [];
   const primerMes = Math.min(...activas.map((v) => v.mes || 1));
   const viejos = activas.flatMap((v) => ((cfg[v.id] || {}).usos || []).map((u) => ({ ...u, mes: mesUso(u, v), deVenta: v.id })));
