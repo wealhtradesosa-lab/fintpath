@@ -35,13 +35,14 @@ const bruto = (d) => (d?.impBruto != null ? num(d.impBruto) : num(d?.impuesto));
  *   modo "estimado"→ años siguientes (Simulador Futuro): el estimado de la Calculadora.
  * Si el titular no tiene la declaración del año anterior, «actual» usa el estimado.
  */
-export function calibracionReferente(u, { modo = "actual", hoy = new Date() } = {}) {
+export function calibracionReferente(u, { modo = "actual", hoy = new Date(), ag = null } = {}) {
   // 3-nov-2026: EE. UU. no tiene declaraciones cargadas (F-210); calcula siempre con el motor de EE. UU.
   if (esUS()) return {};
   const owners = (u?.owners || []).filter((o) => o && ultimaDeclaracion(o));
   if (!owners.length) return {};
   let motor;
-  try { motor = estimarImpuesto(u); } catch { motor = { detalle: [] }; }
+  // `ag`: las reglas de un año gravable en particular (solo lo pasa `impuestoDelAnioCerrado`); sin él, las del año en curso.
+  try { motor = ag != null ? estimarImpuesto(u, { ag }) : estimarImpuesto(u); } catch { motor = { detalle: [] }; }
   const cal = {};
   for (const o of owners) {
     const m = (motor.detalle || []).find((d) => d.name === o.name);
@@ -138,6 +139,26 @@ export function impuestoReferenteAlCierre(u, anio) {
   const antes = fijarAhora({ año: anio, mes: 12 });
   try { return estimarImpuestoReferente(u, calibracionReferente(u, { modo: "actual", hoy: new Date(anio, 11, 31, 12) })); }
   finally { fijarAhora(antes); }
+}
+
+/**
+ * 1-ene-2027 (Santiago: «¿dónde queda entonces el año 2026 como histórico, como años pasados?»). El impuesto de un año que
+ * ya pasó, como se calculaba al cierre de ese año: con los ingresos que contaban ese año, la declaración que había entonces
+ * y las reglas de ese año gravable (UVT y tabla). Lo usa «Años anteriores» (lib/aniosAnteriores.js) una sola vez, al armar
+ * la copia del año; después la copia trae su impuesto ya calculado y no se vuelve a calcular con las reglas de otro año.
+ *
+ * No es `impuestoReferenteAlCierre` (la de arriba, para los escenarios a 10 años de un año anterior): esa no fija las reglas
+ * del año. Medido con una cuenta inventada: el 31-dic-2026 el saldo de la declaración daba $53.363.627; visto desde 2027,
+ * $59.112.018 con el cálculo de hoy, $54.817.618 con `impuestoReferenteAlCierre` y $53.363.627 con esta. Aquella no se
+ * cambia: movería las cifras de los escenarios que ya la usan.
+ */
+export function impuestoDelAnioCerrado(u, anio) {
+  const antes = fijarAhora({ año: anio, mes: 12 });
+  try {
+    if (esUS()) return estimarImpuestoUS(u);
+    const cal = calibracionReferente(u, { modo: "actual", hoy: new Date(anio, 11, 31, 12), ag: anio });
+    return aplicarReferente(estimarImpuesto(u, { ag: anio }), cal);
+  } finally { fijarAhora(antes); }
 }
 
 // ─── En qué mes se paga ───────────────────────────────────────────────────

@@ -28,11 +28,13 @@ import { sincronizarGastosActivo, conectar, sincronizarUnidades, sincronizarIngr
 import { limpiarFinanciados, gastosQuePaga } from "./lib/financiado.js";
 import { cerrarDeudasPagadas } from "./lib/deudaPagada.js";
 import { paraLeerElAnio, sinMarcasDeLectura, usosParaGuardar } from "./lib/lecturaDelAnio.js";
+import { aniosDelMenu, fotoDelAnio, copiaAutomaticaDelAnio, fotoApartada, paraApartar, claveApartado, conFoto, sinFoto } from "./lib/aniosAnteriores.js";
 const InversionesModule = lazy(() => import("./components/InversionesModule"));
 const MiCuenta = lazy(() => import("./components/MiCuenta"));
 const TarjetaMP = lazy(() => import("./components/TarjetaMP"));
 const AdminMetrics = lazy(() => import("./components/AdminMetrics"));
 const FlujoAnual = lazy(() => import("./components/FlujoAnual"));
+const AnioAnterior = lazy(() => import("./components/AnioAnterior"));
 const CsvImport = lazy(() => import("./components/CsvImport"));
 const CalculadoraWizard = lazy(() => import("./components/CalculadoraWizard"));
 const SimuladorAvanzado = lazy(() => import("./components/SimuladorAvanzado"));
@@ -1187,6 +1189,38 @@ export default function FinPath(){
   setRegion({ idioma: u?.lang || (jurisdiction === "US" ? "en" : "es"), pais: jurisdiction });
   // En EE. UU. las pantallas compartidas trabajan en dólares: TRM 1 (lo que esté en USD queda igual).
   const trmPais = jurisdiction === "US" ? 1 : trm;
+  // 1-ene-2027 (Santiago: «¿dónde queda entonces el año 2026 como histórico?»). La app guarda sola en este navegador hasta 7
+  // copias de los datos, una por día de uso (`fp3_backups`, más abajo). La más reciente del año que pasó es ese año antes de
+  // los cambios del año nuevo: con ella se arma la copia del año para «Años anteriores» (lib/aniosAnteriores.js). Como esas 7
+  // se van reemplazando, la del cierre se aparta en cuanto se ve (`fp3_cierre_AAAA`): queda en el navegador, no cambia los
+  // datos de la persona ni sale de ahí hasta que ella toca «Guardar». Solo si es de esta misma cuenta, y nunca en la demo.
+  // Se aparta aunque el año ya esté guardado (pudo guardarse desde otro equipo, con lo escrito ese día): así sigue a la mano.
+  // «Cerrar sesión» borra del navegador todo lo de Finpathia, también esto.
+  const[fotoCopiaAnterior,setFotoCopiaAnterior]=useState(null);
+  const cuentaDeCopias=!u||(u.p&&u.p.demo)?"":(String((u.p&&u.p.email)||"").trim().toLowerCase()||"sin-correo");
+  useEffect(()=>{
+    if(!u||!cuentaDeCopias){setFotoCopiaAnterior(null);return}
+    const añoAnt=new Date().getFullYear()-1;
+    let foto=null;
+    try{
+      const clave=claveApartado(añoAnt);
+      foto=fotoApartada(JSON.parse(localStorage.getItem(clave)||"null"),añoAnt,u);
+      if(!foto){
+        const copia=copiaAutomaticaDelAnio(JSON.parse(localStorage.getItem("fp3_backups")||"[]"),añoAnt,u);
+        if(copia){
+          // La copia pasa por los mismos arreglos que los datos al cargarse (forma al día, deudas pagadas cerradas, gastos
+          // que ya paga un crédito): así el año se lee igual que se leía ese día en la app.
+          const base=sanitize(copia.datos)||copia.datos;
+          if(Array.isArray(base.deu))base.deu=cerrarDeudasPagadas(base.deu);
+          if(base.gas)base.gas=limpiarFinanciados(base.gas,base.deu||[]);
+          foto=fotoDelAnio(base,añoAnt,{trm:jurisdiction==="US"?1:(trmReal(base)||0),copiaDel:copia.fecha});
+          const apartado=paraApartar(foto,u);
+          if(apartado){try{localStorage.setItem(clave,JSON.stringify(apartado))}catch{/* sin espacio: se vuelve a intentar en la próxima carga */}}
+        }
+      }
+    }catch(e){foto=null;try{console.warn("Años anteriores: no se pudo leer la copia automática del año",e)}catch{/* sin consola */}}
+    setFotoCopiaAnterior(foto||null);
+  },[!!u,cuentaDeCopias,jurisdiction]);
   // En EE. UU. no hay "pendiente de tasa": todo está en dólares y la TRM no entra en los totales.
   const estTrmPais = jurisdiction === "US" ? { trm: 1, modo: "sin_usd", fecha: null } : estTrm;
   const showToast=(msg)=>{setToast(msg);setTimeout(()=>setToast(""),3000)};
@@ -2480,6 +2514,10 @@ export default function FinPath(){
   const lang=u?.lang||(isUS?"en":"es");
   const isEN=lang==="en";
   const añoMenu=new Date().getFullYear();
+  // 1-ene-2027: «Años anteriores» lista los años guardados y, aunque todavía no esté guardado, el año que acaba de pasar
+  // (lib/aniosAnteriores.js). No en la demostración (se arma al entrar, con el año en curso) ni en una cuenta creada este año.
+  const ofrecerAñoAnterior=!!u&&!u?.p?.demo&&!(authUser&&authUser.created_at&&new Date(authUser.created_at).getFullYear()>=añoMenu);
+  const añosAnt=u?aniosDelMenu(u,añoMenu,{ofrecerAnterior:ofrecerAñoAnterior}):[];
   // 31-dic-2026: los escenarios de «Próximos 10 años» llevan su año base. Mientras sean de un año anterior, el menú los rotula con ese año (lib/anioEscenarios.js).
   // 1-ene-2027: cada escenario lleva sus propios años. «Ajusta» dice los de lo que está en la tabla; «Proyección», los de los
   // escenarios guardados si todos van en el mismo período (con varios períodos, «Proyecciones»: adentro cada grupo dice los suyos).
@@ -2508,6 +2546,7 @@ export default function FinPath(){
       // sola —"Este año"— con sus dos vistas adentro. Las rutas no cambian
       // (`flujo` y `sim` siguen siendo las páginas): cambia la puerta.
       // `goesTo` = el padre no tiene página propia, lleva a su primera vista.
+      ...(añosAnt.length?[{id:"ant",i:"",l:isEN?"Past years":"Años anteriores",hasChildren:true,goesTo:"ant"+añosAnt[0]},...añosAnt.map(a=>({id:"ant"+a,i:"",l:isEN?`Result ${a}`:`Resultado ${a}`,parent:"ant"}))]:[]),
       {id:"anio",i:"",l:isEN?"This year":"Este año",hasChildren:true,goesTo:"flujo"},{id:"flujo",i:"",l:isEN?`Result ${añoMenu}`:`Resultado ${añoMenu}`,parent:"anio"},{id:"sim",i:"",l:isEN?`Adjust ${añoMenu}`:`Ajusta ${añoMenu}`,parent:"anio"},{id:"entr",i:"",l:isEN?"Next year":"Año entrante",hasChildren:true,goesTo:"simfr"},{id:"simfr",i:"",l:isEN?`Projection ${añoMenu+1}`:`Proyección ${añoMenu+1}`,parent:"entr"},{id:"simf",i:"",l:isEN?`Adjust ${añoMenu+1}`:`Ajusta ${añoMenu+1}`,parent:"entr"},{id:"f10",i:"",l:isEN?"Next 10 years":"Próximos 10 años",hasChildren:true,goesTo:((u?.futuro10?.escenarios)||[]).length?"f10esc":"f10crear"},{id:"f10esc",i:"",l:isEN?rotF10.proyeccion.en:rotF10.proyeccion.es,parent:"f10"},{id:"f10crear",i:"",l:isEN?rotF10.ajusta.en:rotF10.ajusta.es,parent:"f10"},{id:"norte",i:"",l:isEN?"Your North":"Tu Norte",hidden:true},{id:"met",i:"",l:isEN?"Goals":"Metas",hidden:true},{id:"trd",i:"",l:"Trading",
       // 26-jul-2026 — OCULTO DEL MENÚ, NO ELIMINADO.
       // Uso real medido en la base: 2 de 86 cuentas tienen posiciones
@@ -2530,7 +2569,12 @@ export default function FinPath(){
 
   const secNames={dash:"Dashboard",inv:"Patrimonio",ing:"Ingresos",gas:"Gastos",deu:"Deudas",eco:"Ecosistema",trd:"Trading",sim:"Ajusta este año",met:"Metas",pen:"Pensiones",tax:"Planeación Tributaria",btc:"Ahorro BTC",coach:"Coaches IA",asesor:"Asesor IA",price:"Planes",cuenta:"Mi cuenta"};
   if(typeof document!=="undefined")document.title="FINPATHIA"+(secNames[pg]?" — "+secNames[pg]:"");
-  const rp=()=>{if(!u)return null;switch(pg){
+  const rp=()=>{if(!u)return null;
+    // 1-ene-2027: «Años anteriores · Resultado AAAA» (`ant2026`): el año que pasó, con su copia; solo para ver.
+    // Al quitar lo guardado de un año que ya no es el que acaba de pasar, ese año sale del menú: se vuelve al año en curso.
+    {const mAnt=/^ant(\d{4})$/.exec(pg||""),añoAnt=mAnt?Number(mAnt[1]):0;
+      if(añoAnt&&añosAnt.includes(añoAnt))return <AnioAnterior key={pg} user={u} año={añoAnt} trm={trmPais} fotoDeCopia={añoAnt===añoMenu-1?fotoCopiaAnterior:null} onGuardar={f=>upd("aniosAnteriores",conFoto(u.aniosAnteriores,f))} onQuitar={()=>{upd("aniosAnteriores",sinFoto(u.aniosAnteriores,añoAnt));if(!(ofrecerAñoAnterior&&añoAnt===añoMenu-1))setPg("flujo")}}/>}
+    switch(pg){
     case"dash":{
     // Encabezado de sección (25-jul-2026). La jerarquía existía solo como
     // comentarios en el código: el usuario bajaba por diez bloques sin
@@ -3540,7 +3584,7 @@ case"inv":return isUS?<AssetsModuleUS inversiones={(u&&u.inv)||[]} deudas={(u&&u
     case"sim":return isUS?<SimuladorUS user={{ingresos:(uv&&uv.ingresos)||[],gastos:(uv&&uv.gas)||{},deudas:(uv&&uv.deu)||[],trm:u?.trm||1}} totals={t}/>:<><SimuladorAvanzado trmReal={trm>0?trm:null} impuestoData={impRef} onInflacionChange={v=>upd("inflacionPct",v)} user={{inflacionPct:u?.inflacionPct,inv:(u&&u.inv)||[],gastos:(uv&&uv.gas)||{},deudas:(uv&&uv.deu)||[],ibkr:(u&&u.ibk)||[],trm,ingresos:(uv&&uv.ingresos)||[],metas:(u&&u.metas)||[],owners:(u&&u.owners)||[{id:"own_1",name:"Personal",type:"natural"}],_calRef:calRef}} totals={t} fmt={fm} onNavigate={setPg} onMarcarRenta={modoConsulta?null:(idx,v)=>setU(p=>p?{...p,ingresos:(p.ingresos||[]).map((x,n)=>n===idx?{...x,rentaPasiva:v}:x)}:p)}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
     // "anio" es la puerta del menú, no una página: si alguien cae ahí, es el mes a mes.
     case"anio":
-    case"flujo":return <><FlujoAnual user={uv} trm={trmPais} isEN={isEN} añoInicial={añoResultado} alAbrirEnAño={()=>setAñoResultado(null)} onCapital={(año,usos)=>upd("usosCapital",usosParaGuardar(u,año,usos))}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
+    case"flujo":return <><FlujoAnual user={uv} trm={trmPais} isEN={isEN} añoInicial={añoResultado} alAbrirEnAño={()=>setAñoResultado(null)} onCapital={(año,usos)=>upd("usosCapital",usosParaGuardar(u,año,usos))} alAñoAnterior={a=>añosAnt.includes(a)?(setPg("ant"+a),true):false}/><NotaFuenteImpuesto modo="actual" cal={calRef} owners={(u?.owners)||[]} detalle={impRef?.detalle||[]} onNavigate={setPg}/></>;
     // Panel del dueño del producto — bloqueado por email en el cliente Y en la
     // función serverless (que además valida contra su propia lista de admins).
     case"metrics":return isAdmin?<AdminMetrics email={u?.p?.email} fmt={fm} T={T}/>:<div style={{padding:40,textAlign:"center",color:T.tx3}}>No disponible.</div>;
