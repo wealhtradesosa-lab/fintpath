@@ -43,7 +43,8 @@ export default function VentasDelAnio({ user, año, fm, tokens: T, onUsos = null
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 440px))", gap: 12 }}>
           {ventas.map((v) => {
-            const siguen = v.deudas.filter((d) => !d.pagada && !d.pagadaAntes);
+            // Una deuda que en Deudas ya está marcada como pagada no «sigue con su cuota», aunque la venta no alcance para ella.
+            const siguen = v.deudas.filter((d) => !d.pagada && !d.pagadaAntes && !d.yaMarcada);
             return (
               <div key={v.activoId} data-testid="venta-del-anio" style={{ background: T.bg3, borderRadius: 10, padding: "12px 14px" }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: T.txt, marginBottom: 6 }}>
@@ -54,6 +55,9 @@ export default function VentasDelAnio({ user, año, fm, tokens: T, onUsos = null
                 <div style={{ ...fila, borderTop: `1px solid ${T.border}`, marginTop: 6, paddingTop: 6, fontWeight: 600 }}><span style={{ color: T.txt }}>{tx("= Te queda de capital disponible", "= Available capital left")}</span><span style={{ color: T.txt, fontVariantNumeric: "tabular-nums" }}>{fm(v.disponible)}</span></div>
                 {v.sinMes && <div data-testid="venta-sin-mes" style={{ fontSize: 12, color: "var(--fp-alerta)", marginTop: 6, lineHeight: 1.5 }}>{v.tipo === "vence" ? tx("No tiene mes escrito: cuenta en diciembre. Ponle el mes en Patrimonio.", "No month written: it counts in December. Set the month in Net Worth.") : tx("No tiene mes escrito: cuenta desde enero. Ponle el mes en Patrimonio.", "No month written: it counts from January. Set the month in Net Worth.")}</div>}
                 {v.deudas.filter((d) => d.pagadaAntes).map((d) => <div key={d.k} style={{ fontSize: 12, color: T.txt2, marginTop: 6, lineHeight: 1.5 }}>{tx(`«${d.nombre}» ya la pagas antes con tu capital: esta venta no la descuenta.`, `You pay off “${d.nombre}” earlier with your capital: this sale doesn't deduct it.`)}</div>)}
+                {/* Lo que se supone se dice: una deuda de este activo que en Deudas ya está marcada como pagada, desde el mes
+                    anterior a la venta, se toma como pagada con esta venta (si no, al marcarla el capital subiría solo). */}
+                {v.deudas.filter((d) => d.yaMarcada && d.pagada).map((d) => <div key={d.k} data-testid="venta-deuda-ya-marcada" style={{ fontSize: 12, color: T.txt2, marginTop: 6, lineHeight: 1.5 }}>{tx(`«${d.nombre}» ya está marcada como pagada en Deudas: se toma como pagada con esta venta (${fm(d.saldo)}).`, `“${d.nombre}” is already marked as paid in Debts: it counts as paid with this sale (${fm(d.saldo)}).`)}</div>)}
                 {siguen.map((d) => <div key={d.k} style={{ fontSize: 12, color: "var(--fp-alerta)", marginTop: 6, lineHeight: 1.5 }}>{tx(`La venta no alcanza para pagar «${d.nombre}» (${fm(d.saldo)}): esa deuda sigue con su cuota.`, `The sale doesn't cover “${d.nombre}” (${fm(d.saldo)}): that debt keeps its payment.`)}</div>)}
               </div>
             );

@@ -644,7 +644,10 @@ export default function DeudasModule({ deudas, owners, inversiones, onUpdate, fm
                             color: T.txt2, fontSize: 12, fontWeight: 600,
                             whiteSpace: "nowrap" }}>{tx("Marcar pagada", "Mark paid")}</button>
                       )}
-                      <MenuFila onEditar={() => openEdit(d)} onEliminar={() => { if (!guardEdit(role)) return; confirmar(tx("¿Eliminar esta deuda?", "Delete this debt?"), { peligro: true, si: tx("Eliminar", "Delete") }).then((ok) => { if (ok) onUpdate(items.filter((i) => i.id !== d.id)); }); }} />
+                      <MenuFila onEditar={() => openEdit(d)} onEliminar={() => { if (!guardEdit(role)) return; confirmar(d._seVende && d._seVende.paga
+                        /* 1-ene-2027 (revisión independiente del PR 278): borrar la deuda que paga una venta, o el capital, hace que esa plata vuelva a contar como capital disponible. Se dice antes de borrar. */
+                        ? tx(`¿Eliminar esta deuda? Hoy ${d._seVende.conCapital ? "decidiste pagarla con tu capital" : d._seVende.tipo === "vence" ? "se paga al vencer su activo" : "se paga con la venta de su activo"}. Si la eliminas, ese pago deja de contar y esa plata vuelve a aparecer como capital disponible. Si ya la pagaste, usa «Marcar pagada».`, "Delete this debt? It is set to be paid off with a sale or with your capital. If you delete it, that payment stops counting and that money shows up again as available capital. If you already paid it, use “Mark paid”.")
+                        : tx("¿Eliminar esta deuda?", "Delete this debt?"), { peligro: true, si: tx("Eliminar", "Delete") }).then((ok) => { if (ok) onUpdate(items.filter((i) => i.id !== d.id)); }); }} />
                     </div></td>
                   </tr>
                 );

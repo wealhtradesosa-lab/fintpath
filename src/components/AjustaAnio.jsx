@@ -386,9 +386,12 @@ export function UsarCapital({ año, ventas = [], usos = [], cfg = {}, deudasPara
       if (!d) return setFu({ ...f, error: tx("Elige la deuda que pagas.", "Choose the debt you pay.") });
       if (!(monto > 0)) return setFu({ ...f, error: tx("Escribe cuánto pagas.", "Enter how much you pay.") });
       if (d.saldo > 0 && monto > faltaDe(d) + 1) return setFu({ ...f, error: tx(`A esa deuda le faltan ${plata(faltaDe(d))}: no pagues más que eso.`, `That debt has ${plata(faltaDe(d))} left: don't pay more than that.`) });
-      // `todo`: la decisión es pagarla completa. Quien la lee (lib/lecturaDelAnio.js, en el año en curso) paga lo que la deuda
-      // deba ese día, no este monto: así sigue quedando pagada si el saldo cambia (una deuda en dólares, con la TRM).
-      uso = { id: f.id || uidU(), tipo: "deuda", ref: d.key, nombre: d.nombre, monto, saldo: Math.round(d.saldo), mes, ...(d.saldo > 0 && monto >= faltaDe(d) - 1 ? { todo: true } : {}) };
+      // `todo`: con este pago la deuda queda pagada y es el ÚLTIMO pago en el tiempo a esa deuda («el resto»). Quien la lee
+      // (lib/lecturaDelAnio.js, en el año en curso) paga lo que falte ese día, no este monto: así sigue quedando pagada si el
+      // saldo cambia (una deuda en dólares, con la TRM). Un pago anterior que completa la suma no lo lleva: si lo llevara,
+      // pagaría la deuda entera y los pagos siguientes se sumarían encima (revisión independiente del PR 278).
+      const esElUltimo = usos.every((x) => x.tipo !== "deuda" || x.ref !== d.key || x.id === f.id || (Number(x.mes) || 1) <= mes);
+      uso = { id: f.id || uidU(), tipo: "deuda", ref: d.key, nombre: d.nombre, monto, saldo: Math.round(d.saldo), mes, ...(d.saldo > 0 && esElUltimo && monto >= faltaDe(d) - 1 ? { todo: true } : {}) };
     } else {
       const monto = montoUso(f, porUsarForm);
       const a = f.tipo === "aporta" ? activosDelForm.find((x) => String(x.id) === String(f.activoId)) : null;

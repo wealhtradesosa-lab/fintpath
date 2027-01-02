@@ -1,7 +1,7 @@
 import { confirmar } from "../lib/dialogos.js";
 import { useState } from "react";
 import NumberInput from "./NumberInput";
-import { MESES, getMesActual } from "../lib/flowHelpers.js";
+import { MESES, getMesActual, textoFechaFin } from "../lib/flowHelpers.js";
 import { tx, nombreMes } from "../lib/region.js";
 import { simularAbono, registrarAbono, eliminarAbono, tablaYaTraeAbono } from "../lib/abonosDeuda.js";
 
@@ -76,6 +76,15 @@ export default function AbonoDeudaModal({ deuda, fm, T, onGuardar, onCerrar }) {
         <div style={{ fontSize: 12, color: T.txt3, marginTop: 2, marginBottom: 16 }}>
           {tx("Saldo cargado", "Balance on file")} {fm(deuda.mt || 0)} · {tx("cuota", "payment")} {fm(Number(deuda.pg || deuda.pago || 0))}
         </div>
+        {/* 1-ene-2027 (revisión independiente del PR 278): si esta deuda ya la paga la venta de su activo, o ya decidiste
+            pagarla con el capital de tus ventas (lib/lecturaDelAnio.js), ese pago ya está contado. Un abono registrado aquí
+            sale del mes: si es el mismo pago, quedaría contado dos veces. Se avisa antes de escribirlo. */}
+        {deuda._seVende && deuda._seVende.paga && (textoFechaFin(deuda) || {}).texto ? (
+          <div data-testid="abono-ya-contado" style={{ fontSize: 13, color: "var(--fp-alerta)", lineHeight: 1.5, marginBottom: 14 }}>
+            {tx(`Esta deuda ${textoFechaFin(deuda).texto}: ese pago ya está contado. Si este abono es ese mismo pago, no lo registres aquí. Un abono registrado aquí sale de tu mes.`,
+              "This debt is already set to be paid off with a sale or with your capital: that payment is already counted. If this extra payment is that same payment, don't record it here. An extra payment recorded here comes out of your month.")}
+          </div>
+        ) : null}
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 6 }}>
           <div>
