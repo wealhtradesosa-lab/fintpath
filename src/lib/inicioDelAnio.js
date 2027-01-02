@@ -25,10 +25,13 @@
 //   · Sin esa venta, el capital de ese año es otro. Lo decidido con él sigue contando solo si todavía alcanza con lo que
 //     queda; si no alcanza, en ese escenario no cuenta NINGUNA decisión de ese año (no se adivina cuáles se harían). Así no
 //     sale un plan imposible: el arriendo del activo conservado y, a la vez, la renta de lo comprado con su venta.
+//     «Alcanza» se mide como en Mi dinero, por el total del año (segunda revisión: mes a mes anulaba decisiones que Mi
+//     dinero sí cuenta), y solo se anula si quedó PEOR que como está escrito. Se revisa ese año y todos los siguientes, en
+//     orden: anular un año cambia lo que se debe en el siguiente (un «pagar el resto» pasa a ser la deuda entera).
 // Funciones puras, sin React.
 // ═══════════════════════════════════════════════════════════════════════════
-import { ventasPlaneadas, capitalDelAnio, paraLeerElAnio, clavesDeDeudas, usosGuardados } from "./lecturaDelAnio.js";
-import { pagaCompleta, mesRenta, hiloCapital } from "./ventaEnAnio.js";
+import { ventasPlaneadas, capitalDelAnio, paraLeerElAnio, clavesDeDeudas, aniosConUsos } from "./lecturaDelAnio.js";
+import { pagaCompleta, mesRenta } from "./ventaEnAnio.js";
 
 const num = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 const deudasDe = (user) => (user && (user.deu || user.deudas)) || [];
@@ -42,8 +45,8 @@ const NADA = Object.freeze({
 });
 /** Los mismos datos sin las decisiones con el capital de un año (para un escenario en que ese capital ya no alcanza). */
 const sinDecisionesDe = (user, anio) => { const { [String(anio)]: _fuera, ...resto } = user.usosCapital || {}; return { ...user, usosCapital: resto }; }; // eslint-disable-line no-unused-vars
-/** ¿Lo decidido con el capital de un año alcanza con lo que llega de sus ventas, cada cosa en su mes? */
-const alcanza = (c) => c.ventas.length > 0 && hiloCapital(c.ventas, c.usos).every((e) => e.saldo >= -0.5);
+/** Lo que queda (o falta, en negativo) del capital de un año después de lo decidido: la misma cuenta de «Resultado» de ese año. */
+const saldoDelAnio = (user, anio) => num(capitalDelAnio(user, anio).cap.porUsar);
 /** ¿Patrimonio dice que este activo se vende o vence antes de ese año? (apagado del simulador no cuenta, como en el resto) */
 const saleAntes = (a, Y) => { if (!a || a.sim === false) return false; const y = Math.round(num(num(a.venceAnio) > 0 ? a.venceAnio : a.ventaAnio)); return y > 0 && y < Y; };
 /** El mismo activo sin su venta ni su vencimiento escritos (para contar el año como si no se vendiera). */
@@ -94,12 +97,19 @@ export function loDeAntes(userEscrito, año, fx = () => 1, { conserva = [] } = {
   let user = idsQuedan.size ? { ...userEscrito, inv: (userEscrito.inv || []).map((a) => (a && a.id != null && idsQuedan.has(String(a.id)) && saleAntes(a, Y) ? sinSuVenta(a) : a)) } : userEscrito;
   const conservados = [...seQuedan].sort((a, b) => corrido(a.anio, a.mes) - corrido(b.anio, b.mes))
     .map((v) => ({ activoId: v.activoId, nombre: v.nombre, tipo: v.tipo, anio: v.anio, mes: v.mes, ...(v.sinMes ? { sinMes: true } : {}), ...(v.liquidez ? { liquidez: true } : {}) }));
-  // Sin esa venta, el capital de su año es otro: lo decidido con él sigue solo si todavía alcanza; si no, ninguna decisión de
-  // ese año cuenta en este escenario. Se mira año por año, en orden (lo de un año cambia lo que se debe en el siguiente).
-  const aniosTocados = new Set(seQuedan.map((v) => v.anio));
-  [...aniosTocados].sort((a, b) => a - b).forEach((anio) => {
-    if (usosGuardados(user, anio).length && !alcanza(capitalDelAnio(user, anio))) user = sinDecisionesDe(user, anio);
-  });
+  // Sin esa venta el capital de su año es otro y, si sus decisiones dejan de contar, cambia también lo que se debe en los años
+  // siguientes. Se revisa cada año con decisiones desde el primero tocado, en orden, con la vara de Mi dinero (el total del
+  // año): si lo decidido ya no cabe y quedó peor que como está escrito, en este escenario no cuenta ninguna decisión de ese año.
+  const distintos = new Set(); // los años que en este escenario se cuentan distinto de Mi dinero
+  if (idsQuedan.size) {
+    const primero = Math.min(...seQuedan.map((v) => v.anio));
+    seQuedan.forEach((v) => distintos.add(v.anio));
+    aniosConUsos(userEscrito).filter((anio) => anio >= primero && anio < Y).forEach((anio) => {
+      const escrito = saldoDelAnio(userEscrito, anio), ahora = saldoDelAnio(user, anio);
+      if (ahora < -0.5 && ahora < escrito - 0.5) { user = sinDecisionesDe(user, anio); distintos.add(anio); }
+      else if (Math.abs(ahora - escrito) > 0.5) distintos.add(anio);
+    });
+  }
   // Lo decidido con el capital tal como está escrito (sin lo que el escenario conserva): para decir qué deja de contar.
   const decididoEscrito = idsQuedan.size ? loDeAntes(userEscrito, Y, fx).lista.filter((e) => e.usoId != null) : [];
   const yaNoCuenta = (lista) => decididoEscrito.filter((e) => !lista.some((x) => x.usoId === e.usoId)).map(({ tipo, nombre, monto, anio, mes }) => ({ tipo, nombre, monto, anio, mes }));
@@ -126,7 +136,7 @@ export function loDeAntes(userEscrito, año, fx = () => 1, { conserva = [] } = {
     const c = capitalDelAnio(user, anio, plan, memoria);
     if (!c.ventas.length) return;
     // `enEscenario`: ese año se está contando distinto de Mi dinero (el escenario conserva algo que ahí se vende).
-    if (num(c.cap.porUsar) > 0.5) porUsarDe.push({ anio, monto: num(c.cap.porUsar), ...(aniosTocados.has(anio) ? { enEscenario: true } : {}) });
+    if (num(c.cap.porUsar) > 0.5) porUsarDe.push({ anio, monto: num(c.cap.porUsar), ...(distintos.has(anio) ? { enEscenario: true } : {}) });
     else if (num(c.cap.porUsar) < -0.5) faltaDe.push({ anio, monto: -num(c.cap.porUsar) });
     const deVenta = c.ventas.map((v) => v.nombre).join(" y ");
     c.usos.forEach((uso) => {
