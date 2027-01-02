@@ -14,7 +14,7 @@ import { paraLeerElAnio } from "../../src/lib/lecturaDelAnio.js";
 import { sugerirActivo } from "../../src/lib/sugerenciaActivo.js";
 import SimuladorFuturo, { construirBase, aplicarCambios, usuarioFuturo, impuestoAnual, baseConLoDeAntes, filaExtraordinarios, CLAVE_EXTRAORDINARIOS, cuadro, pagoDe } from "../../src/components/SimuladorFuturo.jsx";
 import { aplicarVentas, ventasDelAnio } from "../../src/lib/ventaEnAnio.js";
-import { parcheNoVender, activosConectables } from "../../src/components/AjustaAnio.jsx";
+import { parcheNoVender, activosConectables, enListaConY } from "../../src/components/AjustaAnio.jsx";
 import { gastoDelMes, cuotaDeudaDelMes } from "../../src/lib/flujoMes.js";
 import { montoDelMes } from "../../src/lib/flowHelpers.js";
 import { extrasIngresoDelMes } from "../../src/lib/ingresosExtra.js";
@@ -969,6 +969,16 @@ describe("el impuesto del plan cuenta lo que empieza ese año", () => {
     sinFondo.usosCapital[2027] = sinFondo.usosCapital[2027].filter((x) => x.id !== "u_2");
     const declaracion = (user) => { const t = sinEtiquetas(pinta({ user, escenarios: [], pasoInicial: "resultado" })); const m = t.match(/Impuestos del año \$([\d.]+)/); return Number(m[1].replace(/\./g, "")); };
     expect(declaracion(u)).toBeGreaterThan(declaracion(sinFondo));
+  });
+});
+
+describe("las listas se dicen bien", () => {
+  it("«y» pasa a «e» antes del sonido «i»: «pagar el crédito e invertirle…»", () => {
+    expect(enListaConY(["pagar Credito local", "invertirle $100.000.000 a Lote de prueba"])).toBe("pagar Credito local e invertirle $100.000.000 a Lote de prueba");
+    expect(enListaConY(["pagar Credito local", "invertirle $100.000.000 a Lote de prueba", "crear la inversión Fondo"])).toBe("pagar Credito local, invertirle $100.000.000 a Lote de prueba y crear la inversión Fondo");
+    expect(enListaConY(["Casa de prueba", "Hipoteca casa"])).toBe("Casa de prueba e Hipoteca casa");
+    expect(enListaConY(["agua", "hielo"])).toBe("agua y hielo"); // «hie» no suena a «i»
+    expect(enListaConY(["una sola"])).toBe("una sola"); expect(enListaConY([])).toBe("");
   });
 });
 

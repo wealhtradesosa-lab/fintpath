@@ -45,6 +45,11 @@ const uidU = () => "u_" + Math.random().toString(36).slice(2, 10);
 const rentaDe = (cap, tasa, modo) => { const c = aNumero(cap), t = pctNum(tasa); return c > 0 && t > 0 ? Math.round(modo === "mensual" ? c * t / 100 : c * t / 100 / 12) : 0; };
 const SIGNO = { ing: 1, gas: -1, deu: -1 };
 
+/** «a, b y c». Con «e» cuando lo último empieza por el sonido «i»: «pagar el crédito e invertirle…» (no «y invertirle»). */
+export const enListaConY = (l = []) => (l.length > 1
+  ? `${l.slice(0, -1).join(", ")} ${tx(/^(i|hi(?!e))/i.test(String(l[l.length - 1]).trim()) ? "e" : "y", "and")} ${l[l.length - 1]}`
+  : l[0] || "");
+
 /** En qué meses cuenta un renglón, dicho corto: «mar–dic», «jun», «5 meses» (salteados), o "" si son los 12 o ninguno. */
 export function periodoDe(meses = []) {
   const idx = (meses || []).map((x, i) => (x > 0.5 ? i + 1 : 0)).filter(Boolean);
@@ -797,7 +802,7 @@ export default function AjustaAnio({
   const textoDeAntes = (e) => {
     // Lo de un año que ya pasó se dice en pasado; lo del año en curso o de después, como plan («vendes»), igual que en «Resultado».
     const ya = Number(añoHoy) > 0 && e.anio < Number(añoHoy);
-    const lista = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} ${tx("y", "and")} ${l[l.length - 1]}` : l[0] || "");
+    const lista = enListaConY;
     // «su ingreso (Arriendo)», «sus gastos (Predial y Administración)» o, si son muchos, «sus 6 gastos».
     const sus = (l, uno, varios) => (!l || !l.length ? "" : l.length > 3 ? tx(`sus ${l.length} ${varios}`, `its ${l.length} ${varios}`) : tx(`${l.length === 1 ? "su" : "sus"} ${l.length === 1 ? uno : varios} (${lista(l)})`, `its ${l.length === 1 ? uno : varios} (${lista(l)})`));
     // Lo que se va con el activo: solo lo que de verdad tiene conectado.
@@ -854,7 +859,7 @@ export default function AjustaAnio({
   const hayBloqueAntes = !!(antes && ((antes.hay && antes.lista.length) || (antes.conservados || []).length)) || (yaNoAplica || []).length > 0;
   const antesDelAnio = () => {
     const hayLista = !!(antes && antes.hay && antes.lista.length), conservados = (antes && antes.conservados) || [], sinCapital = (antes && antes.sinCapital) || [];
-    const enListaAntes = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} ${tx("y", "and")} ${l[l.length - 1]}` : l[0] || "");
+    const enListaAntes = enListaConY;
     const decisionTxt = (e) => (e.tipo === "paga" ? tx(`pagar ${e.nombre}`, `paying off ${e.nombre}`) : e.tipo === "abona" ? tx(`abonar ${plata(e.monto)} a ${e.nombre}`, `paying ${plata(e.monto)} toward ${e.nombre}`)
       : e.tipo === "invierte" ? tx(`crear la inversión ${e.nombre}`, `creating the investment ${e.nombre}`) : tx(`invertirle ${plata(e.monto)} a ${e.nombre}`, `investing ${plata(e.monto)} in ${e.nombre}`));
     if (!hayBloqueAntes) return null;
@@ -1197,7 +1202,7 @@ export default function AjustaAnio({
     // El panorama del año, en una frase: qué sale, cuánto capital deja y qué se crea con él.
     const verbos = [vendidos.some((a) => a.estado === "vende" && !a.liquidez) ? tx("vendes", "you sell") : null, vendidos.some((a) => a.estado === "vende" && a.liquidez) ? tx("usas", "you use") : null, vendidos.some((a) => a.estado === "vence") ? tx("se te vence", "matures") : null].filter(Boolean);
     const verbo = verbos.length > 1 ? `${verbos.slice(0, -1).join(", ")} ${tx("o", "or")} ${verbos[verbos.length - 1]}` : verbos[0];
-    const enLista = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} ${tx("y", "and")} ${l[l.length - 1]}` : l[0] || "");
+    const enLista = enListaConY;
     const salen = [...vendidos].sort((x, y) => x.mes - y.mes).map((a) => `${a.nombre} (${mesF(a.mes)})`);
     const n = (k, uno, varios) => `${k} ${k === 1 ? uno : varios}`;
     return (<>
