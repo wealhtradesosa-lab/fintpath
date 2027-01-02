@@ -47,7 +47,7 @@ export const pagadaAntesDe = (d, año) => { const a = anioEnQueSePago(d); return
  */
 export function deudaEnElAnio(d, año) {
   const pago = anioEnQueSePago(d), a = Math.round(num(año));
-  if (!pago || !(a > 0 && a < pago)) return d;
+  if (!pago || !(a > 2000 && a < pago)) return d; // solo un año de verdad (un número suelto no es un año)
   const { hastaMes: _hasta, pagadaMes: _mes, ...resto } = d;
   return resto;
 }

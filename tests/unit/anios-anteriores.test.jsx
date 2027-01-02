@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   CLAVES_DEL_ANIO, fotoDelAnio, alGuardarFoto, esFoto, esFotoDe, fotoGuardada, aniosGuardados, aniosDelMenu, conFoto, sinFoto,
   mismaCuenta, copiasParaElAnio, apartadoDe, conApartado, claveApartado, clavesApartadasViejas, firmaDeCuenta, tasaDeFoto, fotoSinTasa, fotoTieneDolares,
+  deOtraCuenta, copiaParaRestaurar, alRestaurar,
 } from "../../src/lib/aniosAnteriores.js";
 import { cuotaDeudaDelMes } from "../../src/lib/flujoMes.js";
 import { deudaEnElAnio, marcarPagada } from "../../src/lib/deudaPagada.js";
@@ -330,6 +331,55 @@ describe("las copias automáticas del navegador", () => {
   });
 });
 
+describe("«Restaurar último backup»: la copia de esta cuenta, y los años guardados de ahora", () => {
+  const copia = (date, datos) => ({ date, data: JSON.stringify(datos) });
+  const otra = () => ({ ...cuenta(), p: { name: "Otra", email: "otra@ejemplo.com" } });
+  const demo = () => ({ ...cuenta(), p: { name: "Demo", email: "demo@ejemplo.com", demo: true } });
+  it("se restaura la copia más reciente que no es de otra cuenta (no la última del navegador, sea de quien sea)", () => {
+    const mia = cuenta(); mia.ingresos[0].mensual = 14_000_000;
+    const copias = [copia("2027-01-01T13:00:00.000Z", mia), copia("2027-01-02T13:00:00.000Z", otra()), copia("2027-01-03T13:00:00.000Z", demo()), { date: "2027-01-04T13:00:00.000Z", data: "{roto" }, null];
+    const c = copiaParaRestaurar(copias, cuenta());
+    expect(c.fecha).toBe("2027-01-01T13:00:00.000Z"); expect(c.datos.ingresos[0].mensual).toBe(14_000_000);
+    expect(copiaParaRestaurar(copias, otra()).fecha).toBe("2027-01-02T13:00:00.000Z");
+    expect(copiaParaRestaurar(copias, demo()).fecha).toBe("2027-01-03T13:00:00.000Z"); // en la demostración, la de la demostración
+    expect(copiaParaRestaurar([copia("2027-01-02T13:00:00.000Z", otra())], cuenta())).toBeNull();
+    expect(copiaParaRestaurar([], cuenta())).toBeNull(); expect(copiaParaRestaurar(null, cuenta())).toBeNull();
+  });
+  it("entre varias copias de la misma cuenta, la más reciente, estén en el orden que estén", () => {
+    const de = (mensual) => { const c = cuenta(); c.ingresos[0].mensual = mensual; return c; };
+    const copias = [copia("2027-01-02T13:00:00.000Z", de(12_000_000)), copia("2027-01-05T13:00:00.000Z", de(15_000_000)), copia("2027-01-03T13:00:00.000Z", de(13_000_000))];
+    const c = copiaParaRestaurar(copias, cuenta());
+    expect(c.fecha).toBe("2027-01-05T13:00:00.000Z"); expect(c.datos.ingresos[0].mensual).toBe(15_000_000);
+    expect(copiaParaRestaurar([...copias].reverse(), cuenta()).fecha).toBe("2027-01-05T13:00:00.000Z");
+  });
+  it("«de otra cuenta» solo cuando se sabe: dos correos distintos, o la demostración frente a una cuenta real", () => {
+    expect(deOtraCuenta(otra(), cuenta())).toBe(true);
+    expect(deOtraCuenta(demo(), cuenta())).toBe(true); expect(deOtraCuenta(cuenta(), demo())).toBe(true);
+    expect(deOtraCuenta(cuenta(), cuenta())).toBe(false);
+    // Sin correo en alguno no se puede saber: se deja restaurar (es cuando más falta hace: los datos de ahora pueden estar dañados).
+    const sinCorreo = { ...cuenta(), p: { name: "Sin correo", email: "" }, inv: [], ingresos: [], deu: [] };
+    expect(deOtraCuenta(cuenta(), sinCorreo)).toBe(false); expect(deOtraCuenta(sinCorreo, cuenta())).toBe(false);
+    expect(deOtraCuenta(null, cuenta())).toBe(true);
+    // La demostración es otra cuenta aunque lleve el mismo correo, o ninguno: sus datos son de ejemplo.
+    const demoMismoCorreo = { ...cuenta(), p: { ...cuenta().p, demo: true } };
+    expect(deOtraCuenta(demoMismoCorreo, cuenta())).toBe(true); expect(deOtraCuenta(cuenta(), demoMismoCorreo)).toBe(true);
+    expect(deOtraCuenta({ ...sinCorreo, p: { name: "Demo", demo: true } }, sinCorreo)).toBe(true);
+    expect(copiaParaRestaurar([copia("2027-01-03T13:00:00.000Z", demoMismoCorreo)], cuenta())).toBeNull();
+  });
+  it("al restaurar vuelve Mi dinero de la copia y quedan los años guardados de ahora: ni se borran ni se traen de la copia", () => {
+    const ahora = { ...cuenta(), aniosAnteriores: conFoto({}, fotoDelAnio(cuenta(), 2026, { trm: 4000 })) };
+    const vieja = cuenta(); vieja.ingresos[0].mensual = 14_000_000;
+    const r = alRestaurar(vieja, ahora);
+    expect(r.ingresos[0].mensual).toBe(14_000_000);
+    expect(r.aniosAnteriores).toBe(ahora.aniosAnteriores);
+    // Una copia hecha con una versión anterior, que traía un año adentro: ese año no revive si la persona ya lo quitó.
+    const conAñoAdentro = { ...vieja, aniosAnteriores: conFoto({}, fotoDelAnio(vieja, 2025)) };
+    expect(alRestaurar(conAñoAdentro, cuenta()).aniosAnteriores).toBeUndefined();
+    expect(alRestaurar(conAñoAdentro, ahora).aniosAnteriores).toBe(ahora.aniosAnteriores);
+    expect(alRestaurar(null, ahora)).toBeNull();
+  });
+});
+
 describe("una copia con los datos dañados no cuenta (y no tumba la pantalla)", () => {
   const sana = () => JSON.parse(JSON.stringify(fotoDelAnio(cuenta(), 2026, { trm: 4000 })));
   it.each([
@@ -350,6 +400,16 @@ describe("una copia con los datos dañados no cuenta (y no tumba la pantalla)", 
     // La pantalla no se cae: como no hay una copia sana guardada, arma el año con lo escrito hoy.
     const html = renderToStaticMarkup(React.createElement(AnioAnterior, { user: u, año: 2026, trm: 4000 }));
     expect(html).toContain('data-estado="hoy"');
+  });
+  it("si lo escrito hoy tiene un dato dañado, el año no se puede guardar: se dice y no se ofrece un botón que no hace nada", () => {
+    const u = { ...cuenta(), gas: { ...cuenta().gas, Rara: 0 } };
+    const html = renderToStaticMarkup(React.createElement(AnioAnterior, { user: u, año: 2026, trm: 4000, onGuardar: () => {} }));
+    expect(html).toContain("anio-anterior-no-guardable");
+    expect(html).toContain("2026 no se puede guardar así: en Mi dinero hay un dato con una forma que la app no reconoce.");
+    expect(html).not.toContain("anio-anterior-guardar");
+    // Con los datos sanos, lo de siempre.
+    const sano = renderToStaticMarkup(React.createElement(AnioAnterior, { user: cuenta(), año: 2026, trm: 4000, onGuardar: () => {} }));
+    expect(sano).not.toContain("anio-anterior-no-guardable"); expect(sano).toContain("anio-anterior-guardar");
   });
   it("una copia sana sigue contando, también con categorías vacías o listas que faltan", () => {
     const f = sana(); expect(esFoto(f)).toBe(true);
@@ -602,6 +662,8 @@ describe("una deuda que se terminó de pagar después no le quita cuotas al año
     // Sin año de pago conocido, o sin estar pagada, queda como está.
     const sinAño = { ...carro, pagada: true, pagadaMes: 3, hastaMes: 3, mt: 0 };
     expect(deudaEnElAnio(sinAño, 2026)).toBe(sinAño); expect(deudaEnElAnio(carro, 2026)).toBe(carro); expect(deudaEnElAnio(null, 2026)).toBeNull();
+    // Un número que no es un año (un mes, un índice) no cambia nada.
+    [12, 0, 7, NaN, "x", undefined].forEach((raro) => expect(deudaEnElAnio(pagadaEnEnero2027, raro)).toBe(pagadaEnEnero2027));
   });
   it("en la pantalla: «Años anteriores · 2026» armado con lo de hoy no cambia al marcar la deuda como pagada en enero de 2027", () => {
     const antes = { ...cuenta(), deu: [...cuenta().deu, carro] };

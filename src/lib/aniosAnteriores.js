@@ -177,6 +177,44 @@ export function mismaCuenta(datos, user) {
 }
 
 /**
+ * ¿Esos datos son claramente de OTRA cuenta? La demostración frente a una cuenta real, o dos correos distintos. Si no se
+ * puede saber (a alguno le falta el correo), no se afirma que sea de otra.
+ */
+export function deOtraCuenta(datos, user) {
+  if (!datos || !user || typeof datos !== "object") return true;
+  if (esDemo(datos) !== esDemo(user)) return true;
+  const a = correoDe(datos), b = correoDe(user);
+  return !!a && !!b && a !== b;
+}
+
+/**
+ * La copia automática que «Restaurar último backup» debe usar: la más reciente que no es de otra cuenta (`{ fecha, datos }`),
+ * o null. Antes se restauraba la última del navegador, fuera de quien fuera: bastaba haber abierto la demostración para que
+ * «restaurar» pusiera los datos de la demostración.
+ */
+export function copiaParaRestaurar(copias, user) {
+  if (!Array.isArray(copias)) return null;
+  const validas = copias.map((c) => ({ c, t: new Date(c && c.date) }))
+    .filter(({ c, t }) => c && typeof c.data === "string" && !Number.isNaN(t.getTime())).sort((x, y) => y.t - x.t);
+  for (const { c } of validas) {
+    let datos = null; try { datos = JSON.parse(c.data); } catch { datos = null; }
+    if (datos && typeof datos === "object" && !deOtraCuenta(datos, user)) return { fecha: String(c.date), datos };
+  }
+  return null;
+}
+
+/**
+ * Lo que queda al restaurar una copia automática: Mi dinero de la copia, con los años guardados que hay AHORA. Los años
+ * guardados no viajan en las copias ni se traen de ellas: restaurar no borra un año guardado ni revive uno que se quitó.
+ */
+export function alRestaurar(datosDeLaCopia, userDeAhora) {
+  if (!datosDeLaCopia || typeof datosDeLaCopia !== "object") return datosDeLaCopia;
+  const { aniosAnteriores: _deLaCopia, ...miDinero } = datosDeLaCopia; // eslint-disable-line no-unused-vars
+  const años = userDeAhora && userDeAhora.aniosAnteriores;
+  return años && typeof años === "object" && Object.keys(años).length ? { ...miDinero, aniosAnteriores: años } : miDinero;
+}
+
+/**
  * Las copias automáticas de esta misma cuenta que sirven para armar `año`, con su día y hora:
  *   · `cierre`: la más reciente tomada en `año` (hora local del equipo);
  *   · `inicio`: la primera tomada en el año siguiente.
@@ -207,8 +245,9 @@ export function copiasParaElAnio(copias, año, user) {
 
 export const claveApartado = (año) => `fp3_cierre_${anioValido(año)}`;
 /**
- * De las claves del navegador, las de lo apartado de años que ya no se pueden armar (anteriores a `año`): la app solo arma
- * el año que acaba de pasar, así que esas copias no las usa nadie y solo ocupan espacio.
+ * De las claves del navegador, las de lo apartado de años anteriores a `año`: la app solo arma el año que acaba de pasar,
+ * así que lo apartado de años más viejos no lo usa nadie y solo ocupa espacio. Quien llama deja margen (no pasa el año que
+ * acaba de pasar, sino uno dos años más atrás): si el reloj del equipo estuvo adelantado, no se borra lo que sí se usa.
  */
 export const clavesApartadasViejas = (claves, año) => {
   const a = anioValido(año);

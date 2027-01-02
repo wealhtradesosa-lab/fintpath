@@ -81,7 +81,10 @@ export default function AnioAnterior({ user, año, trm = 0, fotosDeCopia = null,
 
   // Con montos en dólares y sin tasa del dólar no se guarda: quedaría convertido con una tasa que no es de verdad.
   const sinTasa = !guardada && fotoSinTasa(vista);
-  const guardar = () => { if (onGuardar && !sinTasa && esFotoDe(vista, año) && guardEdit(role)) onGuardar(alGuardarFoto(vista)); };
+  // Lo que se ve tiene que ser una copia sana de ESTE año para poder guardarse (con un dato dañado en Mi dinero no lo es):
+  // si no, no se ofrece el botón y se dice, en vez de un botón que no hace nada.
+  const guardable = guardada || esFotoDe(vista, año);
+  const guardar = () => { if (onGuardar && !sinTasa && guardable && guardEdit(role)) onGuardar(alGuardarFoto(vista)); };
   const quitar = async () => {
     if (!onQuitar || !guardEdit(role)) return;
     const ok = await confirmar(seVuelveAArmar
@@ -151,9 +154,15 @@ export default function AnioAnterior({ user, año, trm = 0, fotosDeCopia = null,
               `You have amounts in dollars and the exchange rate has not loaded yet: ${año} can be saved once it loads, so it keeps a real rate.`)}
           </div>
         ) : null}
+        {!guardable ? (
+          <div data-testid="anio-anterior-no-guardable" style={{ fontSize: 13, color: "var(--fp-alerta)", marginTop: 6, lineHeight: 1.5 }}>
+            {tx(`${año} no se puede guardar así: en Mi dinero hay un dato con una forma que la app no reconoce.`,
+              `${año} cannot be saved like this: something in My money has a shape the app does not recognize.`)}
+          </div>
+        ) : null}
         {mas}
       </div>
-      {!guardada && onGuardar && !sinTasa && (
+      {!guardada && onGuardar && !sinTasa && guardable && (
         <button type="button" data-testid="anio-anterior-guardar" onClick={guardar}
           style={{ padding: "10px 14px", borderRadius: 8, border: "1px solid #00c805", background: "#00c805", color: "#000", cursor: "pointer", fontSize: 14, fontWeight: 600, whiteSpace: "nowrap" }}>
           {tx(`Guardar ${año} como quedó`, `Save ${año} as it ended`)}
