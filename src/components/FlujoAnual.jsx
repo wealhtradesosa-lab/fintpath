@@ -39,6 +39,7 @@ import Disclaimer from "./Disclaimer.jsx";
 import { composicionMes } from "../lib/composicionMes.js";
 import { extrasIngresoDelMes } from "../lib/ingresosExtra.js";
 import { aportesInversionDelMes } from "../lib/aportesInversion.js";
+import { mesesQueCae, textoFrenteAlPromedio } from "../lib/frenteAlPromedio.js";
 import { cuotaDeudaDelMes, retencionDelMes, gastoDelMes, deudaViva, fxDe } from "../lib/flujoMes.js";
 
 const T = {
@@ -208,6 +209,8 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
       return mes < desde || mes > hasta;
     };
     const movs = [];
+    // 1-ene-2027: en cuántos meses del año cae de verdad cada concepto (mesesQueCae, lib/frenteAlPromedio.js). El renglón lo
+    // dice: «se paga 8 meses del año».
 
     (user?.ingresos || []).forEach((ing) => {
       if (ing.sim === false || fueraDeVigencia(ing)) return;
@@ -218,7 +221,7 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
         const r = rangoEfectivo(ing);
         movs.push({ nombre: ing.nombre || ing.fuente || L.ingresos, tipo: "ingreso",
                     monto: delM, tipico, efecto: delM - tipico,
-                    mesesActivos: Math.max(0, r.hasta - r.desde + 1) });
+                    mesesActivos: Math.max(0, r.hasta - r.desde + 1), mesesQueCae: mesesQueCae((k) => montoDelMes(base, año, k)) });
       }
     });
 
@@ -231,7 +234,7 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
           const r = rangoEfectivo(g);
           movs.push({ nombre: g.c || cat, tipo: "gasto", cat,
                       monto: delM, tipico, efecto: -(delM - tipico),
-                      mesesActivos: Math.max(0, r.hasta - r.desde + 1) });
+                      mesesActivos: Math.max(0, r.hasta - r.desde + 1), mesesQueCae: mesesQueCae((k) => gastoDelMes(g, año, k, trmR)) });
         }
       });
     });
@@ -247,7 +250,7 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
       if (Math.round(delM - tipico) !== 0) {
         movs.push({ nombre: d.n || d.nombre || L.cuotas, tipo: "cuota",
                     monto: delM, tipico, efecto: -(delM - tipico),
-                    mesesActivos: meses.filter((x) => Math.round(x) !== 0).length });
+                    mesesActivos: meses.filter((x) => Math.round(x) !== 0).length, mesesQueCae: meses.filter((x) => Math.round(x) !== 0).length });
       }
     });
 
@@ -662,18 +665,11 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
             gasto:   { et: isEN ? "Expense" : "Gasto",  c: T.rd },
             cuota:   { et: isEN ? "Loan" : "Cuota",     c: T.pr || T.rd },
           };
-          const sufijo = (m) => {
-            if (m.tipo === "ingreso") return m.efecto > 0
-              ? (isEN ? "more income" : "más ingreso") : (isEN ? "less income" : "menos ingreso");
-            if (m.tipo === "cuota") return m.efecto > 0
-              ? (isEN ? "no payment due" : "no cae este mes") : (isEN ? "payment due" : "cuota del mes");
-            return m.efecto > 0
-              ? (isEN ? "saved" : "ahorro") : (isEN ? "extra spend" : "gasto extra");
-          };
+          // 1-ene-2027: los textos del renglón salen de lib/frenteAlPromedio.js (lo de este mes, en cuántos meses del año cae y
+          // cuánto da repartido en los 12; y «más / menos que el mes promedio» debajo de la cifra).
           const Fila = ({ m }) => {
             const arriba = m.efecto > 0;
             const nat = NATURALEZA[m.tipo] || NATURALEZA.gasto;
-            const verbo = m.tipo === "ingreso" ? "recibió" : "pagó";
             // 2-nov-2026 (Santiago: «ojo con la diagramación»). La fila era un flex
             // con wrap: según el largo del detalle, unas veces todo cabía en una
             // línea y otras saltaba, y la cifra quedaba flotando a mitad de la
@@ -681,7 +677,9 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
             // nombre COMPLETO (antes se cortaba: dos «COLEGIO MENSU…» iguales) y
             // debajo el detalle; a la derecha una columna fija con la cifra.
             return (
-              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", columnGap: 16,
+              // 1-ene-2027: la columna de la cifra se ajusta a su contenido hasta el 38 % del renglón; en el celular la
+              // etiqueta («más que el mes promedio») baja a dos líneas en vez de apretar el texto de la izquierda.
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) fit-content(38%)", columnGap: 16,
                     alignItems: "start", padding: "10px 0", borderBottom: `1px solid ${T.border}` }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 13, color: T.txt, lineHeight: 1.35, overflowWrap: "anywhere" }}>
@@ -693,39 +691,12 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
                     )}
                   </div>
                   <div style={{ fontSize: 12, color: T.txt3, marginTop: 3, lineHeight: 1.4 }}>
-                    {m.monto === 0
-                      ? (m.tipo === "ingreso"
-                          ? (isEN ? "no income this month" : "este mes no entró")
-                          : m.tipo === "cuota"
-                            ? (isEN ? "no payment this month" : "este mes no hubo cuota")
-                            : (isEN ? "nothing paid this month" : "este mes no se pagó"))
-                      : <>{isEN ? (m.tipo === "ingreso" ? "received" : "paid") : verbo}{" "}
-                          <span style={{ fontVariantNumeric: "tabular-nums" }}>{fm(m.monto)}</span>
-                          {/* 27-sep-2026 (Santiago: "la renta tradicional Puerto
-                              Madero no existía, ¿por qué dice que lo habitual
-                              era 16mm?"). Tenía razón: ese concepto nunca
-                              recibió $16,25M en ningún mes. Es su total del año
-                              repartido entre 12, incluidos los ocho meses en
-                              que no existía.
-
-                              La cifra NO se puede cambiar: el titular de arriba
-                              compara este mes contra el promedio de los 12
-                              meses, y estas líneas descomponen ese titular. Si
-                              cada una usara su propio promedio activo, dejarían
-                              de sumar a lo que dice el titular.
-
-                              Lo que sí estaba mal era llamarla "habitual", que
-                              afirma algo falso. Ahora se nombra por lo que es
-                              —el prorrateo del año— y, cuando el concepto vivió
-                              menos de 12 meses, se dice cuántos, que es
-                              justamente el dato que faltaba para entenderla. */}
-                          {" · "}{isEN ? "yearly proration" : "prorrateo del año"}{" "}
-                          <span style={{ fontVariantNumeric: "tabular-nums" }}>{fm(m.tipico)}</span>
-                          {m.mesesActivos > 0 && m.mesesActivos < 12 && (
-                            <span style={{ opacity: 0.75 }}>
-                              {" "}({isEN ? `active ${m.mesesActivos} mo` : `activo ${m.mesesActivos} ${m.mesesActivos === 1 ? "mes" : "meses"}`})
-                            </span>
-                          )}</>}
+                    {/* 27-sep-2026 (Santiago: "la renta tradicional Puerto Madero no existía, ¿por qué dice que lo habitual era
+                        16mm?"). La cifra de comparación es el total del año repartido entre 12, incluidos los meses en que el
+                        concepto no existía. No se puede cambiar: el titular de arriba compara este mes contra el promedio de los
+                        12 meses y estos renglones descomponen ese titular; si cada uno usara su propio promedio de meses
+                        activos, dejarían de sumar. Por eso el renglón dice cuántos meses cae y que el promedio reparte en 12. */}
+                    <span data-testid="flujo-vs-promedio-detalle" style={{ fontVariantNumeric: "tabular-nums" }}>{textoFrenteAlPromedio(m, fm, isEN).detalle}</span>
                   </div>
                 </div>
                 <div style={{ textAlign: "right", minWidth: 112 }}>
@@ -733,7 +704,7 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
                         color: arriba ? T.gn : T.rd }}>
                     {(arriba ? "+" : "−") + fm(Math.abs(m.efecto))}
                   </div>
-                  <div style={{ fontSize: 11, color: T.txt3, whiteSpace: "nowrap" }}>{sufijo(m)}</div>
+                  <div style={{ fontSize: 11, color: T.txt3, lineHeight: 1.3 }}>{textoFrenteAlPromedio(m, fm, isEN).etiqueta}</div>
                 </div>
               </div>
             );
@@ -909,7 +880,7 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
                     {isEN ? "Pushed it up" : "Lo empujó arriba"}
                   </div>
                   {detalleMes.suben.length === 0
-                    ? <div style={{ fontSize: 12, color: T.txt3, padding: "6px 0" }}>{isEN ? "Nothing above its usual level." : "Nada por encima de su nivel habitual."}</div>
+                    ? <div style={{ fontSize: 12, color: T.txt3, padding: "6px 0" }}>{isEN ? "Nothing pushed it up." : "Nada lo empujó arriba."}</div>
                     : detalleMes.suben.slice(0, 6).map((m, i) => <Fila key={"s" + i} m={m} />)}
                 </div>
                 <div>
@@ -918,15 +889,15 @@ export default function FlujoAnual({ user: userDelAnio, trm = 4200, isEN = false
                     {isEN ? "Pushed it down" : "Lo empujó abajo"}
                   </div>
                   {detalleMes.bajan.length === 0
-                    ? <div style={{ fontSize: 12, color: T.txt3, padding: "6px 0" }}>{isEN ? "Nothing above its usual level." : "Nada por encima de su nivel habitual."}</div>
+                    ? <div style={{ fontSize: 12, color: T.txt3, padding: "6px 0" }}>{isEN ? "Nothing pushed it down." : "Nada lo empujó abajo."}</div>
                     : detalleMes.bajan.slice(0, 6).map((m, i) => <Fila key={"b" + i} m={m} />)}
                 </div>
               </div>
 
               <div style={{ fontSize: 12, color: T.txt3, marginTop: 11, lineHeight: 1.5 }}>
                 {isEN
-                  ? "The baseline is the yearly average, the same one in the headline above, so each concept is compared against its total spread over 12 months. For one that ran only part of the year, that proration is lower than what it actually brought in each active month — the month count next to the figure says how many."
-                  : "La referencia es el promedio del año, el mismo del titular de arriba, así que cada concepto se compara contra su total repartido en 12 meses. En uno que solo corrió parte del año, ese prorrateo es menor que lo que realmente entraba cada mes activo: el número de meses al lado de la cifra dice cuántos fueron."}
+                  ? "Each row is compared with its average month: its total for the year spread over 12 months. Something that only comes in or is paid a few months has a lower average than its amount in each of those months. This is only for the comparison: month by month, each item counts in its own months."
+                  : "Cada renglón se compara con su mes promedio: lo que suma en todo el año, repartido en 12 meses. Lo que solo entra o se paga unos meses tiene un promedio más bajo que su valor en cada uno de esos meses. Es solo para esta comparación: en el mes a mes cada cosa cuenta en sus meses."}
               </div>
             </div>
           );
