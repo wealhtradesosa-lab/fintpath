@@ -250,7 +250,12 @@ export function TablaCapital({ ventas = [], usos = [], cfg = {}, año, onCambiar
  * 29-dic-2026 (revisión del código): antes miraba quién editó la venta por última vez y, después de «Cambiar la venta»,
  * «No venderlo» dejaba volver la venta de Patrimonio.
  */
-export const parcheNoVender = (a) => (a && a.enPatrimonio ? { vende: false, noVende: true } : { vende: false });
+export const parcheNoVender = (a, conservado = false) => (a && (a.enPatrimonio || conservado) ? { vende: false, noVende: true } : { vende: false });
+/**
+ * 1-ene-2027. Los activos a los que se puede conectar un renglón de Mi dinero: los de Patrimonio. Una inversión creada con el
+ * capital antes del año del plan existe solo al leer (lib/inicioDelAnio.js): aparece en el plan, pero no se le conecta nada.
+ */
+export const activosConectables = (activosAnio = [], antes = null) => activosAnio.filter((a) => !(antes && antes.notaActivo && antes.notaActivo[a.id] && antes.notaActivo[a.id].tipo === "invierte"));
 /**
  * Con qué abre el formulario de una decisión con el capital. 29-dic-2026 (Santiago: «que sea fácil utilizar todo el sobrante
  * de una venta, que lo cargue por defecto, así no tiene uno que escribir todo… me quedaron 614.000 pesos ahí como
@@ -552,10 +557,12 @@ export default function AjustaAnio({
   impuestos = null, impuestosResumen = "", inicial = null,
   // 1-ene-2027: lo que ya está escrito que pasa ANTES del año del plan (lib/inicioDelAnio.js) y el año en curso.
   antes = null, añoHoy = null, onNavigate = null,
+  // Lo que este escenario había cambiado o decidido y que ya no corre por lo que pasa antes del año (se dice; sigue guardado).
+  yaNoAplica = [], onOlvidar = null,
 }) {
   // Los activos a los que se puede conectar un renglón en Mi dinero: los de Patrimonio. Una inversión creada con el capital
   // antes de este año existe solo al leer (no está en Patrimonio): aparece en el plan, pero no se le conecta nada.
-  const activosDePatrimonio = activosAnio.filter((a) => !(antes && antes.notaActivo && antes.notaActivo[a.id] && antes.notaActivo[a.id].tipo === "invierte"));
+  const activosDePatrimonio = activosConectables(activosAnio, antes);
   // Un cambio guardado que ya no coincide con tus datos se avisa en el paso, en su bloque y en su renglón.
   const dueñoDe = (f) => { const o = f.ref?.owner ?? f.cambio?.owner; return o && owners.some((x) => x.id === o) ? o : "na"; };
   const porRevisar = filas.filter(cambioViejo);
@@ -795,13 +802,13 @@ export default function AjustaAnio({
     const seVa = () => {
       const partes = [sus(e.ingresos, tx("ingreso", "income"), tx("ingresos", "incomes")), sus(e.gastos, tx("gasto", "expense"), tx("gastos", "expenses")), sus(e.deudas, tx("deuda", "debt"), tx("deudas", "debts"))].filter(Boolean);
       const cuantos = (e.ingresos || []).length + (e.gastos || []).length + (e.deudas || []).length;
-      const ni = partes.length > 1 ? `${partes.slice(0, -1).join(", ")} ${tx("ni", "or")} ${partes[partes.length - 1]}` : partes[0] || "";
+      const ni = partes.length > 1 ? `${partes.slice(0, -1).join(", ")} ${tx("ni", "and")} ${partes[partes.length - 1]}` : partes[0] || "";
       const fin = tx(`En ${año} ya no está`, `In ${año} it is gone`);
       const sigue = e.deudasSiguen && e.deudasSiguen.length
         ? (e.deudasSiguen.length === 1 ? tx(` La venta no alcanza para pagar ${e.deudasSiguen[0]}: esa deuda sigue con su cuota.`, ` The sale doesn't cover ${e.deudasSiguen[0]}: that debt keeps its payment.`)
           : tx(` La venta no alcanza para pagar ${lista(e.deudasSiguen)}: esas deudas siguen con su cuota.`, ` The sale doesn't cover ${lista(e.deudasSiguen)}: those debts keep their payments.`))
         : "";
-      return `${partes.length ? tx(`${fin}; tampoco ${cuantos === 1 ? "cuenta" : "cuentan"} ${ni}.`, `${fin}; neither ${cuantos === 1 ? "does" : "do"} ${ni}.`) : `${fin}.`}${sigue}`;
+      return `${partes.length ? tx(`${fin}; tampoco ${cuantos === 1 ? "cuenta" : "cuentan"} ${ni}.`, `${fin}; ${ni} no longer ${cuantos === 1 ? "counts" : "count"} either.`) : `${fin}.`}${sigue}`;
     };
     if (e.tipo === "vende") return `${ya ? tx(`Vendiste ${e.nombre} ${enFecha(e)}.`, `You sold ${e.nombre} ${enFecha(e)}.`) : tx(`Vendes ${e.nombre} ${enFecha(e)}.`, `You sell ${e.nombre} ${enFecha(e)}.`)} ${seVa()}`;
     if (e.tipo === "vence") return `${ya ? tx(`Se te venció ${e.nombre} ${enFecha(e)}.`, `${e.nombre} matured ${enFecha(e)}.`) : tx(`Se te vence ${e.nombre} ${enFecha(e)}.`, `${e.nombre} matures ${enFecha(e)}.`)} ${seVa()}`;
@@ -841,17 +848,48 @@ export default function AjustaAnio({
     if (a && a.estado !== "sigue") return a.liquidez ? tx(`En este escenario lo usas en ${mesF(a.mes)} de ${año}.`, `In this scenario you use it in ${mesL(a.mes)} ${año}.`) : tx(`En este escenario lo vendes en ${mesF(a.mes)} de ${año}.`, `In this scenario you sell it in ${mesL(a.mes)} ${año}.`);
     return v.tipo === "vence" ? tx("En este escenario lo renuevas.", "In this scenario you renew it.") : v.liquidez ? tx("En este escenario no lo usas.", "In this scenario you don't use it.") : tx("En este escenario lo conservas.", "In this scenario you keep it.");
   };
+  // ¿Hay algo que decir de «antes del año»? (lo aplicado, lo que el escenario decidió distinto, o lo suyo que ya no aplica)
+  const hayBloqueAntes = !!(antes && ((antes.hay && antes.lista.length) || (antes.conservados || []).length)) || (yaNoAplica || []).length > 0;
   const antesDelAnio = () => {
     const hayLista = !!(antes && antes.hay && antes.lista.length), conservados = (antes && antes.conservados) || [], sinCapital = (antes && antes.sinCapital) || [];
     const enListaAntes = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} ${tx("y", "and")} ${l[l.length - 1]}` : l[0] || "");
     const decisionTxt = (e) => (e.tipo === "paga" ? tx(`pagar ${e.nombre}`, `paying off ${e.nombre}`) : e.tipo === "abona" ? tx(`abonar ${plata(e.monto)} a ${e.nombre}`, `paying ${plata(e.monto)} toward ${e.nombre}`)
       : e.tipo === "invierte" ? tx(`crear la inversión ${e.nombre}`, `creating the investment ${e.nombre}`) : tx(`invertirle ${plata(e.monto)} a ${e.nombre}`, `investing ${plata(e.monto)} in ${e.nombre}`));
-    if (!hayLista && !conservados.length) return null;
-    // El capital sin decidir de un año que ya pasó no se puede decidir ya: solo se dice el del año en curso y los siguientes.
-    const porUsarAntes = hayLista ? (antes.porUsarDe || []).filter((x) => !(Number(añoHoy) > 0) || x.anio >= Number(añoHoy)).reduce((t, x) => t + x.monto, 0) : 0;
+    if (!hayBloqueAntes) return null;
+    const hoyA = Number(añoHoy) > 0 ? Number(añoHoy) : null;
+    // El capital sin decidir, año por año. El de un año que ya pasó no se puede decidir ya: no se dice. El del año en curso se
+    // decide en «Resultado» de este año. El de un año que todavía no llega (un plan de dos años adelante) no se puede decidir
+    // en ninguna parte todavía: se dice así, sin mandar a una pantalla que no deja (revisión independiente del PR 280).
+    const sinDecidir = hayLista ? (antes.porUsarDe || []).filter((x) => hoyA == null || x.anio >= hoyA) : [];
+    const textoSinDecidir = (x) => (x.enEscenario
+      // En este escenario ese año se cuenta distinto de Mi dinero (se conserva algo que ahí se vende): no se manda a «Resultado».
+      ? tx(`En este escenario, de lo que te llega en ${x.anio} quedan ${plata(x.monto)} sin usar: no cuentan en ${año}.`, `In this scenario, ${plata(x.monto)} of what comes in during ${x.anio} is left unused: it does not count in ${año}.`)
+      : hoyA != null && x.anio > hoyA
+      ? tx(`De lo que vendes en ${x.anio} te quedan ${plata(x.monto)} que todavía no se pueden decidir: eso se decide en «Resultado ${x.anio}», cuando empiece ese año. No cuentan en ${año}.`,
+        `From what you sell in ${x.anio} you have ${plata(x.monto)} that can't be decided yet: that is decided in "Result ${x.anio}" once that year starts. It does not count in ${año}.`)
+      : tx(`Te quedan ${plata(x.monto)} del capital de ${x.anio} sin decidir: todavía no cuentan en ${año}. Se decide en «Resultado ${x.anio}».`,
+        `You have ${plata(x.monto)} of the ${x.anio} capital still undecided: it does not count in ${año} yet. It is decided in "Result ${x.anio}".`));
     // Una venta del año en curso (o de después) todavía es un plan: este escenario puede no hacerla. Una de un año que ya pasó, no.
-    const sePuedeConservar = (e) => e.activoId != null && !e.parte && !(Number(añoHoy) > 0 && e.anio < Number(añoHoy));
+    const sePuedeConservar = (e) => e.activoId != null && !e.parte && !(hoyA != null && e.anio < hoyA);
     const conservar = (e) => (e.tipo === "vence" ? tx("Renovarlo en este escenario", "Renew it in this scenario") : e.tipo === "usa" ? tx("No usarlo en este escenario", "Don't use it in this scenario") : tx("Conservarlo en este escenario", "Keep it in this scenario"));
+    // El impuesto por lo vendido el año anterior se paga en el año del plan, y las cuentas del plan no lo traen: se dice.
+    const go = hayLista ? antes.impuestoPorVender : null;
+    const goPasado = go && hoyA != null && go.anio < hoyA;
+    const textoGO = !go ? "" : [
+      go.total > 0.5 ? (goPasado
+        ? tx(`Por lo que vendiste en ${go.anio} pagarías cerca de ${plata(go.total)} de impuesto (ganancia ocasional) en ${año}.`, `On what you sold in ${go.anio} you'd pay about ${plata(go.total)} in tax (capital gains) in ${año}.`)
+        : tx(`Por lo que vendes en ${go.anio} pagarías cerca de ${plata(go.total)} de impuesto (ganancia ocasional) en ${año}.`, `On what you sell in ${go.anio} you'd pay about ${plata(go.total)} in tax (capital gains) in ${año}.`)) : "",
+      go.sinCosto.length ? tx(`${go.total > 0.5 ? "No incluye" : `Puede haber impuesto (ganancia ocasional) en ${año} por`} ${go.sinCosto.join(" ni ")}: falta su valor de compra en Patrimonio para estimarlo.`, `${go.total > 0.5 ? "Not included" : `There may be tax (capital gains) in ${año} on`}: ${go.sinCosto.join(", ")} (purchase cost missing in Net worth).`) : "",
+      go.total > 0.5 || go.sinCosto.length ? tx("No está en las cuentas de este plan. Es un estimado; valídalo con tu contador.", "It is not in this plan's numbers. It's an estimate; check with your accountant.") : "",
+    ].filter(Boolean).join(" ");
+    // Lo que este escenario había cambiado o decidido y que ya no corre por lo que pasa antes (sigue guardado).
+    const noAplicaTxt = (x) => {
+      if (x.tipo === "cambio") return x.causa === "pagada" ? tx(`El cambio que le hiciste a ${x.nombre}: esa deuda ya queda pagada antes.`, `Your change to ${x.nombre}: that debt is already paid off earlier.`)
+        : tx(`El cambio que le hiciste a ${x.nombre}: se va con ${x.activo || "su activo"}.`, `Your change to ${x.nombre}: it goes with ${x.activo || "its asset"}.`);
+      if (x.tipo === "paga") return tx(`Pagar ${x.nombre} con tu capital de ${año}: esa deuda ya queda pagada antes.`, `Paying off ${x.nombre} with your ${año} capital: that debt is already paid off earlier.`);
+      return x.causa === "vendido" ? tx(`Invertirle ${plata(x.monto)} a ${x.nombre}: ese activo ya no está en ${año}.`, `Investing ${plata(x.monto)} in ${x.nombre}: that asset is gone in ${año}.`)
+        : tx(`Invertirle ${plata(x.monto)} a ${x.nombre}: en este escenario esa inversión no existe.`, `Investing ${plata(x.monto)} in ${x.nombre}: that investment doesn't exist in this scenario.`);
+    };
     return (
       <section data-testid="antes-del-anio">
         {seccion(tx(`Antes de ${año}`, `Before ${año}`), tx("según lo que tienes escrito en Mi dinero", "from what is written in My money"), { primera: true })}
@@ -864,9 +902,12 @@ export default function AjustaAnio({
                 {sePuedeConservar(e) ? <> <button type="button" data-testid={`conservar-${e.activoId}`} style={{ ...E.enlace, fontSize: 13 }} aria-label={`${conservar(e)}: ${e.nombre}`} onClick={() => onVenta(e.activoId, { vende: false, noVende: true })}>{conservar(e)}</button></> : null}
               </li>
             ))}
-            {porUsarAntes > 0.5 && <li style={E.texto} data-testid="antes-por-usar">{tx(`Te quedan ${plata(porUsarAntes)} de ese capital sin decidir: todavía no cuentan en ${año}.`, `You have ${plata(porUsarAntes)} of that capital still undecided: it does not count in ${año} yet.`)}</li>}
+            {sinDecidir.map((x) => <li key={`resta${x.anio}`} style={E.texto} data-testid="antes-por-usar">{textoSinDecidir(x)}</li>)}
             {/* Si lo decidido pasa de lo que llega (también lo avisa «Resultado» de ese año), aquí se dice: todo eso está contado. */}
-            {(antes.faltaDe || []).map((x) => <li key={`falta${x.anio}`} style={{ ...E.texto, color: C.danger }} data-testid="antes-falta">{tx(`En ${x.anio} lo que decides con tu capital pasa en ${plata(x.monto)} de lo que te llega de tus ventas.`, `In ${x.anio} what you decide with your capital exceeds your sales proceeds by ${plata(x.monto)}.`)}</li>)}
+            {(antes.faltaDe || []).map((x) => <li key={`falta${x.anio}`} style={{ ...E.texto, color: C.danger }} data-testid="antes-falta">{hoyA != null && x.anio < hoyA
+              ? tx(`En ${x.anio} lo que decidiste con tu capital pasó en ${plata(x.monto)} de lo que te llegó de tus ventas.`, `In ${x.anio} what you decided with your capital exceeded your sales proceeds by ${plata(x.monto)}.`)
+              : tx(`En ${x.anio} lo que decides con tu capital pasa en ${plata(x.monto)} de lo que te llega de tus ventas.`, `In ${x.anio} what you decide with your capital exceeds your sales proceeds by ${plata(x.monto)}.`)}</li>)}
+            {textoGO ? <li style={E.texto} data-testid="antes-impuesto-venta">{textoGO}</li> : null}
           </ul>
         </>}
         {conservados.length > 0 && (
@@ -879,20 +920,36 @@ export default function AjustaAnio({
                   <button type="button" data-testid={`volver-a-patrimonio-${v.activoId}`} style={{ ...E.enlace, fontSize: 13 }} aria-label={tx(`Volver a lo que dice Patrimonio: ${v.nombre}`, `Back to what Net worth says: ${v.nombre}`)} onClick={() => onVenta(v.activoId, { vende: false, noVende: false })}>{tx("Volver a lo que dice Patrimonio", "Back to what Net worth says")}</button>
                 </li>
               ))}
-              {/* Sin esa venta no hay capital: lo que en Mi dinero se decide con él aquí no corre, y se dice (la deuda vuelve, la inversión no existe). */}
+              {/* Sin esa venta el capital de ese año es otro: si lo decidido con él ya no alcanza, aquí no corre, y se dice (la deuda vuelve, la inversión no existe). */}
               {sinCapital.length > 0 && (
                 <li style={E.texto} data-testid="sin-capital">
-                  {tx("Sin esa venta no está su capital, así que en este escenario tampoco cuenta lo que decides con él: ", "Without that sale its capital isn't there, so in this scenario what you decide with it doesn't count either: ")}
+                  {tx("Sin esa venta ya no alcanza el capital de ese año, así que en este escenario no cuenta lo que decides con él: ", "Without that sale that year's capital no longer covers it, so in this scenario what you decide with it doesn't count: ")}
                   {enListaAntes(sinCapital.map(decisionTxt))}.
                 </li>
               )}
             </ul>
           </div>
         )}
+        {(yaNoAplica || []).length > 0 && (
+          <div data-testid="ya-no-aplica" style={{ marginTop: hayLista || conservados.length ? 12 : 0 }}>
+            <div style={{ ...E.nota, marginBottom: 8 }}>{tx(`De este escenario ya no cuenta, por lo que pasa antes de ${año}:`, `From this scenario, no longer counted because of what happens before ${año}:`)}</div>
+            <ul style={{ margin: 0, paddingLeft: 20, display: "grid", gap: 6 }}>
+              {yaNoAplica.map((x, i) => (
+                <li key={x.id ?? i} style={E.texto}>
+                  {noAplicaTxt(x)}
+                  {onOlvidar ? <> <button type="button" style={{ ...E.enlace, fontSize: 13 }} aria-label={tx(`Quitar del escenario: ${x.nombre}`, `Remove from the scenario: ${x.nombre}`)} onClick={() => onOlvidar(x)}>{tx("Quitar", "Remove")}</button></> : null}
+                </li>
+              ))}
+            </ul>
+            <div style={{ ...E.chico, marginTop: 6 }}>{tx("Sigue guardado en el escenario: si eso cambia, vuelve a contar.", "It stays saved in the scenario: if that changes, it counts again.")}</div>
+          </div>
+        )}
         <div style={{ ...E.chico, marginTop: 8, display: "flex", gap: "2px 14px", flexWrap: "wrap", alignItems: "center" }}>
-          <span>{tx("La venta se cambia en Patrimonio; lo que haces con el capital, en «Resultado» de su año.", "The sale is changed in Net worth; what you do with the capital, in that year's \"Result\".")}</span>
+          <span>{hoyA != null
+            ? tx(`La venta se cambia en Patrimonio; lo que haces con el capital de ${hoyA}, en «Resultado ${hoyA}».`, `The sale is changed in Net worth; what you do with the ${hoyA} capital, in "Result ${hoyA}".`)
+            : tx("La venta se cambia en Patrimonio.", "The sale is changed in Net worth.")}</span>
           {onNavigate ? <button type="button" style={{ ...E.enlace, fontSize: 12 }} onClick={() => onNavigate("inv")}>{tx("Ir a Patrimonio", "Go to Net worth")}</button> : null}
-          {onNavigate && Number(añoHoy) > 0 ? <button type="button" style={{ ...E.enlace, fontSize: 12 }} onClick={() => onNavigate("flujo")}>{tx(`Ir a Resultado ${añoHoy}`, `Go to Result ${añoHoy}`)}</button> : null}
+          {onNavigate && hoyA != null ? <button type="button" style={{ ...E.enlace, fontSize: 12 }} onClick={() => onNavigate("flujo")}>{tx(`Ir a Resultado ${hoyA}`, `Go to Result ${hoyA}`)}</button> : null}
         </div>
       </section>
     );
@@ -921,7 +978,7 @@ export default function AjustaAnio({
     // El formulario abre con lo que ya se sabe: el mes y el precio de la venta (de este escenario o de Patrimonio) o, si no hay, enero y lo que vale hoy.
     const abrirVenta = (a) => { setFv({ id: a.id, mes: a.mes || 1, precio: String(Math.round(a.precio || a.valorHoy) || "") }); setAbierto1(null); setEd(null); setFu(null); setFn(null); };
     // Si Patrimonio lo vende antes de este año y aquí se conserva, «no venderlo» es seguir conservándolo (no que desaparezca).
-    const noVender = (a) => onVenta(a.id, conservadoDe(a.id) ? { vende: false, noVende: true } : parcheNoVender(a));
+    const noVender = (a) => onVenta(a.id, parcheNoVender(a, !!conservadoDe(a.id)));
     const guardarVenta = () => { onVenta(fv.id, { vende: true, noVende: false, mes: Number(fv.mes) || 1, precio: aNumero(fv.precio) || undefined }); setAbierto1(fv.id); setFv(null); };
     // El efectivo y las cuentas no «se venden»: se usan.
     const botonVender = (a) => <button type="button" style={E.secundario} aria-label={a.liquidez ? tx(`Usar ${a.nombre} en ${año}`, `Use ${a.nombre} in ${año}`) : tx(`Vender ${a.nombre} en ${año}`, `Sell ${a.nombre} in ${año}`)} onClick={() => abrirVenta(a)}>{a.liquidez ? tx(`Usar en ${año}`, `Use in ${año}`) : tx(`Vender en ${año}`, `Sell in ${año}`)}</button>;
@@ -965,7 +1022,7 @@ export default function AjustaAnio({
           <div style={E.nombre}>{usa ? tx(`Usar ${a.nombre} en ${año}`, `Use ${a.nombre} in ${año}`) : tx(`Vender ${a.nombre} en ${año}`, `Sell ${a.nombre} in ${año}`)}</div>
           <div style={E.rejilla}>
             <Campo etiqueta={usa ? tx("¿En qué mes lo usas?", "Which month do you use it?") : tx("¿En qué mes lo vendes?", "Which month do you sell it?")}><SelMes valor={fv.mes} onChange={(v) => setFv({ ...fv, mes: v })} /></Campo>
-            <Campo etiqueta={usa ? tx("¿Cuánto usas?", "How much do you use?") : tx("¿En cuánto lo vendes?", "For how much?")} nota={usa ? (pasaDe ? tx(`Tienes ${plata(a.valorHoy)}: no puedes usar más. Se toma ese valor.`, `You have ${plata(a.valorHoy)}: you can't use more.`) : tx(`Tienes ${plata(a.valorHoy)}.`, `You have ${plata(a.valorHoy)}.`)) : tx(`Hoy vale ${plata(a.valorHoy)}.`, `Worth ${plata(a.valorHoy)} today.`)}><CampoPlata valor={fv.precio} onChange={(v) => setFv({ ...fv, precio: v })} /></Campo>
+            <Campo etiqueta={usa ? tx("¿Cuánto usas?", "How much do you use?") : tx("¿En cuánto lo vendes?", "For how much?")} nota={usa ? (pasaDe ? tx(`Tienes ${plata(a.valorHoy)}: no puedes usar más. Se toma ese valor.`, `You have ${plata(a.valorHoy)}: you can't use more.`) : tx(`Tienes ${plata(a.valorHoy)}.`, `You have ${plata(a.valorHoy)}.`)) : notaDeAntes(a) ? tx(`Vale ${plata(a.valorHoy)} al empezar ${año}.`, `Worth ${plata(a.valorHoy)} at the start of ${año}.`) : tx(`Hoy vale ${plata(a.valorHoy)}.`, `Worth ${plata(a.valorHoy)} today.`)}><CampoPlata valor={fv.precio} onChange={(v) => setFv({ ...fv, precio: v })} /></Campo>
           </div>
           <div style={E.texto} data-testid="cuenta-venta">
             {cta.pagoDeudas > 0
@@ -1059,11 +1116,13 @@ export default function AjustaAnio({
                 : botonVender(a))}
             </div>
           </div>
-          {c.noVende && !vendido && <div style={{ ...E.nota, padding: "0 16px 12px 54px" }}>{conservadoDe(a.id) ? `${diceEnPatrimonio(conservadoDe(a.id), true)} ${enEsteEscenario(conservadoDe(a.id))}` : notaConserva}</div>}
+          {/* Solo si Patrimonio de verdad lo vende (antes, o en el año del plan): una decisión vieja de «conservarlo» cuando Patrimonio
+              ya no dice nada no debe afirmar que sí (revisión independiente del PR 280). */}
+          {c.noVende && !vendido && (conservadoDe(a.id) || a.enPatrimonio) && <div style={{ ...E.nota, padding: "0 16px 12px 54px" }}>{conservadoDe(a.id) ? `${diceEnPatrimonio(conservadoDe(a.id), true)} ${enEsteEscenario(conservadoDe(a.id))}` : notaConserva}</div>}
           {enVenta && formVenta(a)}
           {abierto && vendido && (
             <div style={E.bloqueCuerpo}>
-              {[[a.liquidez ? tx("Lo que usas", "What you use") : a.estado === "vence" ? tx("Lo que te devuelven", "What you get back") : a.conPrecio ? tx("Precio de venta", "Sale price") : tx("Precio de venta (lo que vale hoy)", "Sale price (today's value)"), plata(a.precio)],
+              {[[a.liquidez ? tx("Lo que usas", "What you use") : a.estado === "vence" ? tx("Lo que te devuelven", "What you get back") : a.conPrecio ? tx("Precio de venta", "Sale price") : notaDeAntes(a) ? tx(`Precio de venta (lo que vale al empezar ${año})`, `Sale price (value at the start of ${año})`) : tx("Precio de venta (lo que vale hoy)", "Sale price (today's value)"), plata(a.precio)],
                 ...a.deudas.map((d) => (d.pagadaAntes ? [tx(`${d.nombre}: ya la pagas antes con tu capital`, `${d.nombre}: already paid off earlier with your capital`), plata(0)]
                   : d.pagada ? [tx(`− Se paga su deuda: ${d.nombre}`, `− Its debt is paid: ${d.nombre}`), plata(-d.saldo)] : [tx(`${d.nombre}: la venta no alcanza para pagarla; sigue con su cuota`, `${d.nombre}: the sale doesn't cover it; its payment continues`), plata(d.saldo), C.danger])),
                 [tx("= Capital disponible de esta venta", "= Available capital from this sale"), plata(a.disponible), C.text, true]].map(([l, v, col, fuerte], i) => (
@@ -1151,7 +1210,7 @@ export default function AjustaAnio({
         {antesDelAnio()}
         {activosAnio.length > 0 && (
           <section data-testid="seccion-activos">
-            {seccion(tx(`Tus activos en ${año}`, `Your assets in ${año}`), vendidos.length ? tx(`${n(activosAnio.length, "activo", "activos")} · ${verbo} ${vendidos.length} · sigues con ${siguen.length}`, `${activosAnio.length} assets · ${vendidos.length} out · ${siguen.length} kept`) : n(activosAnio.length, "activo", "activos"), { primera: !(antes && ((antes.hay && antes.lista.length) || (antes.conservados || []).length)) })}
+            {seccion(tx(`Tus activos en ${año}`, `Your assets in ${año}`), vendidos.length ? tx(`${n(activosAnio.length, "activo", "activos")} · ${verbo} ${vendidos.length} · sigues con ${siguen.length}`, `${activosAnio.length} assets · ${vendidos.length} out · ${siguen.length} kept`) : n(activosAnio.length, "activo", "activos"), { primera: !hayBloqueAntes })}
             {/* 1-ene-2027 (Santiago: «no me deja decir que un activo pienso venderlo este año, solo me deja venderlos en 2028»).
                 Va arriba de la lista, donde se busca el botón de vender. */}
             {Number(añoHoy) > 0 && año > añoHoy && (

@@ -29,6 +29,7 @@ import { confirmar } from "../lib/dialogos.js";
 import { tx, esUS, esEN, plata, plataCorta, pct, nombreMes, monedaBase, localeCifras } from "../lib/region.js";
 import { opcionesAnio } from "../lib/opcionesAnio.js";
 import { extrasIngresoDelMes } from "../lib/ingresosExtra.js";
+import { extrasCajaDelMes } from "../lib/gastosExtra.js";
 import { useLayoutEffect, useState, useMemo, useEffect, useRef } from "react";
 // En el navegador, antes de pintar (para acomodar la página sin que se vea el salto); en las pruebas (sin navegador), un efecto normal.
 const alPintar = typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -240,6 +241,9 @@ export function construirBase(user) {
         supuesto: supuestoDe(g, fx),
         porMes: (año) => proyectarPorMes(g, año, fx),
         porMesReal: (año) => MESES.map((m) => (montoDelMes(g, año, m.v) || 0) * fx),
+        // 1-ene-2027: los gastos extraordinarios de ese año, en el mes en que salen de caja (lib/gastosExtra.js). «Hoy» los
+        // cuenta, igual que «Resultado» del año; no son recurrentes, así que el plan del año que viene no los repite.
+        extrasReal: (año) => MESES.map((m) => extrasCajaDelMes(g, año, m.v, trm)),
       });
     });
   });
@@ -481,6 +485,40 @@ export function cuadro(filas, mesesIdx, imp, pagoMes) {
   return { ingresos, retencion, gastos, cuotas, impuesto, egresos, queda };
 }
 
+/**
+ * La base de un plan: los renglones de Mi dinero (`construirBase`) con lo que ya está escrito que pasa ANTES del año del plan
+ * (`loDeAntes`, lib/inicioDelAnio.js). 1-ene-2027.
+ *   · Lo que ya no cuenta sigue en la lista con su motivo (`antes`): no se puede prender y las claves de los demás no se corren.
+ *   · La deuda de un activo ya vendido que esa venta no alcanzó a pagar sigue con su cuota y dice de qué era (`deActivoIdo`).
+ *   · A una deuda abonada con el capital se le baja el saldo en una COPIA (`abonadoAntes`): el renglón de Mi dinero no se toca.
+ *     `originalDe` devuelve el renglón de verdad a partir de la copia (es el que se conecta a un activo).
+ *   · La renta de lo invertido con el capital entra como un renglón más (`delCapital`), sin clave vieja (`oldKey` es la
+ *     posición en la lista y chocaría con la de los ingresos de la persona).
+ * @param baseHoy  construirBase(user)
+ * @param antes    loDeAntes(user, año, …)
+ * @param trm      la TRM de los datos
+ * @returns {{ base: object[], originalDe: WeakMap }}
+ */
+export function baseConLoDeAntes(baseHoy = [], antes = { hay: false }, trm = 4200) {
+  const originalDe = new WeakMap();
+  if (!antes || !antes.hay) return { base: baseHoy, originalDe };
+  const t = trm || 4200;
+  const filas = baseHoy.map((b) => {
+    if (b.kind !== "deu") { const m = antes.seFue(b.ref); return m ? { ...b, antes: m } : b; }
+    const pagada = antes.deudaPagada.get(b.ref);
+    if (pagada) return { ...b, antes: pagada };
+    const suActivo = b.ref.la || b.ref.link, ido = suActivo != null && antes.idos.has(suActivo) ? antes.ventas.find((v) => v.activoId === suActivo) : null;
+    const b2 = ido ? { ...b, deActivoIdo: { activo: ido.nombre, tipo: ido.tipo, anio: ido.anio, mes: ido.mes, ...(ido.sinMes ? { sinMes: true } : {}) } } : b;
+    const abono = antes.abonado.get(b.ref) || 0;
+    if (!(abono > 0)) return b2;
+    const ref = { ...b.ref, mt: Math.max(0, (Number(b.ref.mt) || 0) - abono / (aBase(b.ref.moneda, t) || 1)) };
+    originalDe.set(ref, b.ref);
+    return { ...b2, ref, abonadoAntes: abono };
+  });
+  const rentas = antes.rentas.length ? construirBase({ ingresos: antes.rentas, gastos: {}, deudas: [], trm }).map((b) => ({ ...b, oldKey: undefined, delCapital: b.ref._delCapital })) : [];
+  return { base: [...filas, ...rentas], originalDe };
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNavigate, pasoInicial = null, subInicial = 1, onCambiarPaso = null, onConectar = null, borrador = null, onBorrador = null, soloLectura = false }) {
   const añoHoy = getMesActual().año;
@@ -509,7 +547,9 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   // con su año. Si quedó trabajo sin guardar se abre ese, sea del año que sea: no se pierde.
   const delAñoQueViene = (e) => (Number(e?.año) || añoHoy + 1) > añoHoy;
   const ultimoDelAñoQueViene = () => [...escenarios].reverse().find((e) => conTrabajo(e) && delAñoQueViene(e)) || null;
-  const [selId, setSelId] = useState(() => (borradorValido ? borradorValido.de : ultimoDelAñoQueViene()?.id || null));
+  // Una copia de trabajo idéntica a lo guardado (cambiar algo y deshacerlo) no es trabajo sin guardar: no decide cuál se abre.
+  const borradorConCambios = borradorValido && hayCambios(borradorValido.esc, escenarios.find((e) => e.id === borradorValido.de) || null) ? borradorValido : null;
+  const [selId, setSelId] = useState(() => (borradorConCambios ? borradorConCambios.de : ultimoDelAñoQueViene()?.id || null));
   const [mesFoco, setMesFoco] = useState(null); // null = mes típico
   // 4-nov-2026 (Santiago: "se ve atacada gráficamente, no hay jerarquía; todo
   // tiene la misma importancia y uno no sabe por dónde empezar"). La respuesta
@@ -659,26 +699,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const cfgVentas = useMemo(() => esc?.ventas || {}, [esc]);
   const conserva = useMemo(() => Object.keys(cfgVentas).filter((id) => cfgVentas[id] && (cfgVentas[id].vende || cfgVentas[id].noVende)), [cfgVentas]);
   const antes = useMemo(() => loDeAntes(user, año, (m) => aBase(m, user?.trm || 4200), { conserva }), [user, año, conserva]);
-  const originalDe = useMemo(() => new WeakMap(), [user, año]);
-  const base = useMemo(() => {
-    if (!antes.hay) return baseHoy;
-    const filas = baseHoy.map((b) => {
-      if (b.kind !== "deu") { const m = antes.seFue(b.ref); return m ? { ...b, antes: m } : b; }
-      const pagada = antes.deudaPagada.get(b.ref);
-      if (pagada) return { ...b, antes: pagada };
-      // La deuda de un activo que ya se vendió y que esa venta no alcanzó a pagar sigue con su cuota: se dice de qué era.
-      const suActivo = b.ref.la || b.ref.link, ido = suActivo != null && antes.idos.has(suActivo) ? antes.ventas.find((v) => v.activoId === suActivo) : null;
-      const b2 = ido ? { ...b, deActivoIdo: { activo: ido.nombre, tipo: ido.tipo, anio: ido.anio, mes: ido.mes, ...(ido.sinMes ? { sinMes: true } : {}) } } : b;
-      const abono = antes.abonado.get(b.ref) || 0;
-      if (!(abono > 0)) return b2;
-      const ref = { ...b.ref, mt: Math.max(0, (Number(b.ref.mt) || 0) - abono / (aBase(b.ref.moneda, user?.trm || 4200) || 1)) };
-      originalDe.set(ref, b.ref);
-      return { ...b2, ref, abonadoAntes: abono };
-    });
-    // Sin clave vieja (`oldKey` es la posición en la lista): la de estas rentas chocaría con la de tus propios ingresos.
-    const rentas = antes.rentas.length ? construirBase({ ingresos: antes.rentas, gastos: {}, deudas: [], trm: user?.trm }).map((b) => ({ ...b, oldKey: undefined, delCapital: b.ref._delCapital })) : [];
-    return [...filas, ...rentas];
-  }, [baseHoy, antes, user, originalDe]);
+  const { base, originalDe } = useMemo(() => baseConLoDeAntes(baseHoy, antes, user?.trm), [baseHoy, antes, user]);
   // Para decirlo en pantalla («Antes de AAAA»): de cada venta, los ingresos y los gastos que se van con ella, por nombre
   // (los que contaban: lo apagado del simulador ya no contaba).
   const antesVista = useMemo(() => {
@@ -687,6 +708,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
     return { ...antes, lista: antes.lista.map((e) => (e.activoId != null && !e.parte ? { ...e, ingresos: de(e.activoId, "ing"), gastos: de(e.activoId, "gas") } : e)) };
   }, [antes, base]);
   // Los activos con los que empieza el año del plan (sin los que se fueron, con las inversiones nuevas).
+  // (más abajo, `yaNoAplica`: lo que este escenario había cambiado o decidido y que ya no corre por lo que pasa antes.)
   const userPlan = useMemo(() => (antes.hay && antes.inv ? { ...user, inv: antes.inv } : user), [user, antes]);
   // Escenarios guardados con claves viejas (posición) → claves estables.
   const mapaViejo = useMemo(() => { const m = {}; base.forEach((b) => { if (b.oldKey) m[b.oldKey] = b.key; }); return m; }, [base]);
@@ -716,7 +738,26 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const incluidosSet = useMemo(() => new Set(base.filter(incluido).map((b) => b.key)), [base, esc]);
   // Invertirle a un activo que ya se vendió antes de este año no cuenta: ese capital vuelve a quedar por usar (lo mismo que
   // hace el año en curso con un activo que ya no está en Patrimonio).
-  const usosCapital = useMemo(() => { const l = esc?.usosCapital || []; return antes.hay ? l.filter((x) => !(x && x.tipo === "aporta" && x.activoId != null && antes.idos.has(x.activoId))) : l; }, [esc, antes]);
+  // Tampoco a una inversión creada con el capital de antes que en este escenario no existe (se quitó esa decisión, o el
+  // escenario conserva el activo cuya venta la pagaba): revisión independiente del PR 280, seguía sumando su renta.
+  const aporteSinActivo = useMemo(() => {
+    const delPlan = new Set((userPlan.inv || []).map((a) => String(a.id)));
+    return (x) => !!x && x.tipo === "aporta" && x.activoId != null && (antes.idos.has(x.activoId) || (String(x.activoId).startsWith("cap:") && !delPlan.has(String(x.activoId))));
+  }, [userPlan, antes]);
+  const usosCapital = useMemo(() => (esc?.usosCapital || []).filter((x) => !aporteSinActivo(x)), [esc, aporteSinActivo]);
+  // Lo que este escenario había cambiado o decidido y que ya no corre por lo que pasa antes del año: no se aplica en
+  // silencio, se dice (revisión independiente del PR 280). Sigue guardado: si eso cambia, vuelve a contar; y se puede quitar.
+  const filaDeAntes = useMemo(() => { const m = new Map(base.filter((b) => b.antes).map((b) => [b.key, b])); return (key) => m.get(key) || null; }, [base]);
+  /** Una decisión con el capital del escenario que hoy no cuenta por lo de antes: pagar una deuda que ya queda pagada, o invertirle a algo que ya no está. */
+  const usoSinEfectoPorAntes = (x) => !!x && ((x.tipo === "deuda" && !!x.ref && !!filaDeAntes(x.ref)) || aporteSinActivo(x));
+  const yaNoAplica = useMemo(() => {
+    const porCambios = cambios.filter((c) => c.tipo !== "continua" && c.tipo !== "nuevo" && c.ref && filaDeAntes(c.ref))
+      .map((c) => { const b = filaDeAntes(c.ref); return { clase: "cambio", id: c.id, tipo: "cambio", nombre: b.nombre, causa: b.kind === "deu" ? "pagada" : "vendido", activo: b.antes.activo }; });
+    const porCapital = (esc?.usosCapital || []).filter(usoSinEfectoPorAntes).map((x) => (x.tipo === "deuda"
+      ? { clase: "uso", id: x.id, tipo: "paga", nombre: x.nombre || filaDeAntes(x.ref).nombre, monto: Number(x.monto) || 0, causa: "pagada" }
+      : { clase: "uso", id: x.id, tipo: "aporta", nombre: x.nombre || "", monto: Number(x.monto) || 0, causa: antes.idos.has(x.activoId) ? "vendido" : "noExiste" }));
+    return [...porCambios, ...porCapital];
+  }, [filaDeAntes, cambios, esc, aporteSinActivo, antes]);
   // El saldo de cada deuda es el de hoy en tus datos (no el del día en que guardaste la decisión de pagarla).
   // Una deuda que ya quedó pagada antes de este año no tiene saldo: volver a pagarla en el escenario no cuenta.
   const saldosHoy = useMemo(() => Object.fromEntries(base.filter((b) => b.kind === "deu" && !b.antes).map((b) => [b.key, (Number(b.ref?.mt) || 0) * aBase(b.ref?.moneda, user?.trm || 4200)])), [base, user]);
@@ -739,7 +780,11 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   const ponNuevo = (c, id) => actualizar({ cambios: id ? cambios.map((x) => (x.id === id ? { ...c, id } : x)) : [...cambios, { id: uid(), ...c }] });
   const ponVenta = (id, patch) => actualizar({ ventas: { ...cfgVentas, [id]: { ...(cfgVentas[id] || {}), ...patch } }, cambios });
   // Las decisiones con el capital quedan juntas en el escenario; las que venían dentro de una venta pasan aquí.
-  const ponUsos = (lista) => actualizar({ usosCapital: lista, ventas: ventasSinUsos(cfgVentas), cambios });
+  // Las decisiones que hoy no cuentan por lo que pasa antes del año no están en la lista que devuelve la pantalla: se
+  // conservan (guardar una cosa no borra lo que la pantalla no muestra). Se van solo si la persona las quita (`olvidar`).
+  const ponUsos = (lista) => actualizar({ usosCapital: [...lista, ...(esc?.usosCapital || []).filter((x) => usoSinEfectoPorAntes(x) && !lista.some((y) => y.id === x.id))], ventas: ventasSinUsos(cfgVentas), cambios });
+  /** Quitar del escenario algo que ya no aplica por lo de antes (un cambio o una decisión con el capital). */
+  const olvidar = (x) => (x.clase === "cambio" ? actualizar({ cambios: cambios.filter((c) => c.id !== x.id) }) : actualizar({ usosCapital: (esc?.usosCapital || []).filter((y) => y.id !== x.id), cambios }));
   /** Cómo quedaría un renglón en el año con un cambio (para mostrarlo antes de guardar). */
   const previa = (key, cambio) => { const b = base.find((x) => x.key === key); if (!b) return null; const r = aplicarCambios([b], cambio ? [{ ...cambio, ref: key }] : [], año, new Set([key])); return r[0] ? r[0].meses : null; };
 
@@ -761,8 +806,15 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   // 11-oct-2026 (Santiago: "de dónde me gasto yo hoy 115M, no me da"). "Hoy"
   // usaba la proyección a 12 meses completos: las pensiones que en 2026 corren
   // oct–dic contaban como todo el año. Ahora es 2026 tal como fue.
-  const filasHoy = useMemo(() => [...baseLeida.filter((b) => !b.vig?.apagado).map((b) => ({ ...b, meses: b.porMesReal(añoHoy), origen: "hoy" })), ...deudasPagadasHoy(user, añoHoy)], [baseLeida, añoHoy, user]);
-  const impHoy = useMemo(() => impuestoAnual(usuarioFuturo(user, filasHoy)), [user, filasHoy]);
+  const filasHoySinExtras = useMemo(() => [...baseLeida.filter((b) => !b.vig?.apagado).map((b) => ({ ...b, meses: b.porMesReal(añoHoy), origen: "hoy" })), ...deudasPagadasHoy(user, añoHoy)], [baseLeida, añoHoy, user]);
+  // Con los gastos extraordinarios del año en su mes (revisión independiente del PR 280: «Resultado» los contaba y «Hoy» no).
+  // El impuesto de hoy se sigue estimando sin ellos, como antes: un gasto extraordinario no cambia lo que se declara.
+  const filasHoy = useMemo(() => filasHoySinExtras.map((f) => {
+    if (!f.extrasReal) return f;
+    const x = f.extrasReal(añoHoy), total = x.reduce((a, v) => a + v, 0);
+    return total > 0.5 ? { ...f, meses: f.meses.map((v, i) => v + x[i]), extrasDelAño: total } : f;
+  }), [filasHoySinExtras, añoHoy]);
+  const impHoy = useMemo(() => impuestoAnual(usuarioFuturo(user, filasHoySinExtras)), [user, filasHoySinExtras]);
   // Renta que se paga de un golpe: en el año simulado, la de año−1 (Calculadora de declaración);
   // hoy, la de la declaración del año pasado. Por titular (persona natural y sociedades).
   // EE. UU. (3-nov-2026): lo que no retiene la nómina se paga en 4 pagos estimados
@@ -931,7 +983,9 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
   // la misma cuenta que usa el paso por dentro: el número de arriba y el del filtro del paso 3 son el mismo.
   const { deActivos: nCambios1, propios: nCambios, nuevos: nNuevos } = cuentaCambios(filas, clavesDeActivo, cambios);
   // Todo lo que este escenario mueve frente a tu vida de hoy: cambios, cosas nuevas, ventas y decisiones con el capital.
-  const nAjustes = cambios.filter((c) => c.tipo !== "continua").length + ventas.length + usos.length;
+  // Un cambio sobre un renglón que ya no está (era de un activo que se vende antes) no aplica: no se cuenta (los pasos tampoco lo cuentan).
+  const clavesDeAntes = useMemo(() => new Set(base.filter((b) => b.antes).map((b) => b.key)), [base]);
+  const nAjustes = cambios.filter((c) => c.tipo !== "continua" && !(c.ref && clavesDeAntes.has(c.ref))).length + ventas.length + usos.length;
   const txtCambios3 = [nCambios ? tx(`${nCambios} ${nCambios === 1 ? "cambio" : "cambios"}`, `${nCambios} ${nCambios === 1 ? "change" : "changes"}`) : null,
     nNuevos ? tx(`${nNuevos} ${nNuevos === 1 ? "cosa nueva" : "cosas nuevas"}`, `${nNuevos} new`) : null].filter(Boolean).join(" · ") || tx("Sin cambios", "No changes");
   // Cambios guardados que ya no coinciden con tus datos: se avisan en el paso donde vive el renglón.
@@ -1229,7 +1283,8 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
                 : f.origen === "venta" ? tx("nuevo: lo inviertes con tu capital", "new: invested with your capital")
                 : f.vendido ? tx(`vendes ${f.vendido.nombre}`, `you sell ${f.vendido.nombre}`)
                 : f.cambio ? (f.cambio.tipo === "cambia" ? tx("lo cambiaste", "you changed it") : f.cambio.tipo === "meses" ? tx("solo unos meses", "only some months") : f.cambio.tipo === "termina" ? tx("termina", "ends") : f.cambio.tipo === "unPago" ? tx("un solo pago en el año", "one payment a year") : "")
-                : (mesesHoy > 0 && mesesHoy < 12 && b > a ? tx(`en ${añoHoy} solo contó ${mesesHoy} ${mesesHoy === 1 ? "mes" : "meses"}; en ${año} cuenta todo el año`, `in ${añoHoy} it only counted ${mesesHoy} ${mesesHoy === 1 ? "month" : "months"}; in ${año} it counts all year`) : "");
+                : (mesesHoy > 0 && mesesHoy < 12 && b > a ? tx(`en ${añoHoy} solo contó ${mesesHoy} ${mesesHoy === 1 ? "mes" : "meses"}; en ${año} cuenta todo el año`, `in ${añoHoy} it only counted ${mesesHoy} ${mesesHoy === 1 ? "month" : "months"}; in ${año} it counts all year`)
+                  : h && h.extrasDelAño > 0 && b < a ? tx(`en ${añoHoy} incluye ${fm(h.extrasDelAño)} de gastos extraordinarios, que no se repiten`, `${añoHoy} includes ${fm(h.extrasDelAño)} of one-off expenses that don't repeat`) : "");
               return { nombre: f.nombre, kind: f.kind, a, b, d: b - a, motivo, nuevo: f.origen === "nuevo" || f.origen === "venta" };
             });
             // 1-ene-2027: lo que hoy cuenta y en el plan ya no está porque su activo se vende ANTES de ese año (lib/inicioDelAnio.js)
@@ -1563,7 +1618,7 @@ export default function SimuladorFuturo({ user, escenarios = [], onUpdate, onNav
             onInterruptor={setActivo} onCambio={ponCambio} onNuevo={ponNuevo} onQuitarCambio={quitarCambio} onVenta={ponVenta} onUsos={ponUsos}
             // Una deuda con el saldo ya abonado es una copia para leer: lo que se conecta es el renglón de verdad.
             onConectar={onConectar ? (kind, ref, ...resto) => onConectar(kind, originalDe.get(ref) || ref, ...resto) : null}
-            antes={antesVista} añoHoy={añoHoy} onNavigate={onNavigate}
+            antes={antesVista} yaNoAplica={yaNoAplica} onOlvidar={olvidar} añoHoy={añoHoy} onNavigate={onNavigate}
             impuestosResumen={impuestosResumen}
             impuestos={<GrupoImpuestos sinEncabezado pago={pagoFut} año={año} porMes={porMes} onNavigate={onNavigate} onVerMes={(m) => { setMesFoco(m); irAPaso(4); }} />} />
         )}

@@ -12,7 +12,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { loDeAntes, idDeInversionNueva } from "../../src/lib/inicioDelAnio.js";
 import { paraLeerElAnio } from "../../src/lib/lecturaDelAnio.js";
 import { sugerirActivo } from "../../src/lib/sugerenciaActivo.js";
-import SimuladorFuturo, { construirBase, aplicarCambios, usuarioFuturo, impuestoAnual } from "../../src/components/SimuladorFuturo.jsx";
+import SimuladorFuturo, { construirBase, aplicarCambios, usuarioFuturo, impuestoAnual, baseConLoDeAntes } from "../../src/components/SimuladorFuturo.jsx";
+import { parcheNoVender, activosConectables } from "../../src/components/AjustaAnio.jsx";
+import { gastoDelMes, cuotaDeudaDelMes } from "../../src/lib/flujoMes.js";
+import { montoDelMes } from "../../src/lib/flowHelpers.js";
+import { extrasIngresoDelMes } from "../../src/lib/ingresosExtra.js";
 
 afterEach(() => { vi.setSystemTime(new Date("2027-01-15T12:00:00")); });
 
@@ -161,6 +165,32 @@ describe("loDeAntes: con qué empieza un año, según lo escrito en Mi dinero", 
     expect(loDeAntes(u, 2028, fx).inv.find((x) => x.id === "usd").va).toBe(110_000); // 40.000.000 ÷ 4.000
   });
 
+  it("lo invertido en un activo sube su valor y también su costo: al venderlo no es ganancia", () => {
+    const u = cuenta();
+    const lote = loDeAntes(u, 2028, fx).inv.find((x) => x.id === "lote");
+    expect(lote).toMatchObject({ va: 500 * M, vc: 400 * M }); // costo de 300 + 100 invertidos
+    // Con costo fiscal escrito, sube ese (es el que manda al estimar el impuesto por vender).
+    const conFiscal = loDeAntes(conActivo(u, "lote", { costoFiscal: 350 * M }), 2028, fx).inv.find((x) => x.id === "lote");
+    expect(conFiscal).toMatchObject({ vc: 400 * M, costoFiscal: 450 * M });
+    // Sin costo escrito no se inventa uno.
+    const sinCosto = loDeAntes(conActivo(u, "lote", { vc: 0 }), 2028, fx).inv.find((x) => x.id === "lote");
+    expect(sinCosto.vc).toBe(0);
+    expect(sinCosto.costoFiscal).toBeUndefined();
+  });
+
+  it("dice el impuesto estimado por lo vendido el año anterior (se paga en el año del plan), con la cuenta de «Resultado»", () => {
+    const u = cuenta();
+    // Casa: se vende en 1.237 y costó 900 → ganancia 337 × 15 %.
+    expect(loDeAntes(u, 2028, fx).impuestoPorVender).toEqual({ anio: 2027, total: 50.55 * M, sinCosto: [] });
+    expect(loDeAntes(u, 2029, fx).impuestoPorVender).toBeNull(); // el de 2027 ya se pagó en 2028
+    const sinCosto = conActivo(u, "casa", { vc: 0 });
+    expect(loDeAntes(sinCosto, 2028, fx).impuestoPorVender).toEqual({ anio: 2027, total: 0, sinCosto: ["Casa de prueba"] });
+    // Lo que vence o es efectivo no paga ganancia ocasional.
+    const soloCdt = cuenta({ usosCapital: undefined });
+    soloCdt.inv = [...soloCdt.inv.filter((x) => x.id !== "casa"), { id: "cdt", n: "CDT de prueba", tp: "CDT", va: 200 * M, vc: 180 * M, venceAnio: 2027, venceMes: 11 }];
+    expect(loDeAntes(soloCdt, 2028, fx).impuestoPorVender).toBeNull();
+  });
+
   it("lo que le inviertes a un activo que después vendes (antes de ese año) no deja renta ni valor", () => {
     const u = cuenta();
     u.inv = u.inv.map((x) => (x.id === "lote" ? { ...x, ventaAnio: 2027, ventaMes: 11 } : x));
@@ -209,19 +239,57 @@ describe("el escenario decide: lo que ya dijo de un activo gana sobre la venta a
     expect(a.sinCapital.map((e) => [e.tipo, e.nombre, e.monto])).toEqual([["paga", "Credito local", 300 * M], ["aporta", "Lote de prueba", 100 * M], ["invierte", "Fondo de prueba", 350 * M]]);
   });
 
-  it("con otra venta ese año, lo decidido sigue contando (y se dice si pasa de lo que llega); el activo conservado es el mismo objeto de Patrimonio", () => {
+  it("con otra venta ese año: si lo decidido ya no alcanza con lo que queda, en el escenario no cuenta ninguna decisión de ese año", () => {
+    // Sin la casa (800 libres) solo llega el CDT (200 en febrero); lo decidido suma 750. No se adivina qué se haría: nada cuenta.
     const u = cuenta();
     u.inv = [...u.inv, { id: "cdt", n: "CDT de prueba", tp: "CDT", va: 200 * M, vc: 200 * M, venceAnio: 2027, venceMes: 2 }];
     const a = loDeAntes(u, 2028, fx, { conserva: ["casa"] });
     expect(a.hay).toBe(true);
     expect([...a.idos]).toEqual(["cdt"]);
-    expect(a.inv.find((x) => x.id === "casa")).toBe(u.inv[0]); // con su venta escrita: la pantalla la dice
-    expect(a.deudaPagada.has(u.deudas[0])).toBe(false); // la hipoteca sigue: la casa no se vende
-    expect(a.deudaPagada.get(u.deudas[2])).toMatchObject({ conCapital: true });
-    expect(a.sinCapital).toEqual([]);
-    expect(a.porUsarDe).toEqual([]);
-    expect(a.faltaDe).toEqual([{ anio: 2027, monto: 550 * M }]); // 200 del CDT − 750 decididos
+    expect(a.inv.find((x) => x.id === "casa")).toBe(u.inv[0]); // el mismo objeto de Patrimonio, con su venta escrita: la pantalla la dice
+    expect(a.deudaPagada.size).toBe(0); // ni la hipoteca (la casa no se vende) ni el crédito del local (no hay con qué)
+    expect(a.inv.some((x) => String(x.id).startsWith("cap:"))).toBe(false); // el fondo no existe en este escenario
+    expect(a.inv.find((x) => x.id === "lote").va).toBe(400 * M);
+    expect(a.rentas).toEqual([]);
+    expect(a.sinCapital.map((e) => e.nombre)).toEqual(["Credito local", "Lote de prueba", "Fondo de prueba"]);
+    expect(a.porUsarDe).toEqual([{ anio: 2027, monto: 200 * M, enEscenario: true }]); // lo del CDT queda sin usar en este escenario
+    expect(a.faltaDe).toEqual([]); // nunca un plan que gasta lo que no llega
     expect(a.conservados.map((v) => v.activoId)).toEqual(["casa"]);
+  });
+
+  it("con otra venta ese año: si lo decidido todavía alcanza, sigue contando (desde que llega esa plata)", () => {
+    const u = cuenta();
+    u.inv = [...u.inv, { id: "cdt", n: "CDT de prueba", tp: "CDT", va: 200 * M, vc: 200 * M, venceAnio: 2027, venceMes: 8 }];
+    u.usosCapital[2027] = [{ id: "u_3", tipo: "aporta", nombre: "Lote de prueba", activoId: "lote", monto: 100 * M, mes: 6, renta: 0 }];
+    const a = loDeAntes(u, 2028, fx, { conserva: ["casa"] });
+    expect(a.sinCapital).toEqual([]);
+    expect(a.inv.find((x) => x.id === "lote").va).toBe(500 * M);
+    // Estaba escrito para junio; sin la casa, la plata llega en agosto (la misma regla de «Resultado»: nunca antes de la primera venta).
+    expect(a.lista.find((e) => e.tipo === "aporta")).toMatchObject({ nombre: "Lote de prueba", monto: 100 * M, anio: 2027, mes: 8 });
+    expect(a.porUsarDe).toEqual([{ anio: 2027, monto: 100 * M, enEscenario: true }]); // ese año se cuenta distinto de Mi dinero
+  });
+
+  it("lo que el propio usuario decidió de más en Mi dinero (sin conservar nada) se sigue contando y se dice", () => {
+    const u = conActivo(cuenta(), "casa", { ventaPrecio: 1000 * M }); // quedan 563 libres; lo decidido suma 750
+    const a = loDeAntes(u, 2028, fx);
+    expect(a.deudaPagada.get(u.deudas[2])).toMatchObject({ conCapital: true });
+    expect(a.faltaDe).toEqual([{ anio: 2027, monto: 187 * M }]);
+    expect(a.porUsarDe).toEqual([]);
+  });
+
+  it("usar en el escenario más de una cuenta de la que ya se usó una parte NO deshace lo de antes: se suma", () => {
+    // Revisión independiente del PR 280. Una cuenta de 200 de la que en junio de 2027 se usan 50 para pagar el carro.
+    const u = cuenta({ usosCapital: { 2027: [{ id: "p", tipo: "deuda", ref: "id:car", nombre: "Credito carro", monto: 40 * M, saldo: 40 * M, mes: 6, todo: true }] } });
+    u.inv = [...u.inv.filter((x) => x.id !== "casa"), { id: "aho", n: "Cuenta de ahorros", tp: "Efectivo", va: 200 * M, ventaAnio: 2027, ventaMes: 6, ventaPrecio: 50 * M }];
+    const sin = loDeAntes(u, 2028, fx), con = loDeAntes(u, 2028, fx, { conserva: ["aho"] }); // el escenario «vende» (usa) la cuenta en 2028
+    expect(con.conservados).toEqual([]);
+    expect(con.inv.find((x) => x.id === "aho").va).toBe(150 * M);
+    expect(con.deudaPagada.get(u.deudas[1])).toMatchObject({ conCapital: true }); // el carro sigue pagado
+    expect(con.sinCapital).toEqual([]);
+    expect(con.lista).toEqual(sin.lista);
+    // Usarla TODA antes sí la saca del plan: ahí el escenario sí puede decidir otra cosa.
+    const toda = conActivo(u, "aho", { ventaPrecio: 200 * M });
+    expect(loDeAntes(toda, 2028, fx, { conserva: ["aho"] }).conservados.map((v) => v.activoId)).toEqual(["aho"]);
   });
 
   it("no cambia nada si el activo no tiene una venta de antes (la del año del plan la maneja el plan, como siempre)", () => {
@@ -318,7 +386,9 @@ describe("el plan empieza como termina el año anterior", () => {
     expect(a).toContain("Pagas Credito local con tu capital en marzo de 2027. En 2028 ya no tiene cuota.");
     expect(a).toContain("Le inviertes $100.000.000 a Lote de prueba en junio de 2027.");
     expect(a).toContain("Creas la inversión Fondo de prueba con $350.000.000 en octubre de 2027. En 2028 te paga $3.500.000 al mes.");
-    expect(a).toContain("Te quedan $50.000.000 de ese capital sin decidir: todavía no cuentan en 2028.");
+    expect(a).toContain("Te quedan $50.000.000 del capital de 2027 sin decidir: todavía no cuentan en 2028. Se decide en «Resultado 2027».");
+    // El impuesto por vender la casa en 2027 se paga en 2028 y el plan no lo trae en sus cuentas: se dice.
+    expect(a).toContain("Por lo que vendes en 2027 pagarías cerca de $50.550.000 de impuesto (ganancia ocasional) en 2028. No está en las cuentas de este plan. Es un estimado; valídalo con tu contador.");
     expect(a).toContain("Ir a Patrimonio");
     expect(a).toContain("Ir a Resultado 2027");
     const l = sinEtiquetas(activos(html));
@@ -358,17 +428,46 @@ describe("el plan empieza como termina el año anterior", () => {
     expect(html).toContain("Cuotas del año $18.000.000");
   });
 
-  it("«Hoy» es el año en curso como lo lee «Resultado»: con lo que vendes este año desde su mes", () => {
+  // Las cuentas de «Resultado» del año (las mismas funciones que usa FlujoAnual.jsx: lib/flujoMes.js), sobre la lectura del año.
+  const resultadoDelAño = (u, año) => {
+    const l = paraLeerElAnio(u, año), trm = u.trm, meses = Array.from({ length: 12 }, (_, i) => i + 1), suma = (f) => meses.reduce((t, m) => t + f(m), 0);
+    return {
+      ingresos: suma((m) => (l.ingresos || []).reduce((t, i) => (i.sim === false ? t : t + montoDelMes({ ...i, mensual: (Number(i.mensual) || 0) * (i.moneda === "USD" ? trm : 1) }, año, m) + extrasIngresoDelMes(i, año, m, trm)), 0)),
+      gastos: suma((m) => Object.values(l.gastos || {}).flat().reduce((t, g) => (g.sim === false ? t : t + gastoDelMes(g, año, m, trm)), 0)),
+      cuotas: suma((m) => (l.deudas || []).reduce((t, d) => (d.sim === false || !(Number(d.mt) > 0) ? t : t + cuotaDeudaDelMes(d, d.pago || d.pg || 0, año, m, trm)), 0)),
+    };
+  };
+  const plata = (v) => "$" + Math.round(v).toLocaleString("es-CO");
+  const hoyEnPantalla = (html, rotulo) => { const m = html.match(new RegExp(`${rotulo} \\$[\\d.]+ [^ ]+ vs hoy \\((\\$[\\d.]+)\\)`)); return m ? m[1] : null; };
+
+  it("«Hoy» dice lo mismo que «Resultado» del año en curso: con lo que vendes este año desde su mes", () => {
     const u = cuenta(), html = sinEtiquetas(pinta({ user: u, escenarios: [], pasoInicial: "resultado" }));
+    const r = resultadoDelAño(u, 2027);
     // 2027: salario 180 + arriendo del apartamento 48 + fondo 3,5 × 3 (oct–dic); el arriendo de la casa no cuenta (se vende en enero).
-    expect(html).toContain("vs hoy ($238.500.000)");
+    expect(r.ingresos).toBe(238.5 * M);
     // Cuotas de 2027: carro 18 + local 4 × 2 (ene y feb: se paga en marzo); la hipoteca la paga la venta en enero.
-    expect(html).toContain("vs hoy ($26.000.000)");
-    // Lo mismo que da la lectura del año en curso.
-    const leido = construirBase(paraLeerElAnio(u, 2027));
-    const suma = (kind) => leido.filter((b) => b.kind === kind).reduce((t, b) => t + b.porMesReal(2027).reduce((a, v) => a + v, 0), 0);
-    expect(suma("ing")).toBe(238.5 * M);
-    expect(suma("deu")).toBe(26 * M);
+    expect(r.cuotas).toBe(26 * M);
+    expect(hoyEnPantalla(html, "Ingresos del año")).toBe(plata(r.ingresos));
+    expect(hoyEnPantalla(html, "Cuotas del año")).toBe(plata(r.cuotas));
+    expect(html).toContain("Gastos del año $108.000.000 igual que hoy"); // la casa se vende en enero: sus gastos no cuentan ni hoy ni en 2028
+    expect(r.gastos).toBe(108 * M);
+  });
+
+  it("«Hoy» también lleva los gastos extraordinarios del año, como «Resultado»; el plan del año que viene no los repite", () => {
+    // Revisión independiente del PR 280: «Resultado» contaba el gasto extraordinario y «Hoy» no.
+    const u = cuenta();
+    u.gastos.Hogar[0] = { ...u.gastos.Hogar[0], extras: [{ id: "x1", año: 2027, mes: 2, monto: 5 * M, pago: "contado" }] };
+    const html = sinEtiquetas(pinta({ user: u, escenarios: [], pasoInicial: "resultado" }));
+    const r = resultadoDelAño(u, 2027);
+    expect(r.gastos).toBe(113 * M);
+    expect(hoyEnPantalla(html, "Gastos del año")).toBe("$113.000.000");
+    expect(html).toContain("Gastos del año $108.000.000"); // 2028 no repite el extraordinario
+    expect(html).toContain("en 2027 incluye $5.000.000 de gastos extraordinarios, que no se repiten");
+    // El impuesto de hoy no cambia por un gasto extraordinario (se estima igual que antes).
+    const sin = sinEtiquetas(pinta({ user: cuenta(), escenarios: [], pasoInicial: "resultado" }));
+    const declaracion = (t) => (t.match(/Hoy: (\$[\d.]+ de retención \+ \$[\d.]+ de declaraciones)/) || [])[1];
+    expect(declaracion(html)).toBeTruthy();
+    expect(declaracion(html)).toBe(declaracion(sin));
   });
 
   it("«¿Por qué cambia frente a hoy?» dice lo que se va con un activo que vendes antes", () => {
@@ -468,7 +567,7 @@ describe("en la pantalla: el escenario puede no hacer la venta que Patrimonio ti
     expect(a).toContain("En este escenario decidiste algo distinto de lo que dice Patrimonio:");
     expect(a).toContain("En Patrimonio dice que vendes Casa de prueba en enero de 2027. En este escenario lo vendes en marzo de 2028.");
     expect(a).toContain("Volver a lo que dice Patrimonio");
-    expect(a).toContain("Sin esa venta no está su capital, así que en este escenario tampoco cuenta lo que decides con él: pagar Credito local, invertirle $100.000.000 a Lote de prueba y crear la inversión Fondo de prueba.");
+    expect(a).toContain("Sin esa venta ya no alcanza el capital de ese año, así que en este escenario no cuenta lo que decides con él: pagar Credito local, invertirle $100.000.000 a Lote de prueba y crear la inversión Fondo de prueba.");
     expect(a).not.toContain("Vendes Casa de prueba en enero de 2027.");
   });
 
@@ -489,6 +588,162 @@ describe("en la pantalla: el escenario puede no hacer la venta que Patrimonio ti
     expect(sinEtiquetas(activos(html))).not.toContain("Casa de prueba");
     expect(antesDe(html)).not.toContain('data-testid="distinto-de-patrimonio"');
     expect(sinEtiquetas(antesDe(html))).toContain("Vendes Casa de prueba en enero de 2027.");
+  });
+});
+
+describe("la base del plan con lo de antes (baseConLoDeAntes)", () => {
+  const armar = (u, opciones) => { const antes = loDeAntes(u, 2028, fx, opciones); return { antes, ...baseConLoDeAntes(construirBase(u), antes, u.trm) }; };
+  const fila = (base, nombre) => base.find((b) => b.nombre === nombre);
+
+  it("sin nada de antes devuelve la misma base de Mi dinero", () => {
+    const u = cuenta({ usosCapital: undefined });
+    u.inv = u.inv.map((a) => ({ ...a, ventaAnio: undefined, ventaMes: undefined }));
+    const b0 = construirBase(u);
+    expect(baseConLoDeAntes(b0, loDeAntes(u, 2028, fx), u.trm).base).toBe(b0);
+  });
+
+  it("marca lo que ya no cuenta (no se borra de la lista: las claves de los demás no se corren) y agrega la renta del capital", () => {
+    const u = cuenta(), { base } = armar(u), b0 = construirBase(u);
+    expect(base.slice(0, b0.length).map((b) => b.key)).toEqual(b0.map((b) => b.key));
+    expect(fila(base, "Arriendo casa").antes).toMatchObject({ activo: "Casa de prueba", anio: 2027, mes: 1 });
+    expect(fila(base, "Administracion casa").antes).toBeTruthy();
+    expect(fila(base, "Hipoteca casa").antes).toMatchObject({ paga: true });
+    expect(fila(base, "Credito local").antes).toMatchObject({ conCapital: true });
+    ["Salario", "Arriendo apartamento", "Mercado", "Credito carro"].forEach((n) => expect(fila(base, n).antes).toBeUndefined());
+    const renta = base[base.length - 1];
+    expect(renta).toMatchObject({ key: "ing:id:cap:u_2", kind: "ing", nombre: "Fondo de prueba", delCapital: { usoId: "u_2", anio: 2027 } });
+    expect(renta.oldKey).toBeUndefined(); // sin clave por posición: «ing_0» es la del primer ingreso de la persona
+    expect(renta.porMes(2028)).toEqual(Array(12).fill(3.5 * M));
+  });
+
+  it("una deuda abonada con el capital va en una copia con el saldo bajado; el renglón de Mi dinero no se toca y se puede recuperar", () => {
+    const u = cuenta();
+    u.usosCapital[2027][0] = { ...u.usosCapital[2027][0], monto: 100 * M }; // abona 100 de los 300 del crédito del local
+    const { base, originalDe } = armar(u), f = fila(base, "Credito local");
+    expect(f.antes).toBeUndefined();
+    expect(f.abonadoAntes).toBe(100 * M);
+    expect(f.ref.mt).toBe(200 * M);
+    expect(f.ref).not.toBe(u.deudas[2]);
+    expect(u.deudas[2].mt).toBe(300 * M); // Mi dinero, intacto
+    expect(originalDe.get(f.ref)).toBe(u.deudas[2]); // lo que se conecta a un activo es el renglón de verdad
+    expect(originalDe.get(fila(base, "Credito carro").ref)).toBeUndefined(); // lo demás ya es el de verdad
+    // En dólares, el abono (en pesos) baja el saldo en su moneda.
+    const usd = cuenta();
+    usd.deudas = [...usd.deudas, { id: "ext", n: "Credito exterior", mt: 50_000, pg: 500, moneda: "USD", owner: "own_1" }];
+    usd.usosCapital[2027] = [{ id: "a", tipo: "deuda", ref: "id:ext", nombre: "Credito exterior", monto: 40 * M, saldo: 200 * M, mes: 5 }];
+    expect(fila(armar(usd).base, "Credito exterior").ref.mt).toBe(40_000); // 40.000.000 ÷ 4.000 = 10.000 dólares menos
+  });
+
+  it("la deuda de un activo ya vendido que la venta no alcanzó a pagar sigue, y dice de qué activo era", () => {
+    const u = conActivo(cuenta({ usosCapital: undefined }), "casa", { ventaPrecio: 400 * M });
+    const { base } = armar(u), f = fila(base, "Hipoteca casa");
+    expect(f.antes).toBeUndefined();
+    expect(f.deActivoIdo).toEqual({ activo: "Casa de prueba", tipo: "vende", anio: 2027, mes: 1 });
+    expect(fila(base, "Credito carro").deActivoIdo).toBeUndefined();
+  });
+});
+
+describe("reglas de la pantalla que son funciones puras", () => {
+  it("«No venderlo»: si Patrimonio lo vende (en el año del plan, o antes y el escenario lo conserva) queda conservado; si no, solo se quita", () => {
+    expect(parcheNoVender({ enPatrimonio: true })).toEqual({ vende: false, noVende: true });
+    expect(parcheNoVender({ enPatrimonio: false })).toEqual({ vende: false });
+    expect(parcheNoVender({ enPatrimonio: false }, true)).toEqual({ vende: false, noVende: true }); // se vendía antes: que no desaparezca
+  });
+
+  it("solo se puede conectar un renglón a un activo de Patrimonio, no a una inversión creada con el capital", () => {
+    const antes = loDeAntes(cuenta(), 2028, fx);
+    const activosAnio = antes.inv.map((a) => ({ id: a.id, nombre: a.n }));
+    expect(activosAnio.map((a) => a.id)).toEqual(["apto", "lote", "cap:u_2"]);
+    expect(activosConectables(activosAnio, antes).map((a) => a.id)).toEqual(["apto", "lote"]); // al lote se le invirtió, pero sí es de Patrimonio
+    expect(activosConectables(activosAnio, null)).toEqual(activosAnio);
+  });
+});
+
+describe("más casos de la pantalla (revisión independiente)", () => {
+  const pasos = (html) => sinEtiquetas(tramo(html, 'aria-label="Pasos"', "Paso 1 de 4"));
+
+  it("vender en el plan un activo cuya deuda se abonó antes con el capital: la venta paga lo que queda", () => {
+    const u = cuenta();
+    u.deudas = [...u.deudas, { id: "hap", n: "Hipoteca apartamento", mt: 100 * M, pg: 1 * M, la: "apto", owner: "own_1" }];
+    u.usosCapital[2027] = [{ id: "a", tipo: "deuda", ref: "id:hap", nombre: "Hipoteca apartamento", monto: 40 * M, saldo: 100 * M, mes: 5 }];
+    const esc = { id: "g", nombre: "Mi 2028", año: 2028, cambios: [], ventas: { apto: { vende: true, noVende: false, mes: 2, precio: 1200 * M } }, actualizado: "2027-01-10T12:00:00.000Z" };
+    expect(pasos(pinta({ user: u, escenarios: [esc] }))).toContain("$1.140.000.000 por usar"); // 1.200 − (100 − 40)
+  });
+
+  it("el capital que baja la deuda cada mes no cuenta las deudas que ya quedan pagadas antes", () => {
+    const capital = (user) => (sinEtiquetas(pinta({ user, escenarios: [], pasoInicial: "resultado" })).match(/Capital que baja la deuda: (\$[\d.]+)\/mes/) || [])[1];
+    const soloCarro = cuenta({ usosCapital: undefined });
+    soloCarro.inv = soloCarro.inv.map((a) => ({ ...a, ventaAnio: undefined, ventaMes: undefined }));
+    soloCarro.deudas = soloCarro.deudas.filter((d) => d.id === "car");
+    expect(capital(cuenta())).toBeTruthy();
+    expect(capital(cuenta())).toBe(capital(soloCarro)); // la hipoteca y el crédito del local ya están pagados al empezar 2028
+  });
+
+  it("una copia de trabajo igual a lo guardado no decide cuál escenario se abre", () => {
+    const user = cuenta({ usosCapital: undefined }), viejo = conTrabajo(2027), nuevo = conTrabajo(2028);
+    const html = pinta({ user, escenarios: [viejo, nuevo], borrador: { de: viejo.id, esc: { ...viejo } } });
+    expect(html).toContain("Ajusta 2028");
+    expect(barra(html)).toContain("«Mi 2028» está guardado.");
+    // Con un cambio de verdad, sí se abre (no se pierde).
+    const conCambio = pinta({ user, escenarios: [viejo, nuevo], borrador: { de: viejo.id, esc: { ...viejo, descripcion: "cambié algo" } } });
+    expect(conCambio).toContain("Ajusta 2027");
+  });
+
+  it("un plan de dos años adelante: el capital de una venta del año que viene todavía no se puede decidir, y lo dice sin mandar a «Resultado» de hoy", () => {
+    const u = conActivo(cuenta({ usosCapital: undefined }), "casa", { ventaAnio: 2028, ventaMes: 3 });
+    const a = sinEtiquetas(antesDe(pinta({ user: u, escenarios: [{ ...conTrabajo(2029), cambios: [{ id: "c", tipo: "nuevo", kind: "gas", nombre: "Gasto de prueba", monto: 1 * M }] }] })));
+    expect(a).toContain("Antes de 2029");
+    expect(a).toContain("Vendes Casa de prueba en marzo de 2028.");
+    expect(a).toContain("De lo que vendes en 2028 te quedan $800.000.000 que todavía no se pueden decidir: eso se decide en «Resultado 2028», cuando empiece ese año. No cuentan en 2029.");
+    expect(a).not.toContain("sin decidir: todavía no cuentan");
+  });
+
+  it("el capital sin decidir de un año que ya pasó no se ofrece; lo que pasó se dice en pasado", () => {
+    vi.setSystemTime(new Date("2028-01-02T15:00:00"));
+    const a = sinEtiquetas(antesDe(pinta({ user: cuenta(), escenarios: [] })));
+    expect(a).toContain("Antes de 2029");
+    expect(a).toContain("Vendiste Casa de prueba en enero de 2027.");
+    expect(a).toContain("Pagaste Credito local con tu capital en marzo de 2027.");
+    expect(a).not.toContain("sin decidir");
+    expect(a).not.toContain("ganancia ocasional"); // el impuesto por lo vendido en 2027 se pagó en 2028, no en 2029
+  });
+
+  it("lo que el escenario había cambiado o decidido y ya no corre por lo de antes: se dice, se puede quitar y no se cuenta como cambio", () => {
+    const esc = {
+      id: "g", nombre: "Mi 2028", año: 2028, actualizado: "2027-01-10T12:00:00.000Z",
+      cambios: [{ id: "c1", tipo: "cambia", ref: "ing:id:arr", monto: 12 * M, desdeMes: 1 }],
+      ventas: { apto: { vende: true, noVende: false, mes: 1, precio: 1200 * M } },
+      usosCapital: [
+        { id: "p1", tipo: "deuda", ref: "deu:id:loc", nombre: "Credito local", monto: 300 * M, saldo: 300 * M, mes: 2 },
+        { id: "a1", tipo: "aporta", nombre: "Casa de prueba", activoId: "casa", monto: 200 * M, mes: 3, renta: 0 },
+        { id: "a2", tipo: "aporta", nombre: "Fondo viejo", activoId: "cap:no-existe", monto: 50 * M, mes: 3, renta: 1 * M },
+      ],
+    };
+    const html = pinta({ user: cuenta(), escenarios: [esc] });
+    const nota = sinEtiquetas(tramo(antesDe(html), 'data-testid="ya-no-aplica"'));
+    expect(nota).toContain("De este escenario ya no cuenta, por lo que pasa antes de 2028:");
+    expect(nota).toContain("El cambio que le hiciste a Arriendo casa: se va con Casa de prueba.");
+    expect(nota).toContain("Pagar Credito local con tu capital de 2028: esa deuda ya queda pagada antes.");
+    expect(nota).toContain("Invertirle $200.000.000 a Casa de prueba: ese activo ya no está en 2028.");
+    expect(nota).toContain("Invertirle $50.000.000 a Fondo viejo: en este escenario esa inversión no existe.");
+    expect(nota.split("Quitar").length - 1).toBe(4);
+    expect(pasos(html)).toContain("$1.200.000.000 por usar"); // nada de eso gasta capital
+    const res = sinEtiquetas(pinta({ user: cuenta(), escenarios: [esc], pasoInicial: "resultado" }));
+    expect(res).toContain("Un mes típico de 2028 · con 1 cambio"); // solo la venta del apartamento: lo que no aplica no se cuenta
+    expect(res).toContain("Ingresos del año $222.000.000"); // salario 180 + fondo 42; sin el apartamento (se vende en enero) ni la renta del «fondo viejo»
+  });
+
+  it("una decisión vieja de «conservarlo» cuando Patrimonio ya no lo vende no afirma que Patrimonio sí", () => {
+    const u = cuenta({ usosCapital: undefined });
+    u.inv = u.inv.map((a) => ({ ...a, ventaAnio: undefined, ventaMes: undefined, ventaPrecio: undefined }));
+    const esc = { id: "g", nombre: "Mi 2028", año: 2028, cambios: [], ventas: { casa: { vende: false, noVende: true } }, actualizado: "2027-01-10T12:00:00.000Z" };
+    const l = sinEtiquetas(activos(pinta({ user: u, escenarios: [esc] })));
+    expect(l).toContain("Casa de prueba");
+    expect(l).not.toContain("En Patrimonio dijiste que lo vendes");
+    expect(l).not.toContain("En este escenario lo conservas");
+    // Con la venta escrita para el año del plan, la nota de siempre.
+    const en2028 = conActivo(u, "casa", { ventaAnio: 2028, ventaMes: 5 });
+    expect(sinEtiquetas(activos(pinta({ user: en2028, escenarios: [esc] })))).toContain("En Patrimonio dijiste que lo vendes en 2028. En este escenario lo conservas.");
   });
 });
 
